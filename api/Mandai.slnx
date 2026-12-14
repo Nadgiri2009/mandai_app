@@ -1,0 +1,4 @@
+<Solution>
+  <Project Path="Mandai.Api.Tests/Mandai.Api.Tests.csproj" />
+  <Project Path="Mandai.Api/Mandai.Api.csproj" />
+</Solution>

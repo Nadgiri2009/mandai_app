@@ -1,0 +1,6 @@
+<resources>
+    <style name="LaunchTheme" parent="@android:style/Theme.Light.NoTitleBar">
+        <item name="android:windowSplashScreenBackground">@color/smc_splash_background</item>
+        <item name="android:windowSplashScreenAnimatedIcon">@drawable/smc_logo</item>
+    </style>
+</resources>

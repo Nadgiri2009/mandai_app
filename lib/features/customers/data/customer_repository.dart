@@ -1,0 +1,175 @@
+import '../../../core/network/api_client.dart';
+import '../../../shared/models/paged_result.dart';
+
+class CustomerProperty {
+  const CustomerProperty({required this.number, required this.marketName});
+
+  final String number;
+  final String marketName;
+
+  factory CustomerProperty.fromJson(Map<String, dynamic> json) =>
+      CustomerProperty(
+        number: _requiredString(json, 'otaGaleNo'),
+        marketName: _requiredString(json, 'marketName'),
+      );
+}
+
+class CustomerReceipt {
+  const CustomerReceipt({
+    required this.receiptId,
+    required this.receiptNumber,
+    required this.issueDate,
+    required this.totalAmount,
+    required this.status,
+  });
+
+  final int receiptId;
+  final String receiptNumber;
+  final DateTime issueDate;
+  final double totalAmount;
+  final String status;
+
+  factory CustomerReceipt.fromJson(Map<String, dynamic> json) =>
+      CustomerReceipt(
+        receiptId: _requiredInt(json, 'receiptId'),
+        receiptNumber: _requiredString(json, 'receiptNumber'),
+        issueDate: _requiredDate(json, 'issueDate'),
+        totalAmount: _requiredDouble(json, 'totalAmount'),
+        status: _requiredString(json, 'status'),
+      );
+}
+
+class Customer {
+  const Customer({
+    required this.customerId,
+    required this.fullName,
+    required this.mobileNumber,
+    required this.email,
+  });
+
+  final int customerId;
+  final String fullName;
+  final String mobileNumber;
+  final String? email;
+
+  factory Customer.fromJson(Map<String, dynamic> json) => Customer(
+    customerId: _requiredInt(json, 'customerId'),
+    fullName: _requiredString(json, 'fullName'),
+    mobileNumber: _requiredString(json, 'mobileNumber'),
+    email: json['email'] as String?,
+  );
+}
+
+class CustomerDetails {
+  const CustomerDetails({
+    required this.customerId,
+    required this.fullName,
+    required this.mobileNumber,
+    required this.email,
+    required this.properties,
+    required this.receiptHistory,
+  });
+
+  final int customerId;
+  final String fullName;
+  final String mobileNumber;
+  final String? email;
+  final List<CustomerProperty> properties;
+  final List<CustomerReceipt> receiptHistory;
+
+  factory CustomerDetails.fromJson(Map<String, dynamic> json) =>
+      CustomerDetails(
+        customerId: _requiredInt(json, 'customerId'),
+        fullName: _requiredString(json, 'fullName'),
+        mobileNumber: _requiredString(json, 'mobileNumber'),
+        email: json['email'] as String?,
+        properties: _requiredList(
+          json,
+          'properties',
+          CustomerProperty.fromJson,
+        ),
+        receiptHistory: _requiredList(
+          json,
+          'receiptHistory',
+          CustomerReceipt.fromJson,
+        ),
+      );
+}
+
+class CustomerRepository {
+  const CustomerRepository(this._apiClient);
+
+  final ApiClient _apiClient;
+
+  Future<PagedResult<Customer>> search(
+    String query, {
+    int page = 1,
+    int pageSize = 20,
+  }) async {
+    final response = await _apiClient.get<Map<String, dynamic>>(
+      '/api/v1/customers',
+      queryParameters: {
+        'search': query,
+        'page': page,
+        'pageSize': pageSize,
+      },
+    );
+    final data = response.data;
+    if (data == null) {
+      throw const FormatException('The customer response was empty.');
+    }
+    return PagedResult.fromJson(data, Customer.fromJson);
+  }
+
+  Future<CustomerDetails> details(int customerId) async {
+    final response = await _apiClient.get<Map<String, dynamic>>(
+      '/api/v1/customers/$customerId',
+    );
+    final data = response.data;
+    if (data == null) {
+      throw const FormatException('The customer details response was empty.');
+    }
+    return CustomerDetails.fromJson(data);
+  }
+}
+
+List<T> _requiredList<T>(
+  Map<String, dynamic> json,
+  String key,
+  T Function(Map<String, dynamic>) parse,
+) {
+  final raw = json[key];
+  if (raw is! List) {
+    throw FormatException('The customer response is missing $key.');
+  }
+  return raw.map((item) {
+    if (item is! Map<String, dynamic>) {
+      throw FormatException('The customer response has an invalid $key item.');
+    }
+    return parse(item);
+  }).toList(growable: false);
+}
+
+int _requiredInt(Map<String, dynamic> json, String key) {
+  final value = json[key];
+  if (value is int) return value;
+  throw FormatException('The response is missing $key.');
+}
+
+double _requiredDouble(Map<String, dynamic> json, String key) {
+  final value = json[key];
+  if (value is num) return value.toDouble();
+  throw FormatException('The response is missing $key.');
+}
+
+String _requiredString(Map<String, dynamic> json, String key) {
+  final value = json[key];
+  if (value is String) return value;
+  throw FormatException('The response is missing $key.');
+}
+
+DateTime _requiredDate(Map<String, dynamic> json, String key) {
+  final value = json[key];
+  if (value is String) return DateTime.parse(value);
+  throw FormatException('The response is missing $key.');
+}

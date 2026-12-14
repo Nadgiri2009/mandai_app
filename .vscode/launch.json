@@ -1,0 +1,17 @@
+{
+  "version": "0.2.0",
+  "configurations": [
+    {
+      "name": "Mandai (Chrome + local API)",
+      "request": "launch",
+      "type": "dart",
+      "deviceId": "chrome",
+      "program": "lib/main.dart",
+      "toolArgs": [
+        "--web-port",
+        "8081",
+        "--dart-define=API_BASE_URL=http://localhost:5045"
+      ]
+    }
+  ]
+}

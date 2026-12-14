@@ -1,0 +1,321 @@
+import 'package:dio/dio.dart';
+
+import '../../../core/network/api_client.dart';
+import '../../../shared/models/paged_result.dart';
+
+class ReceiptDraft {
+  const ReceiptDraft({
+    required this.marketId,
+    required this.receiptTypeId,
+    required this.customerMobile,
+    required this.customerName,
+    this.propertyNumber,
+    this.applicantAddress,
+    this.businessType,
+    this.licenseValidFrom,
+    this.particulars,
+  });
+
+  final int marketId;
+  final int receiptTypeId;
+  final String customerMobile;
+  final String customerName;
+  final String? propertyNumber;
+  final String? applicantAddress;
+  final String? businessType;
+  final DateTime? licenseValidFrom;
+  final String? particulars;
+
+  Map<String, dynamic> toJson() => {
+    'marketId': marketId,
+    'receiptTypeId': receiptTypeId,
+    'customerMobile': customerMobile,
+    'customerName': customerName,
+    if (propertyNumber != null) 'propertyNumber': propertyNumber,
+    if (applicantAddress != null) 'applicantAddress': applicantAddress,
+    if (businessType != null) 'businessType': businessType,
+    if (licenseValidFrom != null)
+      'licenseValidFrom': _dateOnly(licenseValidFrom!),
+    if (particulars != null) 'particulars': particulars,
+  };
+}
+
+class ReceiptQuote {
+  const ReceiptQuote({
+    required this.baseAmount,
+    required this.cgstAmount,
+    required this.sgstAmount,
+    required this.parvanaFeeAmount,
+    required this.totalAmount,
+    required this.financialYear,
+  });
+
+  final double baseAmount;
+  final double cgstAmount;
+  final double sgstAmount;
+  final double parvanaFeeAmount;
+  final double totalAmount;
+  final String financialYear;
+
+  factory ReceiptQuote.fromJson(Map<String, dynamic> json) => ReceiptQuote(
+    baseAmount: _requiredDouble(json, 'baseAmount'),
+    cgstAmount: _requiredDouble(json, 'cgstAmount'),
+    sgstAmount: _requiredDouble(json, 'sgstAmount'),
+    parvanaFeeAmount: _requiredDouble(json, 'parvanaFeeAmount'),
+    totalAmount: _requiredDouble(json, 'totalAmount'),
+    financialYear: _requiredString(json, 'financialYear'),
+  );
+}
+
+class ReceiptListItem {
+  const ReceiptListItem({
+    required this.receiptId,
+    required this.receiptNumber,
+    required this.issueDate,
+    required this.customerName,
+    required this.marketName,
+    required this.employeeName,
+    required this.receiptType,
+    required this.totalAmount,
+    required this.paymentMode,
+    required this.status,
+  });
+
+  final int receiptId;
+  final String receiptNumber;
+  final DateTime issueDate;
+  final String customerName;
+  final String marketName;
+  final String? employeeName;
+  final String receiptType;
+  final double totalAmount;
+  final String paymentMode;
+  final String status;
+
+  factory ReceiptListItem.fromJson(Map<String, dynamic> json) =>
+      ReceiptListItem(
+        receiptId: _requiredInt(json, 'receiptId'),
+        receiptNumber: _requiredString(json, 'receiptNumber'),
+        issueDate: _requiredDate(json, 'issueDate'),
+        customerName: _requiredString(json, 'customerName'),
+        marketName: _requiredString(json, 'marketName'),
+        employeeName: _optionalString(json, 'employeeName'),
+        receiptType: _requiredString(json, 'typeName'),
+        totalAmount: _requiredDouble(json, 'totalAmount'),
+        paymentMode: _requiredString(json, 'paymentMode'),
+        status: _requiredString(json, 'status'),
+      );
+}
+
+class ReceiptDetails extends ReceiptListItem {
+  const ReceiptDetails({
+    required super.receiptId,
+    required super.receiptNumber,
+    required super.issueDate,
+    required super.customerName,
+    required super.marketName,
+    required super.employeeName,
+    required super.receiptType,
+    required super.totalAmount,
+    required super.paymentMode,
+    required super.status,
+    required this.customerMobile,
+    required this.propertyNumber,
+    required this.baseAmount,
+    required this.cgstAmount,
+    required this.sgstAmount,
+    required this.parvanaFeeAmount,
+    required this.amountInWords,
+    this.particulars,
+  });
+
+  final String customerMobile;
+  final String? propertyNumber;
+  final double baseAmount;
+  final double cgstAmount;
+  final double sgstAmount;
+  final double parvanaFeeAmount;
+  final String amountInWords;
+  final String? particulars;
+
+  factory ReceiptDetails.fromJson(Map<String, dynamic> json) => ReceiptDetails(
+    receiptId: _requiredInt(json, 'receiptId'),
+    receiptNumber: _requiredString(json, 'receiptNumber'),
+    issueDate: _requiredDate(json, 'issueDate'),
+    customerName: _requiredString(json, 'customerName'),
+    marketName: _requiredString(json, 'marketName'),
+    employeeName: _optionalString(json, 'employeeName'),
+    receiptType: _requiredString(json, 'typeName'),
+    totalAmount: _requiredDouble(json, 'totalAmount'),
+    paymentMode: _requiredString(json, 'paymentMode'),
+    status: _requiredString(json, 'status'),
+    customerMobile: _requiredString(json, 'customerMobile'),
+    propertyNumber: _optionalString(json, 'propertyNumber'),
+    baseAmount: _requiredDouble(json, 'baseAmount'),
+    cgstAmount: _requiredDouble(json, 'cgstAmount'),
+    sgstAmount: _requiredDouble(json, 'sgstAmount'),
+    parvanaFeeAmount: _requiredDouble(json, 'parvanaFeeAmount'),
+    amountInWords: _requiredString(json, 'amountInWords'),
+    particulars: _optionalString(json, 'particulars'),
+  );
+}
+
+class ReceiptCreated {
+  const ReceiptCreated({
+    required this.receiptId,
+    required this.receiptNumber,
+    required this.status,
+    required this.paymentMode,
+  });
+
+  final int receiptId;
+  final String receiptNumber;
+  final String status;
+  final String paymentMode;
+
+  factory ReceiptCreated.fromJson(Map<String, dynamic> json) => ReceiptCreated(
+    receiptId: _requiredInt(json, 'receiptId'),
+    receiptNumber: _requiredString(json, 'receiptNumber'),
+    status: _requiredString(json, 'status'),
+    paymentMode: _requiredString(json, 'paymentMode'),
+  );
+}
+
+class ReceiptRepository {
+  const ReceiptRepository(this._apiClient);
+
+  final ApiClient _apiClient;
+
+  Future<ReceiptQuote> quote(ReceiptDraft draft) async {
+    final response = await _apiClient.post<Map<String, dynamic>>(
+      '/api/v1/receipts/quote',
+      data: draft.toJson(),
+    );
+    final data = response.data;
+    if (data == null) {
+      throw const FormatException('The fee quote response was empty.');
+    }
+    return ReceiptQuote.fromJson(data);
+  }
+
+  Future<ReceiptCreated> createCash(ReceiptDraft draft) async {
+    final response = await _apiClient.post<Map<String, dynamic>>(
+      '/api/v1/receipts',
+      data: draft.toJson(),
+    );
+    final data = response.data;
+    if (data == null) {
+      throw const FormatException('The receipt response was empty.');
+    }
+    return ReceiptCreated.fromJson(data);
+  }
+
+  Future<PagedResult<ReceiptListItem>> search({
+    String? query,
+    int? marketId,
+    int? receiptTypeId,
+    String? status,
+    String? paymentMode,
+    DateTime? fromDate,
+    DateTime? toDate,
+    int page = 1,
+    int pageSize = 20,
+  }) async {
+    final queryParameters = <String, dynamic>{
+      if (query != null && query.trim().isNotEmpty) 'search': query.trim(),
+      'page': page,
+      'pageSize': pageSize,
+    };
+    if (marketId != null) queryParameters['marketId'] = marketId;
+    if (receiptTypeId != null) {
+      queryParameters['receiptTypeId'] = receiptTypeId;
+    }
+    if (status != null) queryParameters['status'] = status;
+    if (paymentMode != null) queryParameters['paymentMode'] = paymentMode;
+    if (fromDate != null) queryParameters['from'] = _dateOnly(fromDate);
+    if (toDate != null) queryParameters['to'] = _dateOnly(toDate);
+    final response = await _apiClient.get<Map<String, dynamic>>(
+      '/api/v1/receipts',
+      queryParameters: queryParameters,
+    );
+    final data = response.data;
+    if (data == null) {
+      throw const FormatException('The receipt list response was empty.');
+    }
+    return PagedResult.fromJson(data, ReceiptListItem.fromJson);
+  }
+
+  Future<ReceiptDetails> details(int receiptId) async {
+    final response = await _apiClient.get<Map<String, dynamic>>(
+      '/api/v1/receipts/$receiptId',
+    );
+    final data = response.data;
+    if (data == null) {
+      throw const FormatException('The receipt response was empty.');
+    }
+    return ReceiptDetails.fromJson(data);
+  }
+
+  Future<void> voidReceipt(int receiptId, String reason) async {
+    await _apiClient.post<void>(
+      '/api/v1/receipts/$receiptId/void',
+      data: {'reason': reason},
+    );
+  }
+
+  Future<void> softDelete(int receiptId) async {
+    await _apiClient.delete<void>('/api/v1/receipts/$receiptId');
+  }
+
+  Future<List<int>> downloadPdf(int receiptId) async {
+    final response = await _apiClient.get<List<int>>(
+      '/api/v1/receipts/$receiptId/pdf',
+      options: Options(responseType: ResponseType.bytes),
+    );
+    final bytes = response.data;
+    if (bytes == null || bytes.isEmpty) {
+      throw const FormatException('The receipt PDF was empty.');
+    }
+    return bytes;
+  }
+
+  Future<void> resendSms(int receiptId) async {
+    await _apiClient.post<void>('/api/v1/receipts/$receiptId/sms/resend');
+  }
+}
+
+String _dateOnly(DateTime value) =>
+    '${value.year.toString().padLeft(4, '0')}-'
+    '${value.month.toString().padLeft(2, '0')}-'
+    '${value.day.toString().padLeft(2, '0')}';
+
+int _requiredInt(Map<String, dynamic> json, String key) {
+  final value = json[key];
+  if (value is int) return value;
+  throw FormatException('The receipt response is missing $key.');
+}
+
+double _requiredDouble(Map<String, dynamic> json, String key) {
+  final value = json[key];
+  if (value is num) return value.toDouble();
+  throw FormatException('The receipt response is missing $key.');
+}
+
+String _requiredString(Map<String, dynamic> json, String key) {
+  final value = json[key];
+  if (value is String) return value;
+  throw FormatException('The receipt response is missing $key.');
+}
+
+String? _optionalString(Map<String, dynamic> json, String key) {
+  final value = json[key];
+  if (value == null) return null;
+  if (value is String) return value;
+  throw FormatException('The receipt response has an invalid $key.');
+}
+
+DateTime _requiredDate(Map<String, dynamic> json, String key) {
+  final value = json[key];
+  if (value is String) return DateTime.parse(value);
+  throw FormatException('The receipt response is missing $key.');
+}

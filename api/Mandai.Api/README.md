@@ -1,0 +1,154 @@
+# Mandai mobile API
+
+ASP.NET Core 10 Web API for the existing Mandai SQL Server schema. It uses
+parameterized ADO.NET (`Microsoft.Data.SqlClient`); there is no EF Core and this
+project does not create or alter database objects. Apply the existing
+`database/schema.sql` from the reference application before running the API.
+This API project deliberately does not include that reference checkout.
+
+## Run and configure
+
+Set deployment-specific values through environment variables, user secrets, or
+an external secret store. Never commit credentials.
+
+```powershell
+$env:Jwt__SigningKey = '<random secret, at least 32 bytes>'
+$env:ConnectionStrings__MandaiDb = 'Server=<server>;Database=<database>;...'
+dotnet run --project api\Mandai.Api
+```
+
+Required JWT setting: `Jwt:SigningKey`. The API refuses to start if it is absent
+or shorter than 32 bytes. Optional `Jwt:Issuer`, `Jwt:Audience` and
+`Jwt:AccessTokenMinutes` have safe non-secret defaults.
+
+OTP delivery requires all of `Sms:AppId`, `Sms:UserId`, `Sms:Password`,
+`Sms:Sender`, and `Sms:DltTemplateId`; `Sms:Endpoint` defaults to the current
+ACL gateway endpoint. If delivery is not configured, `request-otp` returns
+503; it does not issue or return a development OTP. OTP requests expire in five
+minutes, have a three-attempt limit, a 60-second cooldown, and the same mobile/IP
+request windows as the source application.
+
+Set `Razorpay:KeyId` and `Razorpay:KeySecret` to enable orders and verification.
+Without them, payment endpoints return 503. Configure
+`Access:PheriMobileNumber` and `Access:PheriFullName` with the designated active
+account's identity to enable Pheri Parvana. Both settings default empty, which
+denies that access; no personal identity is embedded in the API or Flutter app.
+
+Swagger/OpenAPI JSON is served at `/openapi/v1.json`. No live database,
+credentials, or provider are needed to build and run the focused unit tests.
+
+## Mobile JSON conventions
+
+JSON uses camelCase. Responses are direct DTOs, not `{ data: ... }` envelopes.
+Paged lists are:
+
+```json
+{ "items": [], "totalCount": 0, "page": 1, "pageSize": 25 }
+```
+
+`GET /api/v1/users/me` and `POST /api/v1/auth/verify-otp`'s `user` property use:
+
+```json
+{
+  "userId": 12,
+  "employeeSerialNo": 12,
+  "fullName": "Database value",
+  "mobileNumber": "Database value",
+  "role": "Employee",
+  "permissions": [],
+  "assignedMarkets": [
+    { "marketId": 1, "marketName": "Database value", "isPrimary": true }
+  ]
+}
+```
+
+Collections are always present; `permissions` and `assignedMarkets` are empty
+arrays when there are no rows. OTP verify returns
+`{ "accessToken": "...", "refreshToken": "...", "user": { ... } }`.
+`POST /api/v1/auth/refresh` returns the same shape. Refresh tokens are
+single-use/rotated and only SHA-256 token hashes are persisted.
+
+The receipt draft shared by quote, cash creation, and payment order is:
+
+```json
+{
+  "marketId": 1,
+  "receiptTypeId": 1,
+  "customerName": "Name",
+  "customerMobile": "0000000000",
+  "propertyNumber": "A-123",
+  "applicantAddress": null,
+  "businessType": null,
+  "licenseValidFrom": null,
+  "particulars": null
+}
+```
+
+Do not send tax, fee, total, status, payment mode, financial year, or receipt
+number. Those values are selected/calculated server-side from active existing
+master rows. Pheri drafts require address, business type, particulars, validity
+date, an active `FixedAccountHeadId`, and the designated identity.
+`POST /api/v1/receipts/quote` returns
+`{marketId,receiptTypeId,financialYear,baseAmount,cgstAmount,sgstAmount,parvanaFeeAmount,totalAmount}`.
+The quote is a preview; creation recalculates inside its transaction.
+
+## Routes
+
+All routes below are prefixed `/api/v1`. Except for auth request/verify/refresh,
+all require `Authorization: Bearer <accessToken>`.
+
+| Method and route | Purpose and response |
+|---|---|
+| `POST /auth/request-otp` | Body `{mobileNumber}`; generic 202 if active account may receive OTP. 429 on source rate limits; 503/502 on unavailable/failed SMS. |
+| `POST /auth/verify-otp` | Body `{mobileNumber,otp}`; token response above. OTP expires after five minutes, and is one-use with max three attempts. |
+| `POST /auth/refresh` | Body `{refreshToken}`; rotates the refresh token and returns token response. |
+| `POST /auth/logout` | Authenticated body `{refreshToken}`; revokes the user's matching refresh token; 204. |
+| `GET /users/me` | Current-user DTO above. |
+| `GET /permissions` | Array of active database role permissions `{code,name}`. |
+| `GET /dashboard` | SQL-backed `{todayTotal,monthTotal,cashTotal,onlineTotal,paidReceiptCount,pendingReceiptCount}`. |
+| `GET /markets` | Active markets; Market Officer sees only current assignments. |
+| `GET /receipt-types` | Active Ota/Gale; includes Pheri types only for configured authorized identity. |
+| `GET /customers?search=&page=1&pageSize=25` | Paged matching customers with a visible receipt; search matches name/mobile/email. |
+| `POST /receipts/quote` | Receipt draft above; server-calculated preview DTO. |
+| `GET /receipts?search=&status=&from=YYYY-MM-DD&to=YYYY-MM-DD&page=1&pageSize=25` | Paged receipt summary, restricted to visible receipt types and role scope. |
+| `POST /receipts` | Cash-only receipt draft; calculates amount and transactionally writes customer/property/receipt/sequence/audit (and Pheri permit/details when allowed). Returns created receipt DTO. |
+| `GET /receipts/{id}` | Receipt details; hidden/not-found for out-of-scope or unauthorized Pheri receipts. |
+| `POST /receipts/{id}/void` | SuperAdmin only, body `{reason}`; sets source `Void` status and audit entry. |
+| `DELETE /receipts/{id}` | SuperAdmin only; source-compatible soft-delete and audit entry. |
+| `POST /payments/orders` | Same receipt draft (no wrapper); creates a real Razorpay order and persists a pending draft. Returns `{orderId,amountInPaise,currency,keyId}`. |
+| `POST /payments/verify` | Body `{orderId,paymentId,signature}`; validates signature and captured payment with Razorpay, then finalizes the receipt. Repeating a completed order returns its existing receipt. |
+| `GET /reports?from=YYYY-MM-DD&to=YYYY-MM-DD&groupBy=day\|market\|employee` | SQL-backed collection summary array; max 367 days. |
+| `GET /audit-logs?from=&to=&page=1&pageSize=50` | Paged audit history; Admin/SuperAdmin only. |
+| `GET /masters/markets` | All markets; Admin/SuperAdmin. |
+| `GET /masters/receipt-types` | Receipt types and fixed amount/tax fields; Admin/SuperAdmin. |
+| `GET /masters/gst-configurations` | Existing GST configuration rows; Admin/SuperAdmin. |
+| `GET /masters/business-types` | Existing business types; Admin/SuperAdmin. |
+| `GET /masters/education-types` | Existing education types; Admin/SuperAdmin. |
+| `GET /masters/account-heads` | Active account heads; Admin/SuperAdmin. |
+| `GET /masters/roles` | Existing roles; Admin/SuperAdmin. |
+| `GET /masters/employees` | Existing users and role fields; Admin/SuperAdmin. |
+
+Validation errors have direct shape `{code,message}`. No response fabricates
+receipt, customer, market, or payment data.
+
+## Access rules and known gaps
+
+- Receipt access matches the Web Forms rule: ordinary accounts see Ota/Gale;
+  Pheri types are restricted to the active account matching the externally
+  configured mobile/name. No identifier is checked into source.
+- Market Officers are scoped to active, currently assigned markets. Employees
+  are scoped to receipts they issued. Other roles have existing market-wide
+  receipt visibility. Receipt numbering is serialized by market and financial
+  year in `ReceiptSequences`.
+- The existing schema does not define receipt PDF or paid-receipt SMS API
+  contracts. Those flows are not added. The schema provides OTP records, refresh
+  tokens, Razorpay pending orders, payments, permits/details, audit logs, and
+  the required master tables.
+- Master endpoints are read-only; market/type/GST/employee/role mutation APIs
+  and permission administration are not yet exposed. Report GST totals,
+  customer/property history views, receipt SMS/PDF delivery, credit-note void
+  workflows, and Razorpay webhooks are not implemented. Verification is the
+  authenticated API request plus Razorpay signature and captured-payment lookup;
+  this project does not claim a webhook implementation.
+- No local/test database is included or changed. Runtime database checks need
+  an operator-provided SQL Server connection using the existing schema.

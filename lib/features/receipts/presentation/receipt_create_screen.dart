@@ -1,0 +1,590 @@
+import 'package:material_ui/material_ui.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:go_router/go_router.dart';
+import 'package:razorpay_flutter/razorpay_flutter.dart';
+
+import '../../../app/providers.dart';
+import '../../../core/network/api_exception.dart';
+import '../../../features/auth/application/auth_controller.dart';
+import '../../../l10n/generated/app_localizations.dart';
+import '../../markets/application/market_providers.dart';
+import '../../markets/data/market_repository.dart';
+import '../application/receipt_providers.dart';
+import '../data/receipt_repository.dart';
+import '../data/receipt_type_repository.dart';
+
+class ReceiptCreateScreen extends ConsumerStatefulWidget {
+  const ReceiptCreateScreen({super.key});
+
+  @override
+  ConsumerState<ReceiptCreateScreen> createState() =>
+      _ReceiptCreateScreenState();
+}
+
+class _ReceiptCreateScreenState extends ConsumerState<ReceiptCreateScreen> {
+  final _formKey = GlobalKey<FormState>();
+  final _customerName = TextEditingController();
+  final _customerMobile = TextEditingController();
+  final _propertyNumber = TextEditingController();
+  final _address = TextEditingController();
+  final _businessType = TextEditingController();
+  final _particulars = TextEditingController();
+  late final Razorpay _razorpay;
+  int? _marketId;
+  int? _receiptTypeId;
+  DateTime? _licenseValidFrom;
+  ReceiptDraft? _pendingDraft;
+  var _busy = false;
+  String? _errorMessage;
+
+  @override
+  void initState() {
+    super.initState();
+    _razorpay = Razorpay();
+    _razorpay.on(Razorpay.EVENT_PAYMENT_SUCCESS, _onPaymentSuccess);
+    _razorpay.on(Razorpay.EVENT_PAYMENT_ERROR, _onPaymentFailure);
+    _razorpay.on(Razorpay.EVENT_EXTERNAL_WALLET, _onExternalWallet);
+  }
+
+  @override
+  void dispose() {
+    _razorpay.clear();
+    _customerName.dispose();
+    _customerMobile.dispose();
+    _propertyNumber.dispose();
+    _address.dispose();
+    _businessType.dispose();
+    _particulars.dispose();
+    super.dispose();
+  }
+
+  ReceiptType? _selectedType(List<ReceiptType> types) {
+    for (final type in types) {
+      if (type.receiptTypeId == _receiptTypeId) return type;
+    }
+    return null;
+  }
+
+  ReceiptDraft? _validatedDraft(List<Market> markets, List<ReceiptType> types) {
+    if (!_formKey.currentState!.validate()) return null;
+    if (_marketId == null ||
+        !markets.any((market) => market.marketId == _marketId)) {
+      setState(() => _errorMessage = 'Select an authorized market.');
+      return null;
+    }
+    final type = _selectedType(types);
+    if (type == null) {
+      setState(() => _errorMessage = 'Select an available receipt type.');
+      return null;
+    }
+    if (type.isPheriParvana && _licenseValidFrom == null) {
+      setState(
+        () => _errorMessage = 'Select the license start date for this receipt.',
+      );
+      return null;
+    }
+    return ReceiptDraft(
+      marketId: _marketId!,
+      receiptTypeId: type.receiptTypeId,
+      customerMobile: _customerMobile.text.trim(),
+      customerName: _customerName.text.trim(),
+      propertyNumber: type.isPheriParvana ||
+              _propertyNumber.text.trim().isEmpty
+          ? null
+          : _propertyNumber.text.trim(),
+      applicantAddress: _address.text.trim().isEmpty
+          ? null
+          : _address.text.trim(),
+      businessType: _businessType.text.trim().isEmpty
+          ? null
+          : _businessType.text.trim(),
+      licenseValidFrom: _licenseValidFrom,
+      particulars: _particulars.text.trim().isEmpty
+          ? null
+          : _particulars.text.trim(),
+    );
+  }
+
+  Future<void> _previewAndChoosePayment(
+    List<Market> markets,
+    List<ReceiptType> types,
+  ) async {
+    final draft = _validatedDraft(markets, types);
+    if (draft == null) return;
+    setState(() {
+      _busy = true;
+      _errorMessage = null;
+    });
+    try {
+      final quote = await ref.read(receiptRepositoryProvider).quote(draft);
+      if (!mounted) return;
+      setState(() => _busy = false);
+      final method = await showModalBottomSheet<String>(
+        context: context,
+        isScrollControlled: true,
+        builder: (context) => _QuoteSheet(quote: quote),
+      );
+      if (method == null || !mounted) return;
+      setState(() {
+        _busy = true;
+        _pendingDraft = draft;
+      });
+      if (method == 'Cash') {
+        final created = await ref
+            .read(receiptRepositoryProvider)
+            .createCash(draft);
+        if (mounted) context.go('/receipts/${created.receiptId}');
+      } else {
+        final order = await ref.read(paymentRepositoryProvider).createOrder(
+          draft,
+        );
+        if (!mounted) return;
+        _razorpay.open({
+          'key': order.keyId,
+          'amount': order.amountInPaise,
+          'currency': order.currency,
+          'order_id': order.orderId,
+          'name': 'Mandai Management',
+          'description': 'Receipt payment',
+          'prefill': {
+            'contact': draft.customerMobile,
+            'name': draft.customerName,
+          },
+        });
+      }
+    } catch (error) {
+      if (!mounted) return;
+      setState(() {
+        _busy = false;
+        _errorMessage = error is ApiException
+            ? error.message
+            : 'Could not continue with this receipt.';
+      });
+    }
+  }
+
+  Future<void> _onPaymentSuccess(PaymentSuccessResponse response) async {
+    if (_busy && _pendingDraft == null) return;
+    final orderId = response.orderId;
+    final paymentId = response.paymentId;
+    final signature = response.signature;
+    if (orderId == null ||
+        paymentId == null ||
+        signature == null ||
+        signature.isEmpty) {
+      _setPaymentError('Payment response was incomplete; the server must verify it.');
+      return;
+    }
+    setState(() => _busy = true);
+    try {
+      final receipt = await ref.read(paymentRepositoryProvider).verifyPayment(
+        orderId: orderId,
+        paymentId: paymentId,
+        signature: signature,
+      );
+      if (mounted) context.go('/receipts/${receipt.receiptId}');
+    } catch (error) {
+      _setPaymentError(
+        error is ApiException
+            ? error.message
+            : 'Payment verification is pending. Do not retry the payment until its status is confirmed.',
+      );
+    }
+  }
+
+  void _onPaymentFailure(PaymentFailureResponse response) {
+    final details = response.message?.trim();
+    _setPaymentError(
+      details == null || details.isEmpty
+          ? 'Payment was not completed. No receipt is marked paid.'
+          : 'Payment was not completed: $details',
+    );
+  }
+
+  void _onExternalWallet(ExternalWalletResponse response) {
+    _setPaymentError(
+      'External wallet selected: ${response.walletName ?? 'unknown'}. '
+      'Complete verification with the server before a receipt is issued.',
+    );
+  }
+
+  void _setPaymentError(String message) {
+    if (!mounted) return;
+    setState(() {
+      _busy = false;
+      _errorMessage = message;
+    });
+  }
+
+  Future<void> _selectLicenseDate() async {
+    final today = DateTime.now();
+    final date = await showDatePicker(
+      context: context,
+      initialDate: _licenseValidFrom ?? today,
+      firstDate: DateTime(today.year - 10),
+      lastDate: DateTime(today.year + 10),
+    );
+    if (date != null) setState(() => _licenseValidFrom = date);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final marketState = ref.watch(marketListProvider);
+    final receiptTypeState = ref.watch(receiptTypeListProvider);
+    final session = ref.watch(authControllerProvider).asData?.value;
+
+    return Scaffold(
+      appBar: AppBar(title: const Text('Create receipt')),
+      body: marketState.when(
+        loading: () => const Center(child: CircularProgressIndicator()),
+        error: (error, stackTrace) => _LoadError(
+          message: error is ApiException
+              ? error.message
+              : 'Could not load authorized markets.',
+          retry: () => ref.invalidate(marketListProvider),
+        ),
+        data: (marketPage) => receiptTypeState.when(
+          loading: () => const Center(child: CircularProgressIndicator()),
+          error: (error, stackTrace) => _LoadError(
+            message: error is ApiException
+                ? error.message
+                : 'Could not load available receipt types.',
+            retry: () => ref.invalidate(receiptTypeListProvider),
+          ),
+          data: (types) {
+            final markets = marketPage;
+            final availableMarkets = markets
+                .where((market) => market.isActive)
+                .toList(growable: false);
+            final availableTypes = types;
+            final currentType = _selectedType(availableTypes);
+            final isPheri = currentType?.isPheriParvana ?? false;
+            final assignedMarketIds =
+                session?.user.assignedMarkets.map((e) => e.marketId).toSet() ??
+                const <int>{};
+            final userCanChooseAnyMarket =
+                session?.user.role == 'SuperAdmin' ||
+                session?.user.role == 'Admin';
+            final visibleMarkets = userCanChooseAnyMarket
+                ? availableMarkets
+                : availableMarkets
+                      .where(
+                        (market) => assignedMarketIds.contains(market.marketId),
+                      )
+                      .toList(growable: false);
+            if (_marketId != null &&
+                !visibleMarkets.any((market) => market.marketId == _marketId)) {
+              _marketId = null;
+            }
+            if (_receiptTypeId != null &&
+                !availableTypes.any(
+                  (type) => type.receiptTypeId == _receiptTypeId,
+                )) {
+              _receiptTypeId = null;
+            }
+
+            return LayoutBuilder(
+              builder: (context, constraints) {
+                final content = Form(
+                  key: _formKey,
+                  child: ListView(
+                    padding: const EdgeInsets.all(16),
+                    children: [
+                      DropdownButtonFormField<int>(
+                        initialValue: _marketId,
+                        isExpanded: true,
+                        decoration: const InputDecoration(
+                          labelText: 'Authorized market *',
+                        ),
+                        items: visibleMarkets
+                            .map(
+                              (market) => DropdownMenuItem(
+                                value: market.marketId,
+                                child: Text(
+                                  market.marketName,
+                                  overflow: TextOverflow.ellipsis,
+                                ),
+                              ),
+                            )
+                            .toList(),
+                        validator: (value) =>
+                            value == null ? 'Select a market.' : null,
+                        onChanged: _busy
+                            ? null
+                            : (value) => setState(() => _marketId = value),
+                      ),
+                      const SizedBox(height: 12),
+                      DropdownButtonFormField<int>(
+                        initialValue: _receiptTypeId,
+                        isExpanded: true,
+                        decoration: const InputDecoration(
+                          labelText: 'Receipt type *',
+                        ),
+                        items: availableTypes
+                            .map(
+                              (type) => DropdownMenuItem(
+                                value: type.receiptTypeId,
+                                child: Text(
+                                  type.typeName,
+                                  overflow: TextOverflow.ellipsis,
+                                ),
+                              ),
+                            )
+                            .toList(),
+                        validator: (value) =>
+                            value == null ? 'Select a receipt type.' : null,
+                        onChanged: _busy
+                            ? null
+                            : (value) =>
+                                  setState(() => _receiptTypeId = value),
+                      ),
+                      const SizedBox(height: 12),
+                      TextFormField(
+                        controller: _customerName,
+                        textCapitalization: TextCapitalization.words,
+                        maxLength: 100,
+                        decoration: const InputDecoration(
+                          labelText: 'Customer name *',
+                        ),
+                        validator: (value) {
+                          final name = value?.trim() ?? '';
+                          if (name.length < 2) {
+                            return 'Enter the customer name.';
+                          }
+                          return null;
+                        },
+                      ),
+                      TextFormField(
+                        controller: _customerMobile,
+                        keyboardType: TextInputType.phone,
+                        maxLength: 10,
+                        decoration: const InputDecoration(
+                          labelText: 'Registered mobile number *',
+                        ),
+                        validator: (value) {
+                          if (!RegExp(r'^[6-9]\d{9}$').hasMatch(
+                            value?.trim() ?? '',
+                          )) {
+                            return 'Enter a valid 10-digit mobile number.';
+                          }
+                          return null;
+                        },
+                      ),
+                      TextFormField(
+                        controller: _propertyNumber,
+                        maxLength: 50,
+                        decoration: InputDecoration(
+                          labelText: 'Property number${isPheri ? '' : ' *'}',
+                        ),
+                        validator: (value) => !isPheri &&
+                                (value?.trim().isEmpty ?? true)
+                            ? 'Enter the property or license number.'
+                            : null,
+                      ),
+                      if (isPheri) ...[
+                        const SizedBox(height: 12),
+                        TextFormField(
+                          controller: _address,
+                          maxLength: 250,
+                          maxLines: 2,
+                          decoration: const InputDecoration(
+                            labelText: 'Applicant address *',
+                          ),
+                          validator: (value) => isPheri &&
+                                  (value?.trim().isEmpty ?? true)
+                              ? 'Enter the applicant address.'
+                              : null,
+                        ),
+                        TextFormField(
+                          controller: _businessType,
+                          maxLength: 100,
+                          decoration: const InputDecoration(
+                            labelText: 'Business / goods type *',
+                          ),
+                          validator: (value) => isPheri &&
+                                  (value?.trim().isEmpty ?? true)
+                              ? 'Enter the business or goods type.'
+                              : null,
+                        ),
+                        OutlinedButton.icon(
+                          onPressed: _busy ? null : _selectLicenseDate,
+                          icon: const Icon(Icons.calendar_today),
+                          label: Text(
+                            _licenseValidFrom == null
+                                ? 'License valid from *'
+                                : 'License valid from: '
+                                      '${MaterialLocalizations.of(context).formatMediumDate(_licenseValidFrom!)}',
+                          ),
+                        ),
+                      ],
+                      const SizedBox(height: 12),
+                      TextFormField(
+                        controller: _particulars,
+                        maxLength: 500,
+                        maxLines: 3,
+                        decoration: const InputDecoration(
+                          labelText: 'Particulars',
+                        ),
+                        validator: (value) => isPheri &&
+                                (value?.trim().isEmpty ?? true)
+                            ? 'Enter particulars for this receipt.'
+                            : null,
+                      ),
+                      if (_errorMessage != null) ...[
+                        const SizedBox(height: 8),
+                        Text(
+                          _errorMessage!,
+                          style: TextStyle(
+                            color: Theme.of(context).colorScheme.error,
+                          ),
+                        ),
+                      ],
+                      const SizedBox(height: 16),
+                      FilledButton.icon(
+                        onPressed: _busy
+                            ? null
+                            : () => _previewAndChoosePayment(
+                                  visibleMarkets,
+                                  availableTypes,
+                                ),
+                        icon: _busy
+                            ? const SizedBox(
+                                width: 18,
+                                height: 18,
+                                child: CircularProgressIndicator(
+                                  strokeWidth: 2,
+                                ),
+                              )
+                            : const Icon(Icons.receipt_long),
+                        label: Text(
+                          _busy ? 'Please wait…' : 'Review and continue',
+                        ),
+                      ),
+                    ],
+                  ),
+                );
+                if (constraints.maxWidth >= 820) {
+                  return Center(
+                    child: ConstrainedBox(
+                      constraints: const BoxConstraints(maxWidth: 760),
+                      child: content,
+                    ),
+                  );
+                }
+                return content;
+              },
+            );
+          },
+        ),
+      ),
+    );
+  }
+}
+
+class _QuoteSheet extends StatelessWidget {
+  const _QuoteSheet({required this.quote});
+
+  final ReceiptQuote quote;
+
+  @override
+  Widget build(BuildContext context) {
+    String money(double value) =>
+        '₹${value.toStringAsFixed(2)}';
+    return SafeArea(
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(20, 20, 20, 24),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Text(
+              'Server-calculated amount',
+              style: Theme.of(context).textTheme.titleLarge,
+            ),
+            const SizedBox(height: 12),
+            _QuoteLine(label: 'Base fee', value: money(quote.baseAmount)),
+            _QuoteLine(label: 'CGST', value: money(quote.cgstAmount)),
+            _QuoteLine(label: 'SGST', value: money(quote.sgstAmount)),
+            _QuoteLine(
+              label: 'Parvana fee',
+              value: money(quote.parvanaFeeAmount),
+            ),
+            const Divider(height: 24),
+            _QuoteLine(
+              label: 'Total payable',
+              value: money(quote.totalAmount),
+              bold: true,
+            ),
+            const SizedBox(height: 4),
+            Text('Financial year: ${quote.financialYear}'),
+            const SizedBox(height: 16),
+            FilledButton.icon(
+              onPressed: () => Navigator.pop(context, 'Cash'),
+              icon: const Icon(Icons.payments_outlined),
+              label: const Text('Record cash payment'),
+            ),
+            const SizedBox(height: 8),
+            OutlinedButton.icon(
+              onPressed: () => Navigator.pop(context, 'Online'),
+              icon: const Icon(Icons.credit_card),
+              label: const Text('Pay online'),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _QuoteLine extends StatelessWidget {
+  const _QuoteLine({
+    required this.label,
+    required this.value,
+    this.bold = false,
+  });
+
+  final String label;
+  final String value;
+  final bool bold;
+
+  @override
+  Widget build(BuildContext context) => Padding(
+    padding: const EdgeInsets.symmetric(vertical: 4),
+    child: Row(
+      children: [
+        Expanded(
+          child: Text(
+            label,
+            style: TextStyle(fontWeight: bold ? FontWeight.w700 : null),
+          ),
+        ),
+        Text(value, style: TextStyle(fontWeight: bold ? FontWeight.w700 : null)),
+      ],
+    ),
+  );
+}
+
+class _LoadError extends StatelessWidget {
+  const _LoadError({required this.message, required this.retry});
+
+  final String message;
+  final VoidCallback retry;
+
+  @override
+  Widget build(BuildContext context) => Center(
+    child: Padding(
+      padding: const EdgeInsets.all(24),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Text(message, textAlign: TextAlign.center),
+          const SizedBox(height: 12),
+          OutlinedButton(
+            onPressed: retry,
+            child: Text(AppLocalizations.of(context)!.retry),
+          ),
+        ],
+      ),
+    ),
+  );
+}

@@ -1,0 +1,1341 @@
+using System.Data;
+using System.Globalization;
+using System.Security.Cryptography;
+using System.Text;
+using Mandai.Api.Models;
+using Mandai.Api.Services;
+using Microsoft.AspNetCore.Authorization;
+using Microsoft.AspNetCore.Mvc;
+using Microsoft.Data.SqlClient;
+
+namespace Mandai.Api.Controllers;
+
+[ApiController]
+[Authorize]
+[Route("api/v1")]
+public sealed class ApiController(
+    SqlDatabase db,
+    AccessService access,
+    IConfiguration configuration,
+    IHttpClientFactory clients) : ControllerBase
+{
+    [HttpGet("users/me")]
+    [ProducesResponseType(typeof(AuthenticatedUserDto), StatusCodes.Status200OK)]
+    public async Task<IActionResult> Me(CancellationToken cancellationToken)
+    {
+        var userId = AccessService.UserId(User);
+        var rows = await db.QueryAsync<(int Id, int Serial, string Name, string Mobile, string Role)>(
+            @"SELECT u.UserId,u.EmployeeSerialNo,u.FullName,u.MobileNumber,r.RoleName
+              FROM dbo.Users u INNER JOIN dbo.Roles r ON r.RoleId=u.RoleId
+              WHERE u.UserId=@UserId AND u.IsActive=1 AND r.IsActive=1",
+            reader => (reader.GetInt32(0), reader.GetInt32(1), reader.GetString(2),
+                reader.GetString(3), reader.GetString(4)),
+            command => command.Parameters.Add("@UserId", SqlDbType.Int).Value = userId,
+            cancellationToken: cancellationToken);
+        if (rows.Count == 0) return Unauthorized();
+        return Ok(await UserDtoAsync(rows[0], cancellationToken));
+    }
+
+    [HttpGet("permissions")]
+    public async Task<IActionResult> Permissions(CancellationToken cancellationToken)
+    {
+        var role = AccessService.Role(User);
+        var permissions = await db.QueryAsync<PermissionDto>(
+            @"SELECT p.PermissionCode,p.PermissionName FROM dbo.RolePermissions rp
+              INNER JOIN dbo.Permissions p ON p.PermissionId=rp.PermissionId
+              INNER JOIN dbo.Roles r ON r.RoleId=rp.RoleId
+              WHERE r.RoleName=@Role AND r.IsActive=1 AND p.IsActive=1
+              ORDER BY p.PermissionCode",
+            reader => new PermissionDto(reader.GetString(0), reader.GetString(1)),
+            command => command.Parameters.Add("@Role", SqlDbType.NVarChar, 50).Value = role,
+            cancellationToken: cancellationToken);
+        return Ok(permissions);
+    }
+
+    [HttpGet("markets")]
+    public async Task<IActionResult> Markets(CancellationToken cancellationToken)
+    {
+        var sql = @"SELECT m.MarketId,m.MarketCode,m.MarketName,m.MarketNameMr,m.Address,m.Ward,m.IsActive
+                    FROM dbo.Markets m WHERE m.IsActive=1";
+        if (AccessService.Role(User) == "Market Officer")
+        {
+            sql += @" AND EXISTS (SELECT 1 FROM dbo.EmployeeMarketAssignment ema
+                      WHERE ema.MarketId=m.MarketId AND ema.UserId=@UserId AND ema.IsActive=1
+                        AND (ema.AssignedTo IS NULL OR ema.AssignedTo>=CAST(SYSUTCDATETIME() AS DATE)))";
+        }
+        sql += " ORDER BY m.MarketName";
+        var rows = await db.QueryAsync<MarketDto>(sql, reader => new MarketDto(
+            reader.GetInt32(0), reader.GetString(1), reader.GetString(2),
+            NullableString(reader, 3), NullableString(reader, 4), NullableString(reader, 5), reader.GetBoolean(6)),
+            command =>
+            {
+                if (AccessService.Role(User) == "Market Officer")
+                    command.Parameters.Add("@UserId", SqlDbType.Int).Value = AccessService.UserId(User);
+            }, cancellationToken: cancellationToken);
+        return Ok(rows);
+    }
+
+    [HttpGet("receipt-types")]
+    public async Task<IActionResult> ReceiptTypes(CancellationToken cancellationToken)
+    {
+        var mayViewPheri = await access.IsPheriAuthorizedAsync(AccessService.UserId(User), cancellationToken);
+        var rows = await db.QueryAsync<ReceiptTypeDto>(
+            @"SELECT ReceiptTypeId,TypeName,FixedBaseAmount,FixedCGSTAmount,FixedSGSTAmount
+              FROM dbo.ReceiptTypes
+              WHERE IsActive=1 AND (
+                LOWER(LTRIM(RTRIM(TypeName))) IN ('ota','gale')
+                OR (@CanPheri=1 AND LOWER(LTRIM(RTRIM(TypeName))) IN ('receipt','pheri parvana','feri parvana')))
+              ORDER BY CASE WHEN LOWER(LTRIM(RTRIM(TypeName))) IN ('ota','gale') THEN 0 ELSE 1 END,TypeName",
+            reader => new ReceiptTypeDto(reader.GetInt32(0), reader.GetString(1),
+                reader.IsDBNull(2) ? null : reader.GetDecimal(2),
+                reader.IsDBNull(3) ? null : reader.GetDecimal(3),
+                reader.IsDBNull(4) ? null : reader.GetDecimal(4)),
+            command => command.Parameters.Add("@CanPheri", SqlDbType.Bit).Value = mayViewPheri,
+            cancellationToken: cancellationToken);
+        return Ok(rows);
+    }
+
+    [HttpPost("receipts/quote")]
+    [ProducesResponseType(typeof(ReceiptQuoteDto), StatusCodes.Status200OK)]
+    public async Task<IActionResult> QuoteReceipt(CreateReceiptRequest request, CancellationToken cancellationToken)
+    {
+        if (!await access.CanAccessMarketAsync(User, request.MarketId, cancellationToken))
+            return Forbid();
+        var uid = AccessService.UserId(User);
+        var types = await db.QueryAsync<(string Name, decimal? Base, decimal? Cgst, decimal? Sgst, int? AccountHead)>(
+            @"SELECT TypeName,FixedBaseAmount,FixedCGSTAmount,FixedSGSTAmount,FixedAccountHeadId
+              FROM dbo.ReceiptTypes WHERE ReceiptTypeId=@Id AND IsActive=1",
+            reader => (reader.GetString(0), reader.IsDBNull(1) ? null : reader.GetDecimal(1),
+                reader.IsDBNull(2) ? null : reader.GetDecimal(2), reader.IsDBNull(3) ? null : reader.GetDecimal(3),
+                reader.IsDBNull(4) ? null : reader.GetInt32(4)),
+            command => command.Parameters.Add("@Id", SqlDbType.Int).Value = request.ReceiptTypeId,
+            cancellationToken: cancellationToken);
+        if (types.Count == 0 || !await access.CanViewTypeAsync(uid, types[0].Name, cancellationToken))
+            return Forbid();
+        var type = types[0];
+        var typeName = type.Name.Trim().ToLowerInvariant();
+        var isPheri = AccessService.IsPheriType(typeName);
+        if (!isPheri && string.IsNullOrWhiteSpace(request.PropertyNumber))
+            return BadRequest(new ApiError("property_required", "Property number is required."));
+        if (isPheri && (string.IsNullOrWhiteSpace(request.ApplicantAddress) ||
+            string.IsNullOrWhiteSpace(request.BusinessType) || string.IsNullOrWhiteSpace(request.Particulars) ||
+            request.LicenseValidFrom is null || type.AccountHead is null))
+            return UnprocessableEntity(new ApiError("pheri_details_required",
+                "Pheri Parvana requires address, business type, particulars, validity date, and configured account head."));
+
+        var marketActive = await db.ScalarAsync<int>(
+            "SELECT COUNT(*) FROM dbo.Markets WHERE MarketId=@Id AND IsActive=1",
+            command => command.Parameters.Add("@Id", SqlDbType.Int).Value = request.MarketId,
+            cancellationToken: cancellationToken);
+        if (marketActive != 1) return BadRequest(new ApiError("market_inactive", "Select an active market."));
+        var baseAmount = type.Base ?? await db.ScalarAsync<decimal>(
+            @"SELECT TOP (1) Rate FROM dbo.RateCard
+              WHERE MarketId=@Market AND ReceiptTypeId=@Type
+                AND EffectiveFrom<=CAST(SYSUTCDATETIME() AS DATE)
+                AND (EffectiveTo IS NULL OR EffectiveTo>=CAST(SYSUTCDATETIME() AS DATE))
+              ORDER BY EffectiveFrom DESC",
+            command =>
+            {
+                command.Parameters.Add("@Market", SqlDbType.Int).Value = request.MarketId;
+                command.Parameters.Add("@Type", SqlDbType.Int).Value = request.ReceiptTypeId;
+            }, cancellationToken: cancellationToken);
+        if (baseAmount is null or <= 0m)
+            return UnprocessableEntity(new ApiError("rate_not_configured",
+                "No active fixed amount or rate card exists for this market and receipt type."));
+        ReceiptPrice price;
+        if (typeName is "ota" or "gale")
+        {
+            var fee = await db.ScalarAsync<decimal>(
+                "SELECT ParvanaFeeAmount FROM dbo.OtaGaleParvanaConfiguration WHERE ConfigurationId=1",
+                cancellationToken: cancellationToken);
+            if (fee is null) return UnprocessableEntity(new ApiError("fee_not_configured", "OTA/Gale fee is not configured."));
+            price = ReceiptPricing.CalculateOtaGale(baseAmount.Value, fee.Value);
+        }
+        else if (isPheri && type.Base.HasValue && type.Cgst is > 0m && type.Sgst is > 0m)
+        {
+            price = ReceiptPricing.CalculatePheri(baseAmount.Value, type.Cgst.Value, type.Sgst.Value);
+        }
+        else
+        {
+            return UnprocessableEntity(new ApiError("rate_not_configured", "Pheri Parvana fixed amounts are not configured."));
+        }
+        return Ok(new ReceiptQuoteDto(request.MarketId, request.ReceiptTypeId,
+            ReceiptPricing.FinancialYear(DateTime.Now).Label, price.BaseAmount, price.CgstAmount,
+            price.SgstAmount, price.ParvanaFeeAmount, price.TotalAmount));
+    }
+
+    [HttpGet("dashboard")]
+    [ProducesResponseType(typeof(DashboardDto), StatusCodes.Status200OK)]
+    public async Task<IActionResult> Dashboard([FromQuery] DateOnly? fromDate,
+        [FromQuery] DateOnly? toDate, CancellationToken cancellationToken)
+    {
+        if (fromDate.HasValue != toDate.HasValue || !ValidDateRange(fromDate, toDate))
+            return BadRequest(new ApiError("invalid_date_range", "Dashboard date range is invalid."));
+        var uid = AccessService.UserId(User);
+        var role = AccessService.Role(User);
+        var mayViewPheri = await access.IsPheriAuthorizedAsync(uid, cancellationToken);
+        var scope = ReceiptScope("r", role, mayViewPheri);
+        var today = DateTime.Today;
+        var month = new DateTime(today.Year, today.Month, 1, 0, 0, 0, DateTimeKind.Utc);
+        var rangeFrom = fromDate?.ToDateTime(TimeOnly.MinValue) ?? month;
+        var rangeTo = toDate?.ToDateTime(TimeOnly.MinValue).AddDays(1) ?? today.AddDays(1);
+        var row = await db.QueryAsync<DashboardDto>(
+            $@"SELECT
+                COALESCE(SUM(CASE WHEN r.Status='Paid' AND r.IssueDate>=@Today THEN r.TotalAmount ELSE 0 END),0) AS TodayTotal,
+                COALESCE(SUM(CASE WHEN r.Status='Paid' AND r.IssueDate>=@Month THEN r.TotalAmount ELSE 0 END),0) AS MonthTotal,
+                COALESCE(SUM(CASE WHEN r.Status='Paid' AND r.PaymentMode='Cash' AND r.IssueDate>=@Month THEN r.TotalAmount ELSE 0 END),0) AS CashTotal,
+                COALESCE(SUM(CASE WHEN r.Status='Paid' AND r.PaymentMode<>'Cash' AND r.IssueDate>=@Month THEN r.TotalAmount ELSE 0 END),0) AS OnlineTotal,
+                COALESCE(SUM(CASE WHEN r.Status='Paid' AND r.IssueDate>=@Month THEN 1 ELSE 0 END),0) AS PaidReceiptCount,
+                COALESCE(SUM(CASE WHEN r.Status='Pending' THEN 1 ELSE 0 END),0) AS PendingReceiptCount
+              FROM dbo.Receipts r INNER JOIN dbo.ReceiptTypes rt ON rt.ReceiptTypeId=r.ReceiptTypeId
+              WHERE r.IsDeleted=0 {scope.Sql}",
+            reader => new DashboardDto(reader.GetDecimal(0), reader.GetDecimal(1), reader.GetDecimal(2),
+                reader.GetDecimal(3), reader.GetInt32(4), reader.GetInt32(5), [], []),
+            command =>
+            {
+                command.Parameters.Add("@Today", SqlDbType.DateTime2).Value = today;
+                command.Parameters.Add("@Month", SqlDbType.DateTime2).Value = month;
+                BindScope(command, scope, uid);
+            }, cancellationToken: cancellationToken);
+        var markets = await db.QueryAsync<DashboardBreakdownDto>(
+            $@"SELECT m.MarketName,SUM(r.TotalAmount),COUNT(*)
+               FROM dbo.Receipts r
+               INNER JOIN dbo.ReceiptTypes rt ON rt.ReceiptTypeId=r.ReceiptTypeId
+               INNER JOIN dbo.Markets m ON m.MarketId=r.MarketId
+               WHERE r.IsDeleted=0 AND r.Status='Paid' AND r.IssueDate>=@From
+                 AND r.IssueDate<@To {scope.Sql}
+               GROUP BY m.MarketName ORDER BY m.MarketName",
+            reader => new DashboardBreakdownDto(reader.GetString(0),
+                reader.GetDecimal(1), reader.GetInt32(2)),
+            command =>
+            {
+                command.Parameters.Add("@From", SqlDbType.DateTime2).Value = rangeFrom;
+                command.Parameters.Add("@To", SqlDbType.DateTime2).Value = rangeTo;
+                BindScope(command, scope, uid);
+            }, cancellationToken: cancellationToken);
+        var employees = await db.QueryAsync<DashboardBreakdownDto>(
+            $@"SELECT u.FullName,SUM(r.TotalAmount),COUNT(*)
+               FROM dbo.Receipts r
+               INNER JOIN dbo.ReceiptTypes rt ON rt.ReceiptTypeId=r.ReceiptTypeId
+               INNER JOIN dbo.Users u ON u.UserId=r.EmployeeUserId
+               WHERE r.IsDeleted=0 AND r.Status='Paid' AND r.IssueDate>=@From
+                 AND r.IssueDate<@To {scope.Sql}
+               GROUP BY u.FullName ORDER BY u.FullName",
+            reader => new DashboardBreakdownDto(reader.GetString(0),
+                reader.GetDecimal(1), reader.GetInt32(2)),
+            command =>
+            {
+                command.Parameters.Add("@From", SqlDbType.DateTime2).Value = rangeFrom;
+                command.Parameters.Add("@To", SqlDbType.DateTime2).Value = rangeTo;
+                BindScope(command, scope, uid);
+            }, cancellationToken: cancellationToken);
+        var totals = row.SingleOrDefault() ?? new DashboardDto(0m, 0m, 0m, 0m, 0, 0, [], []);
+        return Ok(totals with { Markets = markets, Employees = employees });
+    }
+
+    [HttpGet("customers")]
+    public async Task<IActionResult> Customers([FromQuery] string? search, [FromQuery] int page = 1,
+        [FromQuery] int pageSize = 25, CancellationToken cancellationToken = default)
+    {
+        if (!ValidPage(ref page, ref pageSize, out var error)) return error!;
+        var uid = AccessService.UserId(User);
+        var role = AccessService.Role(User);
+        var mayViewPheri = await access.IsPheriAuthorizedAsync(uid, cancellationToken);
+        var scope = ReceiptScope("r", role, mayViewPheri);
+        var searchFilter = string.IsNullOrWhiteSpace(search) ? "" :
+            @" AND (c.FullName LIKE @Search OR c.MobileNumber LIKE @Search OR c.Email LIKE @Search
+                OR p.OtaGaleNo LIKE @Search)";
+        var filter = $@"EXISTS (SELECT 1 FROM dbo.Receipts r
+            INNER JOIN dbo.ReceiptTypes rt ON rt.ReceiptTypeId=r.ReceiptTypeId
+            LEFT JOIN dbo.PropertyDetails p ON p.PropertyId=r.PropertyId
+            WHERE r.CustomerId=c.CustomerId AND r.IsDeleted=0 {scope.Sql}{searchFilter})";
+        var total = await db.ScalarAsync<int>(
+            $"SELECT COUNT(*) FROM dbo.Customers c WHERE {filter}",
+            command =>
+            {
+                BindScope(command, scope, uid);
+                if (!string.IsNullOrWhiteSpace(search))
+                    command.Parameters.Add("@Search", SqlDbType.NVarChar, 200).Value = $"%{search.Trim()}%";
+            }, cancellationToken: cancellationToken);
+        var rows = await db.QueryAsync<CustomerDto>(
+            $@"SELECT c.CustomerId,c.FullName,c.MobileNumber,c.Email FROM dbo.Customers c
+                WHERE {filter} ORDER BY c.FullName
+                OFFSET @Offset ROWS FETCH NEXT @PageSize ROWS ONLY",
+            reader => new CustomerDto(reader.GetInt32(0), reader.GetString(1), reader.GetString(2), NullableString(reader, 3)),
+            command =>
+            {
+                BindScope(command, scope, uid);
+                if (!string.IsNullOrWhiteSpace(search))
+                    command.Parameters.Add("@Search", SqlDbType.NVarChar, 200).Value = $"%{search.Trim()}%";
+                command.Parameters.Add("@Offset", SqlDbType.Int).Value = (page - 1) * pageSize;
+                command.Parameters.Add("@PageSize", SqlDbType.Int).Value = pageSize;
+            }, cancellationToken: cancellationToken);
+        return Ok(new PagedResponse<CustomerDto>(rows, total ?? 0, page, pageSize));
+    }
+
+    [HttpGet("customers/{id:int}")]
+    public async Task<IActionResult> CustomerDetails(int id, CancellationToken cancellationToken)
+    {
+        var userId = AccessService.UserId(User);
+        var scope = ReceiptScope("r", AccessService.Role(User),
+            await access.IsPheriAuthorizedAsync(userId, cancellationToken));
+        var customers = await db.QueryAsync<CustomerDto>(
+            $@"SELECT c.CustomerId,c.FullName,c.MobileNumber,c.Email FROM dbo.Customers c
+               WHERE c.CustomerId=@Id AND EXISTS (
+                 SELECT 1 FROM dbo.Receipts r
+                 INNER JOIN dbo.ReceiptTypes rt ON rt.ReceiptTypeId=r.ReceiptTypeId
+                 WHERE r.CustomerId=c.CustomerId AND r.IsDeleted=0 {scope.Sql})",
+            reader => new CustomerDto(reader.GetInt32(0), reader.GetString(1),
+                reader.GetString(2), NullableString(reader, 3)),
+            command =>
+            {
+                command.Parameters.Add("@Id", SqlDbType.Int).Value = id;
+                BindScope(command, scope, userId);
+            }, cancellationToken: cancellationToken);
+        if (customers.Count == 0) return NotFound();
+
+        var properties = await db.QueryAsync<CustomerPropertyDto>(
+            $@"SELECT DISTINCT p.OtaGaleNo,m.MarketName
+               FROM dbo.PropertyDetails p
+               INNER JOIN dbo.Markets m ON m.MarketId=p.MarketId
+               INNER JOIN dbo.Receipts r ON r.PropertyId=p.PropertyId
+               INNER JOIN dbo.ReceiptTypes rt ON rt.ReceiptTypeId=r.ReceiptTypeId
+               WHERE r.CustomerId=@Id AND r.IsDeleted=0 {scope.Sql}
+               ORDER BY m.MarketName,p.OtaGaleNo",
+            reader => new CustomerPropertyDto(reader.GetString(0), reader.GetString(1)),
+            command =>
+            {
+                command.Parameters.Add("@Id", SqlDbType.Int).Value = id;
+                BindScope(command, scope, userId);
+            }, cancellationToken: cancellationToken);
+        var receiptHistory = await db.QueryAsync<CustomerReceiptDto>(
+            $@"SELECT r.ReceiptId,r.ReceiptNumber,r.IssueDate,r.TotalAmount,r.Status
+               FROM dbo.Receipts r
+               INNER JOIN dbo.ReceiptTypes rt ON rt.ReceiptTypeId=r.ReceiptTypeId
+               WHERE r.CustomerId=@Id AND r.IsDeleted=0 {scope.Sql}
+               ORDER BY r.IssueDate DESC,r.ReceiptId DESC",
+            reader => new CustomerReceiptDto(reader.GetInt64(0), reader.GetString(1),
+                reader.GetDateTime(2), reader.GetDecimal(3), reader.GetString(4)),
+            command =>
+            {
+                command.Parameters.Add("@Id", SqlDbType.Int).Value = id;
+                BindScope(command, scope, userId);
+            }, cancellationToken: cancellationToken);
+        var customer = customers[0];
+        return Ok(new CustomerDetailsDto(customer.CustomerId, customer.FullName,
+            customer.MobileNumber, customer.Email, properties, receiptHistory));
+    }
+
+    [HttpGet("receipts")]
+    public async Task<IActionResult> Receipts([FromQuery] string? search, [FromQuery] string? status,
+        [FromQuery] DateOnly? from, [FromQuery] DateOnly? to, [FromQuery] int? marketId,
+        [FromQuery] int? receiptTypeId, [FromQuery] string? paymentMode, [FromQuery] int page = 1,
+        [FromQuery] int pageSize = 25, CancellationToken cancellationToken = default)
+    {
+        if (!ValidPage(ref page, ref pageSize, out var error)) return error!;
+        if (!ValidDateRange(from, to)) return BadRequest(new ApiError("invalid_date_range", "Date range is invalid."));
+        if (marketId.HasValue && !await access.CanAccessMarketAsync(User, marketId.Value, cancellationToken))
+            return Forbid();
+        if (!string.IsNullOrWhiteSpace(paymentMode) &&
+            paymentMode is not ("Cash" or "Razorpay" or "Online"))
+            return BadRequest(new ApiError("invalid_payment_mode", "Payment mode is invalid."));
+        var uid = AccessService.UserId(User);
+        var scope = ReceiptScope("r", AccessService.Role(User),
+            await access.IsPheriAuthorizedAsync(uid, cancellationToken));
+        var filters = new List<string> { "r.IsDeleted=0", scope.Sql };
+        if (!string.IsNullOrWhiteSpace(search))
+            filters.Add("(r.ReceiptNumber LIKE @Search OR c.FullName LIKE @Search OR c.MobileNumber LIKE @Search)");
+        if (!string.IsNullOrWhiteSpace(status)) filters.Add("r.Status=@Status");
+        if (marketId.HasValue) filters.Add("r.MarketId=@MarketId");
+        if (receiptTypeId.HasValue) filters.Add("r.ReceiptTypeId=@ReceiptTypeId");
+        if (paymentMode == "Online") filters.Add("r.PaymentMode<>'Cash'");
+        else if (!string.IsNullOrWhiteSpace(paymentMode)) filters.Add("r.PaymentMode=@PaymentMode");
+        if (from.HasValue) filters.Add("r.IssueDate>=@From");
+        if (to.HasValue) filters.Add("r.IssueDate<@To");
+        var where = string.Join(" AND ", filters);
+        Action<SqlCommand> bind = command =>
+        {
+            BindScope(command, scope, uid);
+            if (!string.IsNullOrWhiteSpace(search))
+                command.Parameters.Add("@Search", SqlDbType.NVarChar, 200).Value = $"%{search.Trim()}%";
+            if (!string.IsNullOrWhiteSpace(status))
+                command.Parameters.Add("@Status", SqlDbType.VarChar, 20).Value = status;
+            if (marketId.HasValue)
+                command.Parameters.Add("@MarketId", SqlDbType.Int).Value = marketId.Value;
+            if (receiptTypeId.HasValue)
+                command.Parameters.Add("@ReceiptTypeId", SqlDbType.Int).Value = receiptTypeId.Value;
+            if (!string.IsNullOrWhiteSpace(paymentMode) && paymentMode != "Online")
+                command.Parameters.Add("@PaymentMode", SqlDbType.VarChar, 20).Value = paymentMode;
+            if (from.HasValue) command.Parameters.Add("@From", SqlDbType.DateTime2).Value = from.Value.ToDateTime(TimeOnly.MinValue);
+            if (to.HasValue) command.Parameters.Add("@To", SqlDbType.DateTime2).Value = to.Value.ToDateTime(TimeOnly.MinValue).AddDays(1);
+        };
+        var total = await db.ScalarAsync<int>(
+            $@"SELECT COUNT(*) FROM dbo.Receipts r INNER JOIN dbo.Customers c ON c.CustomerId=r.CustomerId
+               INNER JOIN dbo.ReceiptTypes rt ON rt.ReceiptTypeId=r.ReceiptTypeId WHERE {where}",
+            bind, cancellationToken: cancellationToken);
+        var rows = await db.QueryAsync<ReceiptListDto>(
+            $@"SELECT r.ReceiptId,r.ReceiptNumber,r.IssueDate,c.FullName,m.MarketName,rt.TypeName,u.FullName,
+                      r.TotalAmount,r.PaymentMode,r.Status
+               FROM dbo.Receipts r INNER JOIN dbo.Customers c ON c.CustomerId=r.CustomerId
+               INNER JOIN dbo.Markets m ON m.MarketId=r.MarketId
+               INNER JOIN dbo.ReceiptTypes rt ON rt.ReceiptTypeId=r.ReceiptTypeId
+               INNER JOIN dbo.Users u ON u.UserId=r.EmployeeUserId
+               WHERE {where} ORDER BY r.IssueDate DESC,r.ReceiptId DESC
+               OFFSET @Offset ROWS FETCH NEXT @PageSize ROWS ONLY",
+            reader => new ReceiptListDto(reader.GetInt64(0), reader.GetString(1), reader.GetDateTime(2),
+                reader.GetString(3), reader.GetString(4), reader.GetString(5), reader.GetString(6),
+                reader.GetDecimal(7), reader.GetString(8), reader.GetString(9)),
+            command =>
+            {
+                bind(command);
+                command.Parameters.Add("@Offset", SqlDbType.Int).Value = (page - 1) * pageSize;
+                command.Parameters.Add("@PageSize", SqlDbType.Int).Value = pageSize;
+            }, cancellationToken: cancellationToken);
+        return Ok(new PagedResponse<ReceiptListDto>(rows, total ?? 0, page, pageSize));
+    }
+
+    [HttpGet("receipts/{id:long}")]
+    public async Task<IActionResult> Receipt(long id, CancellationToken cancellationToken)
+    {
+        var uid = AccessService.UserId(User);
+        var scope = ReceiptScope("r", AccessService.Role(User),
+            await access.IsPheriAuthorizedAsync(uid, cancellationToken));
+        var rows = await db.QueryAsync<ReceiptDetailDto>(
+            $@"SELECT r.ReceiptId,r.ReceiptNumber,r.IssueDate,r.FinancialYear,c.FullName,c.MobileNumber,
+                      m.MarketName,rt.TypeName,u.FullName,r.BaseAmount,r.CGSTAmount,r.SGSTAmount,
+                      r.ParvanaFeeAmount,r.TotalAmount,r.AmountInWords,r.PaymentMode,r.Status,p.OtaGaleNo,
+                      r.ApplicantAddress,fp.BusinessType,fp.LicenseValidFrom,fp.LicenseValidTo,
+                      (SELECT TOP (1) rd.Particulars FROM dbo.ReceiptDetails rd
+                       WHERE rd.ReceiptId=r.ReceiptId ORDER BY rd.ReceiptDetailId)
+               FROM dbo.Receipts r INNER JOIN dbo.Customers c ON c.CustomerId=r.CustomerId
+               INNER JOIN dbo.Markets m ON m.MarketId=r.MarketId
+               INNER JOIN dbo.ReceiptTypes rt ON rt.ReceiptTypeId=r.ReceiptTypeId
+               INNER JOIN dbo.Users u ON u.UserId=r.EmployeeUserId
+               LEFT JOIN dbo.PropertyDetails p ON p.PropertyId=r.PropertyId
+               LEFT JOIN dbo.FeriParvanaPermits fp ON fp.PermitId=r.FeriParvanaPermitId
+               WHERE r.ReceiptId=@Id AND r.IsDeleted=0 {scope.Sql}",
+            reader => new ReceiptDetailDto(reader.GetInt64(0), reader.GetString(1), reader.GetDateTime(2),
+                reader.GetString(3), reader.GetString(4), reader.GetString(5), reader.GetString(6),
+                reader.GetString(7), reader.GetString(8), reader.GetDecimal(9), reader.GetDecimal(10),
+                reader.GetDecimal(11), reader.GetDecimal(12), reader.GetDecimal(13), reader.GetString(14),
+                reader.GetString(15), reader.GetString(16), NullableString(reader, 17),
+                NullableString(reader, 18), NullableString(reader, 19),
+                reader.IsDBNull(20) ? null : DateOnly.FromDateTime(reader.GetDateTime(20)),
+                reader.IsDBNull(21) ? null : DateOnly.FromDateTime(reader.GetDateTime(21)),
+                NullableString(reader, 22)),
+            command =>
+            {
+                command.Parameters.Add("@Id", SqlDbType.BigInt).Value = id;
+                BindScope(command, scope, uid);
+            }, cancellationToken: cancellationToken);
+        return rows.Count == 0 ? NotFound() : Ok(rows[0]);
+    }
+
+    [HttpGet("receipts/{id:long}/pdf")]
+    public async Task<IActionResult> ReceiptPdf(long id, CancellationToken cancellationToken)
+    {
+        if (!await CanAccessReceiptAsync(id, cancellationToken)) return NotFound();
+        var paid = await db.ScalarAsync<int>(
+            "SELECT COUNT(*) FROM dbo.Receipts WHERE ReceiptId=@Id AND Status='Paid' AND IsDeleted=0",
+            command => command.Parameters.Add("@Id", SqlDbType.BigInt).Value = id,
+            cancellationToken: cancellationToken);
+        if (paid != 1)
+            return Conflict(new ApiError("receipt_pdf_unavailable", "Only active, paid receipts have a PDF."));
+
+        if (!TryGetDownloadExpiryDays(configuration["Receipts:DownloadLinkExpiryDays"],
+            out var expiryDays))
+            return StatusCode(StatusCodes.Status503ServiceUnavailable,
+                new ApiError("receipt_pdf_unavailable", "Receipt download expiry is not configured."));
+        var token = await CreateDownloadTokenAsync(id, expiryDays, cancellationToken);
+        return await ProxyLegacyPdfAsync(id, token, cancellationToken);
+    }
+
+    [AllowAnonymous]
+    [HttpGet("receipt-download")]
+    public async Task<IActionResult> DownloadReceiptPdf([FromQuery] string token,
+        CancellationToken cancellationToken)
+    {
+        if (string.IsNullOrWhiteSpace(token))
+            return NotFound();
+        var tokenHash = SHA256.HashData(Encoding.UTF8.GetBytes(token));
+        var receiptIds = await db.QueryAsync<long>(
+            @"SELECT t.ReceiptId FROM dbo.ReceiptDownloadTokens t
+              INNER JOIN dbo.Receipts r ON r.ReceiptId=t.ReceiptId
+              WHERE t.TokenHash=@TokenHash AND t.ExpiresAt>SYSUTCDATETIME()
+                AND r.Status='Paid' AND r.IsDeleted=0",
+            reader => reader.GetInt64(0),
+            command => command.Parameters.Add("@TokenHash", SqlDbType.VarBinary, 32).Value = tokenHash,
+            cancellationToken: cancellationToken);
+        if (receiptIds.Count != 1) return NotFound();
+        await db.ExecuteAsync(
+            "UPDATE dbo.ReceiptDownloadTokens SET LastDownloadedAt=SYSUTCDATETIME() WHERE TokenHash=@TokenHash",
+            command => command.Parameters.Add("@TokenHash", SqlDbType.VarBinary, 32).Value = tokenHash,
+            cancellationToken: cancellationToken);
+        return await ProxyLegacyPdfAsync(receiptIds[0], token, cancellationToken);
+    }
+
+    [HttpPost("receipts/{id:long}/sms/resend")]
+    public async Task<IActionResult> ResendReceiptSms(long id, CancellationToken cancellationToken)
+    {
+        var role = AccessService.Role(User);
+        if (role is not ("SuperAdmin" or "Admin" or "Market Officer") ||
+            !await access.HasPermissionAsync(User, "Receipt.SmsResend", cancellationToken))
+            return Forbid();
+        if (!await CanAccessReceiptAsync(id, cancellationToken)) return NotFound();
+
+        var receiptRows = await db.QueryAsync<(string ReceiptNumber, decimal TotalAmount,
+            string MobileNumber)>(
+            @"SELECT r.ReceiptNumber,r.TotalAmount,c.MobileNumber
+              FROM dbo.Receipts r
+              INNER JOIN dbo.Customers c ON c.CustomerId=r.CustomerId
+              WHERE r.ReceiptId=@Id AND r.Status='Paid' AND r.IsDeleted=0",
+            reader => (reader.GetString(0), reader.GetDecimal(1), reader.GetString(2)),
+            command => command.Parameters.Add("@Id", SqlDbType.BigInt).Value = id,
+            cancellationToken: cancellationToken);
+        if (receiptRows.Count != 1)
+            return Conflict(new ApiError("receipt_sms_unavailable", "Only active, paid receipts can be sent by SMS."));
+        var aclSettings = new[]
+        {
+            configuration["Sms:Acl:AppId"],
+            configuration["Sms:Acl:UserId"],
+            configuration["Sms:Acl:Password"],
+            configuration["Sms:Acl:Sender"],
+            configuration["Sms:Acl:DltTemplateId"]
+        };
+        if (!string.Equals(configuration["Sms:Mode"], "Live", StringComparison.OrdinalIgnoreCase) ||
+            aclSettings.Any(string.IsNullOrWhiteSpace))
+            return StatusCode(StatusCodes.Status503ServiceUnavailable,
+                new ApiError("sms_unavailable", "Live ACL SMS is not configured."));
+
+        var publicBaseUri = GetPublicBaseUri(configuration["Receipts:PublicBaseUrl"]);
+        if (publicBaseUri is null || publicBaseUri.Scheme != Uri.UriSchemeHttps)
+            return StatusCode(StatusCodes.Status503ServiceUnavailable,
+                new ApiError("receipt_url_unavailable", "Configure an HTTPS receipt download address."));
+        if (!TryGetDownloadExpiryDays(configuration["Receipts:DownloadLinkExpiryDays"], out var expiryDays))
+            return StatusCode(StatusCodes.Status503ServiceUnavailable,
+                new ApiError("receipt_url_unavailable", "Configure a receipt download link expiry between 1 and 3650 days."));
+
+        var downloadToken = await CreateDownloadTokenAsync(id, expiryDays, cancellationToken);
+        var downloadUrl = new Uri(publicBaseUri,
+            "api/v1/receipt-download?token=" + Uri.EscapeDataString(downloadToken)).AbsoluteUri;
+        var row = receiptRows[0];
+        var message = "Mandai receipt " + row.ReceiptNumber + " paid. Amount Rs." +
+            row.TotalAmount.ToString("0.00", CultureInfo.InvariantCulture) +
+            ". Download PDF: " + downloadUrl;
+
+        var notificationId = await CreateResendNotificationAsync(id, row.MobileNumber, cancellationToken);
+        var digits = new string(row.MobileNumber.Where(char.IsDigit).ToArray());
+        if (digits.Length == 12 && digits.StartsWith("91", StringComparison.Ordinal))
+            digits = digits[2..];
+        if (digits.Length != 10)
+        {
+            await CompleteSmsNotificationAsync(notificationId, false, "INVALID_MOBILE", cancellationToken);
+            return BadRequest(new ApiError("sms_invalid_mobile", "The receipt has an invalid mobile number."));
+        }
+
+        var form = new Dictionary<string, string>
+        {
+            ["appid"] = aclSettings[0]!,
+            ["userId"] = aclSettings[1]!,
+            ["pass"] = aclSettings[2]!,
+            ["contenttype"] = "1",
+            ["from"] = aclSettings[3]!,
+            ["to"] = "91" + digits,
+            ["text"] = message,
+            ["alert"] = "1",
+            ["selfid"] = "true",
+            ["dlrreq"] = "true",
+            ["dtm"] = aclSettings[4]!
+        };
+        try
+        {
+            using var content = new FormUrlEncodedContent(form);
+            using var response = await clients.CreateClient(nameof(ApiController)).PostAsync(
+                "https://push3.aclgateway.com/servlet/com.aclwireless.pushconnectivity.listeners.TextListener",
+                content, cancellationToken);
+            var providerResponse = await response.Content.ReadAsStringAsync(cancellationToken);
+            var sent = response.IsSuccessStatusCode;
+            await CompleteSmsNotificationAsync(
+                notificationId, sent, Limit(providerResponse, 1000), cancellationToken);
+            return sent
+                ? Ok(new { message = "Receipt PDF link sent by SMS." })
+                : StatusCode(StatusCodes.Status502BadGateway,
+                    new ApiError("sms_delivery_failed", "The ACL SMS provider did not accept the message."));
+        }
+        catch (HttpRequestException)
+        {
+            await CompleteSmsNotificationAsync(
+                notificationId, false, "SMS_PROVIDER_UNAVAILABLE", cancellationToken);
+            return StatusCode(StatusCodes.Status502BadGateway,
+                new ApiError("sms_delivery_failed", "The ACL SMS provider could not be reached."));
+        }
+    }
+
+    [HttpPost("receipts")]
+    public async Task<IActionResult> CreateReceipt(CreateReceiptRequest request, CancellationToken cancellationToken)
+    {
+        if (string.IsNullOrWhiteSpace(request.CustomerName) ||
+            request.CustomerName.Trim().Length > 150 ||
+            OtpService.NormalizeMobile(request.CustomerMobile).Length != 10 ||
+            (request.PropertyNumber?.Trim().Length ?? 0) > 30 ||
+            (request.ApplicantAddress?.Trim().Length ?? 0) > 500 ||
+            (request.BusinessType?.Trim().Length ?? 0) > 150 ||
+            (request.Particulars?.Trim().Length ?? 0) > 300)
+            return BadRequest(new ApiError("invalid_customer", "Customer name and a valid mobile number are required."));
+        if (string.IsNullOrWhiteSpace(request.PropertyNumber) && request.ReceiptTypeId > 0)
+        {
+            var isPheriType = await db.ScalarAsync<int>(
+                @"SELECT COUNT(*) FROM dbo.ReceiptTypes WHERE ReceiptTypeId=@Id AND IsActive=1
+                  AND LOWER(LTRIM(RTRIM(TypeName))) IN ('receipt','pheri parvana','feri parvana')",
+                command => command.Parameters.Add("@Id", SqlDbType.Int).Value = request.ReceiptTypeId,
+                cancellationToken: cancellationToken);
+            if (isPheriType == 0)
+                return BadRequest(new ApiError("property_required", "Property number is required."));
+        }
+        if (!await access.CanAccessMarketAsync(User, request.MarketId, cancellationToken))
+            return Forbid();
+        var userId = AccessService.UserId(User);
+        var mayPheri = await access.IsPheriAuthorizedAsync(userId, cancellationToken);
+        var typeRows = await db.QueryAsync<(string Name, decimal? Base, decimal? Cgst, decimal? Sgst, int? AccountHead)>(
+            @"SELECT TypeName,FixedBaseAmount,FixedCGSTAmount,FixedSGSTAmount,FixedAccountHeadId
+              FROM dbo.ReceiptTypes WHERE ReceiptTypeId=@Id AND IsActive=1",
+            reader => (reader.GetString(0), reader.IsDBNull(1) ? null : reader.GetDecimal(1),
+                reader.IsDBNull(2) ? null : reader.GetDecimal(2), reader.IsDBNull(3) ? null : reader.GetDecimal(3),
+                reader.IsDBNull(4) ? null : reader.GetInt32(4)),
+            command => command.Parameters.Add("@Id", SqlDbType.Int).Value = request.ReceiptTypeId,
+            cancellationToken: cancellationToken);
+        if (typeRows.Count == 0 || !await access.CanViewTypeAsync(userId, typeRows[0].Name, cancellationToken))
+            return Forbid();
+        var type = typeRows[0];
+        var normalizedType = type.Name.Trim().ToLowerInvariant();
+        var isPheri = AccessService.IsPheriType(normalizedType);
+        if (!isPheri && string.IsNullOrWhiteSpace(request.PropertyNumber))
+            return BadRequest(new ApiError("property_required", "Property number is required."));
+        if (isPheri && (string.IsNullOrWhiteSpace(request.ApplicantAddress) ||
+            string.IsNullOrWhiteSpace(request.BusinessType) || string.IsNullOrWhiteSpace(request.Particulars) ||
+            request.LicenseValidFrom is null || type.AccountHead is null))
+            return UnprocessableEntity(new ApiError("pheri_details_required",
+                "Pheri Parvana requires address, business type, particulars, validity date, and configured account head."));
+
+        var marketExists = await db.ScalarAsync<int>(
+            "SELECT COUNT(*) FROM dbo.Markets WHERE MarketId=@Id AND IsActive=1",
+            command => command.Parameters.Add("@Id", SqlDbType.Int).Value = request.MarketId,
+            cancellationToken: cancellationToken);
+        if (marketExists != 1) return BadRequest(new ApiError("market_inactive", "Select an active market."));
+
+        decimal baseAmount;
+        if (type.Base.HasValue) baseAmount = type.Base.Value;
+        else
+        {
+            var rate = await db.ScalarAsync<decimal>(
+                @"SELECT TOP (1) Rate FROM dbo.RateCard
+                  WHERE MarketId=@Market AND ReceiptTypeId=@Type
+                    AND EffectiveFrom<=CAST(SYSUTCDATETIME() AS DATE)
+                    AND (EffectiveTo IS NULL OR EffectiveTo>=CAST(SYSUTCDATETIME() AS DATE))
+                  ORDER BY EffectiveFrom DESC",
+                command =>
+                {
+                    command.Parameters.Add("@Market", SqlDbType.Int).Value = request.MarketId;
+                    command.Parameters.Add("@Type", SqlDbType.Int).Value = request.ReceiptTypeId;
+                }, cancellationToken: cancellationToken);
+            if (rate is null or <= 0m)
+                return UnprocessableEntity(new ApiError("rate_not_configured",
+                    "No active fixed amount or rate card exists for this market and receipt type."));
+            baseAmount = rate.Value;
+        }
+
+        ReceiptPrice price;
+        if (normalizedType is "ota" or "gale")
+        {
+            var fee = await db.ScalarAsync<decimal>(
+                "SELECT ParvanaFeeAmount FROM dbo.OtaGaleParvanaConfiguration WHERE ConfigurationId=1",
+                cancellationToken: cancellationToken);
+            if (fee is null) return UnprocessableEntity(new ApiError("fee_not_configured", "OTA/Gale fee is not configured."));
+            price = ReceiptPricing.CalculateOtaGale(baseAmount, fee.Value);
+        }
+        else if (isPheri)
+        {
+            if (!type.Base.HasValue)
+                return UnprocessableEntity(new ApiError("pheri_rate_not_configured", "Pheri Parvana fixed amount is not configured."));
+            if (type.Cgst is null or <= 0m || type.Sgst is null or <= 0m)
+                return UnprocessableEntity(new ApiError("pheri_rate_not_configured", "Pheri Parvana tax amounts are not configured."));
+            price = ReceiptPricing.CalculatePheri(baseAmount, type.Cgst.Value, type.Sgst.Value);
+        }
+        else
+        {
+            return Forbid();
+        }
+
+        var created = await CreatePaidReceiptAsync(request, userId, type.Name, type.AccountHead, price,
+            isPheri, "Cash", null, null, cancellationToken);
+        return CreatedAtAction(nameof(Receipt), new { id = created.ReceiptId }, created);
+    }
+
+    [HttpPost("receipts/{id:long}/void")]
+    public async Task<IActionResult> VoidReceipt(long id, VoidReceiptRequest request, CancellationToken cancellationToken)
+    {
+        if (AccessService.Role(User) != "SuperAdmin") return Forbid();
+        if (string.IsNullOrWhiteSpace(request.Reason) || request.Reason.Trim().Length > 300)
+            return BadRequest(new ApiError("invalid_reason", "A reason of at most 300 characters is required."));
+        if (!await CanAccessReceiptAsync(id, cancellationToken)) return NotFound();
+        await using var connection = await db.OpenAsync(cancellationToken);
+        await using var transaction = (SqlTransaction)await connection.BeginTransactionAsync(cancellationToken);
+        var changed = await db.ExecuteAsync(
+            @"UPDATE dbo.Receipts SET Status='Void',VoidReason=@Reason,VoidedBy=@UserId,
+                UpdatedAt=SYSUTCDATETIME()
+              WHERE ReceiptId=@Id AND IsDeleted=0 AND Status<>'Void'",
+            command =>
+            {
+                command.Parameters.Add("@Reason", SqlDbType.NVarChar, 300).Value = request.Reason.Trim();
+                command.Parameters.Add("@UserId", SqlDbType.Int).Value = AccessService.UserId(User);
+                command.Parameters.Add("@Id", SqlDbType.BigInt).Value = id;
+            }, connection, transaction, cancellationToken);
+        if (changed == 0)
+        {
+            await transaction.RollbackAsync(cancellationToken);
+            return NotFound();
+        }
+        await WriteAuditEventAsync(connection, transaction, id, "VOID", "Receipt voided by an administrator.", cancellationToken);
+        await transaction.CommitAsync(cancellationToken);
+        return NoContent();
+    }
+
+    [HttpDelete("receipts/{id:long}")]
+    public async Task<IActionResult> DeleteReceipt(long id, CancellationToken cancellationToken)
+    {
+        if (AccessService.Role(User) != "SuperAdmin") return Forbid();
+        if (!await CanAccessReceiptAsync(id, cancellationToken)) return NotFound();
+        await using var connection = await db.OpenAsync(cancellationToken);
+        await using var transaction = (SqlTransaction)await connection.BeginTransactionAsync(cancellationToken);
+        var changed = await db.ExecuteAsync(
+            @"UPDATE dbo.Receipts SET IsDeleted=1,DeletedAt=SYSUTCDATETIME(),UpdatedAt=SYSUTCDATETIME()
+              WHERE ReceiptId=@Id AND IsDeleted=0",
+            command => command.Parameters.Add("@Id", SqlDbType.BigInt).Value = id,
+            connection, transaction, cancellationToken);
+        if (changed == 0)
+        {
+            await transaction.RollbackAsync(cancellationToken);
+            return NotFound();
+        }
+        await WriteAuditEventAsync(connection, transaction, id, "DELETE", "Receipt soft-deleted by an administrator.", cancellationToken);
+        await transaction.CommitAsync(cancellationToken);
+        return NoContent();
+    }
+
+    [HttpGet("reports")]
+    public async Task<IActionResult> Reports([FromQuery] DateOnly? from, [FromQuery] DateOnly? to,
+        [FromQuery] string reportType = "date-wise", [FromQuery] int? marketId = null,
+        [FromQuery] int? employeeId = null, [FromQuery] int page = 1,
+        [FromQuery] int pageSize = 25, CancellationToken cancellationToken = default)
+    {
+        if (!from.HasValue || !to.HasValue || !ValidDateRange(from, to) ||
+            to.Value.DayNumber - from.Value.DayNumber > 366)
+            return BadRequest(new ApiError("invalid_date_range", "Report range must be valid and no longer than 367 days."));
+        if (!ValidPage(ref page, ref pageSize, out var pagingError)) return pagingError!;
+        if (!await access.HasPermissionAsync(User, "Report.View", cancellationToken))
+            return Forbid();
+        if (marketId.HasValue && !await access.CanAccessMarketAsync(User, marketId.Value, cancellationToken))
+            return Forbid();
+
+        var type = reportType.Trim().ToLowerInvariant();
+        var grouping = type switch
+        {
+            "daily-collection" or "date-wise" or "cash-collection" or "online-collection" or "gst" =>
+                "CONVERT(varchar(10),r.IssueDate,23)",
+            "monthly-collection" => "CONVERT(varchar(7),r.IssueDate,23)",
+            "market-wise" => "m.MarketName",
+            "employee-wise" => "u.FullName",
+            "parvana-collection" => "rt.TypeName",
+            _ => null
+        };
+        if (grouping is null)
+            return BadRequest(new ApiError("invalid_report_type", "The requested report type is not supported."));
+
+        var uid = AccessService.UserId(User);
+        var scope = ReceiptScope("r", AccessService.Role(User),
+            await access.IsPheriAuthorizedAsync(uid, cancellationToken));
+        var filters = new List<string>
+        {
+            "r.IsDeleted=0",
+            "r.Status='Paid'",
+            "r.IssueDate>=@From",
+            "r.IssueDate<@To"
+        };
+        if (scope.Sql.Length > 0) filters.Add(scope.Sql[5..]);
+        if (marketId.HasValue) filters.Add("r.MarketId=@MarketId");
+        if (employeeId.HasValue) filters.Add("r.EmployeeUserId=@EmployeeId");
+        if (type == "cash-collection") filters.Add("r.PaymentMode='Cash'");
+        if (type == "online-collection") filters.Add("r.PaymentMode<>'Cash'");
+        if (type == "parvana-collection")
+            filters.Add("LOWER(LTRIM(RTRIM(rt.TypeName))) IN ('receipt','pheri parvana','feri parvana')");
+        var where = string.Join(" AND ", filters);
+
+        Action<SqlCommand> bind = command =>
+        {
+            command.Parameters.Add("@From", SqlDbType.DateTime2).Value =
+                from.Value.ToDateTime(TimeOnly.MinValue);
+            command.Parameters.Add("@To", SqlDbType.DateTime2).Value =
+                to.Value.ToDateTime(TimeOnly.MinValue).AddDays(1);
+            if (marketId.HasValue)
+                command.Parameters.Add("@MarketId", SqlDbType.Int).Value = marketId.Value;
+            if (employeeId.HasValue)
+                command.Parameters.Add("@EmployeeId", SqlDbType.Int).Value = employeeId.Value;
+            BindScope(command, scope, uid);
+        };
+        var totalAmount = await db.ScalarAsync<decimal>(
+            $@"SELECT COALESCE(SUM(r.TotalAmount),0) FROM dbo.Receipts r
+               INNER JOIN dbo.ReceiptTypes rt ON rt.ReceiptTypeId=r.ReceiptTypeId
+               INNER JOIN dbo.Users u ON u.UserId=r.EmployeeUserId
+               INNER JOIN dbo.Markets m ON m.MarketId=r.MarketId
+               WHERE {where}",
+            bind, cancellationToken: cancellationToken);
+        var totalCount = await db.ScalarAsync<int>(
+            $@"SELECT COUNT(*) FROM (
+                 SELECT {grouping} AS SummaryKey
+                 FROM dbo.Receipts r
+                 INNER JOIN dbo.ReceiptTypes rt ON rt.ReceiptTypeId=r.ReceiptTypeId
+                 INNER JOIN dbo.Users u ON u.UserId=r.EmployeeUserId
+                 INNER JOIN dbo.Markets m ON m.MarketId=r.MarketId
+                 WHERE {where}
+                 GROUP BY {grouping}
+               ) grouped",
+            bind, cancellationToken: cancellationToken);
+        var rows = await db.QueryAsync<ReportRowDto>(
+            $@"SELECT {grouping} AS SummaryKey,SUM(r.TotalAmount) AS TotalAmount,COUNT(*) AS ReceiptCount,
+                      SUM(r.CGSTAmount) AS CgstAmount,SUM(r.SGSTAmount) AS SgstAmount,
+                      MAX(m.MarketName) AS MarketName,MAX(u.FullName) AS EmployeeName,
+                      MAX(r.PaymentMode) AS PaymentMode
+               FROM dbo.Receipts r
+               INNER JOIN dbo.ReceiptTypes rt ON rt.ReceiptTypeId=r.ReceiptTypeId
+               INNER JOIN dbo.Users u ON u.UserId=r.EmployeeUserId
+               INNER JOIN dbo.Markets m ON m.MarketId=r.MarketId
+               WHERE {where}
+               GROUP BY {grouping} ORDER BY SummaryKey
+               OFFSET @Offset ROWS FETCH NEXT @PageSize ROWS ONLY",
+            reader => new ReportRowDto(reader.GetString(0), reader.GetDecimal(1),
+                reader.GetInt32(2), reader.GetDecimal(3), reader.GetDecimal(4),
+                NullableString(reader, 5), NullableString(reader, 6), NullableString(reader, 7)),
+            command =>
+            {
+                bind(command);
+                command.Parameters.Add("@Offset", SqlDbType.Int).Value = (page - 1) * pageSize;
+                command.Parameters.Add("@PageSize", SqlDbType.Int).Value = pageSize;
+            }, cancellationToken: cancellationToken);
+        return Ok(new ReportResponse(rows, totalCount ?? 0, page, pageSize, totalAmount ?? 0m));
+    }
+
+    [HttpGet("audit-logs")]
+    public async Task<IActionResult> AuditLogs([FromQuery] DateOnly? from, [FromQuery] DateOnly? to,
+        [FromQuery] string? employee, [FromQuery] string? module, [FromQuery] string? action,
+        [FromQuery] int page = 1, [FromQuery] int pageSize = 50,
+        CancellationToken cancellationToken = default)
+    {
+        if (AccessService.Role(User) is not ("SuperAdmin" or "Admin")) return Forbid();
+        if (!ValidPage(ref page, ref pageSize, out var error)) return error!;
+        if (!ValidDateRange(from, to)) return BadRequest(new ApiError("invalid_date_range", "Date range is invalid."));
+        var filters = new List<string> { "1=1" };
+        if (from.HasValue) filters.Add("a.Timestamp>=@From");
+        if (to.HasValue) filters.Add("a.Timestamp<@To");
+        if (!string.IsNullOrWhiteSpace(employee))
+            filters.Add("(a.UserNameSnapshot LIKE @Employee OR CONVERT(varchar(20),a.EmployeeId)=@Employee)");
+        if (!string.IsNullOrWhiteSpace(module)) filters.Add("a.ModuleName LIKE @Module");
+        if (!string.IsNullOrWhiteSpace(action)) filters.Add("a.Action LIKE @Action");
+        var where = string.Join(" AND ", filters);
+        Action<SqlCommand> bind = command =>
+        {
+            if (from.HasValue) command.Parameters.Add("@From", SqlDbType.DateTime2).Value = from.Value.ToDateTime(TimeOnly.MinValue);
+            if (to.HasValue) command.Parameters.Add("@To", SqlDbType.DateTime2).Value = to.Value.ToDateTime(TimeOnly.MinValue).AddDays(1);
+            if (!string.IsNullOrWhiteSpace(employee))
+            {
+                command.Parameters.Add("@Employee", SqlDbType.NVarChar, 150).Value = employee.Trim();
+                command.Parameters["@Employee"].Value = $"%{employee.Trim()}%";
+            }
+            if (!string.IsNullOrWhiteSpace(module))
+                command.Parameters.Add("@Module", SqlDbType.NVarChar, 100).Value = $"%{module.Trim()}%";
+            if (!string.IsNullOrWhiteSpace(action))
+                command.Parameters.Add("@Action", SqlDbType.VarChar, 50).Value = $"%{action.Trim()}%";
+        };
+        var count = await db.ScalarAsync<int>($"SELECT COUNT(*) FROM dbo.AuditLogs a WHERE {where}",
+            bind, cancellationToken: cancellationToken);
+        var rows = await db.QueryAsync<AuditLogDto>(
+            $@"SELECT a.AuditLogId,a.Timestamp,COALESCE(a.UserNameSnapshot,u.FullName),a.UserRoleSnapshot,
+                      a.ModuleName,a.Action,a.EntityType,a.EntityId,a.Description,a.Success,a.FailureReason
+               FROM dbo.AuditLogs a LEFT JOIN dbo.Users u ON u.UserId=a.UserId
+               WHERE {where} ORDER BY a.Timestamp DESC,a.AuditLogId DESC
+               OFFSET @Offset ROWS FETCH NEXT @PageSize ROWS ONLY",
+            reader => new AuditLogDto(reader.GetInt64(0), reader.GetDateTime(1), NullableString(reader, 2),
+                NullableString(reader, 3), reader.GetString(4), reader.GetString(5), reader.GetString(6),
+                NullableString(reader, 7), NullableString(reader, 8), reader.GetBoolean(9), NullableString(reader, 10)),
+            command =>
+            {
+                bind(command);
+                command.Parameters.Add("@Offset", SqlDbType.Int).Value = (page - 1) * pageSize;
+                command.Parameters.Add("@PageSize", SqlDbType.Int).Value = pageSize;
+            }, cancellationToken: cancellationToken);
+        return Ok(new PagedResponse<AuditLogDto>(rows, count ?? 0, page, pageSize));
+    }
+
+    private async Task<AuthenticatedUserDto> UserDtoAsync(
+        (int Id, int Serial, string Name, string Mobile, string Role) user,
+        CancellationToken cancellationToken)
+    {
+        var permissions = await db.QueryAsync<string>(
+            @"SELECT p.PermissionCode FROM dbo.RolePermissions rp
+              INNER JOIN dbo.Permissions p ON p.PermissionId=rp.PermissionId
+              INNER JOIN dbo.Roles r ON r.RoleId=rp.RoleId
+              WHERE r.RoleName=@Role AND r.IsActive=1 AND p.IsActive=1 ORDER BY p.PermissionCode",
+            reader => reader.GetString(0),
+            command => command.Parameters.Add("@Role", SqlDbType.NVarChar, 50).Value = user.Role,
+            cancellationToken: cancellationToken);
+        var markets = await db.QueryAsync<AssignedMarketDto>(
+            @"SELECT m.MarketId,m.MarketName,ema.IsPrimary FROM dbo.EmployeeMarketAssignment ema
+              INNER JOIN dbo.Markets m ON m.MarketId=ema.MarketId
+              WHERE ema.UserId=@UserId AND ema.IsActive=1
+                AND (ema.AssignedTo IS NULL OR ema.AssignedTo>=CAST(SYSUTCDATETIME() AS DATE))
+              ORDER BY ema.IsPrimary DESC,m.MarketName",
+            reader => new AssignedMarketDto(reader.GetInt32(0), reader.GetString(1), reader.GetBoolean(2)),
+            command => command.Parameters.Add("@UserId", SqlDbType.Int).Value = user.Id,
+            cancellationToken: cancellationToken);
+        return new AuthenticatedUserDto(user.Id, user.Serial, user.Name, user.Mobile, user.Role, permissions, markets);
+    }
+
+    internal async Task<ReceiptCreatedDto> CreatePaidReceiptAsync(CreateReceiptRequest request, int userId,
+        string typeName, int? accountHeadId, ReceiptPrice price, bool isPheri, string paymentMode,
+        string? paymentId, string? gatewayResponseJson, CancellationToken cancellationToken)
+    {
+        await using var connection = await db.OpenAsync(cancellationToken);
+        await using var transaction = (SqlTransaction)await connection.BeginTransactionAsync(
+            IsolationLevel.Serializable, cancellationToken);
+        try
+        {
+            var mobile = OtpService.NormalizeMobile(request.CustomerMobile);
+            var customer = await db.ScalarAsync<int>(
+                @"SELECT CustomerId FROM dbo.Customers WITH (UPDLOCK,HOLDLOCK) WHERE MobileNumber=@Mobile",
+                command => command.Parameters.Add("@Mobile", SqlDbType.VarChar, 10).Value = mobile,
+                connection, transaction, cancellationToken);
+            int customerId;
+            if (customer.HasValue)
+            {
+                customerId = customer.Value;
+                await db.ExecuteAsync(
+                    "UPDATE dbo.Customers SET FullName=@Name WHERE CustomerId=@Id",
+                    command =>
+                    {
+                        command.Parameters.Add("@Name", SqlDbType.NVarChar, 150).Value = request.CustomerName.Trim();
+                        command.Parameters.Add("@Id", SqlDbType.Int).Value = customerId;
+                    }, connection, transaction, cancellationToken);
+            }
+            else
+            {
+                customerId = await db.ScalarAsync<int>(
+                    @"INSERT INTO dbo.Customers(MobileNumber,FullName)
+                      OUTPUT INSERTED.CustomerId VALUES(@Mobile,@Name)",
+                    command =>
+                    {
+                        command.Parameters.Add("@Mobile", SqlDbType.VarChar, 10).Value = mobile;
+                        command.Parameters.Add("@Name", SqlDbType.NVarChar, 150).Value = request.CustomerName.Trim();
+                    }, connection, transaction, cancellationToken) ?? throw new InvalidOperationException();
+            }
+
+            var propertyNumber = isPheri
+                ? "FERI-PARVANA-" + Guid.NewGuid().ToString("N")[..8].ToUpperInvariant()
+                : request.PropertyNumber?.Trim();
+            if (!isPheri && string.IsNullOrWhiteSpace(propertyNumber))
+                throw new ReceiptValidationException("property_required", "Property number is required.");
+            var propertyId = await db.ScalarAsync<int>(
+                @"SELECT PropertyId FROM dbo.PropertyDetails WITH (UPDLOCK,HOLDLOCK)
+                  WHERE MarketId=@Market AND OtaGaleNo=@Property",
+                command =>
+                {
+                    command.Parameters.Add("@Market", SqlDbType.Int).Value = request.MarketId;
+                    command.Parameters.Add("@Property", SqlDbType.VarChar, 30).Value = propertyNumber!;
+                }, connection, transaction, cancellationToken);
+            if (!propertyId.HasValue)
+            {
+                propertyId = await db.ScalarAsync<int>(
+                    @"INSERT INTO dbo.PropertyDetails(CustomerId,MarketId,OtaGaleNo)
+                      OUTPUT INSERTED.PropertyId VALUES(@Customer,@Market,@Property)",
+                    command =>
+                    {
+                        command.Parameters.Add("@Customer", SqlDbType.Int).Value = customerId;
+                        command.Parameters.Add("@Market", SqlDbType.Int).Value = request.MarketId;
+                        command.Parameters.Add("@Property", SqlDbType.VarChar, 30).Value = propertyNumber!;
+                    }, connection, transaction, cancellationToken);
+            }
+
+            var fy = ReceiptPricing.FinancialYear(DateTime.Now).Label;
+            var lastNumber = await db.ScalarAsync<int>(
+                @"SELECT LastNumber FROM dbo.ReceiptSequences WITH (UPDLOCK,HOLDLOCK)
+                  WHERE MarketId=@Market AND FinancialYear=@FY",
+                command =>
+                {
+                    command.Parameters.Add("@Market", SqlDbType.Int).Value = request.MarketId;
+                    command.Parameters.Add("@FY", SqlDbType.VarChar, 7).Value = fy;
+                }, connection, transaction, cancellationToken);
+            var next = (lastNumber ?? 0) + 1;
+            if (lastNumber.HasValue)
+            {
+                await db.ExecuteAsync(
+                    @"UPDATE dbo.ReceiptSequences SET LastNumber=@Next
+                      WHERE MarketId=@Market AND FinancialYear=@FY",
+                    command =>
+                    {
+                        command.Parameters.Add("@Next", SqlDbType.Int).Value = next;
+                        command.Parameters.Add("@Market", SqlDbType.Int).Value = request.MarketId;
+                        command.Parameters.Add("@FY", SqlDbType.VarChar, 7).Value = fy;
+                    }, connection, transaction, cancellationToken);
+            }
+            else
+            {
+                await db.ExecuteAsync(
+                    "INSERT INTO dbo.ReceiptSequences(MarketId,FinancialYear,LastNumber) VALUES(@Market,@FY,@Next)",
+                    command =>
+                    {
+                        command.Parameters.Add("@Market", SqlDbType.Int).Value = request.MarketId;
+                        command.Parameters.Add("@FY", SqlDbType.VarChar, 7).Value = fy;
+                        command.Parameters.Add("@Next", SqlDbType.Int).Value = next;
+                    }, connection, transaction, cancellationToken);
+            }
+            var receiptNumber = fy + "-" + next.ToString("0000", CultureInfo.InvariantCulture);
+
+            long? permitId = null;
+            if (isPheri)
+            {
+                var start = request.LicenseValidFrom!.Value.ToDateTime(TimeOnly.MinValue);
+                var validTo = ReceiptPricing.FinancialYear(start).End;
+                permitId = await db.ScalarAsync<long>(
+                    @"INSERT INTO dbo.FeriParvanaPermits
+                      (PermitNumber,CustomerId,MarketId,BusinessType,LicenseValidFrom,LicenseValidTo,PermitDate,Status)
+                      OUTPUT INSERTED.PermitId
+                      VALUES(@Number,@Customer,@Market,@Business,@From,@To,CAST(SYSUTCDATETIME() AS DATE),'Active')",
+                    command =>
+                    {
+                        command.Parameters.Add("@Number", SqlDbType.VarChar, 50).Value =
+                            "PP-" + Guid.NewGuid().ToString("N").ToUpperInvariant();
+                        command.Parameters.Add("@Customer", SqlDbType.Int).Value = customerId;
+                        command.Parameters.Add("@Market", SqlDbType.Int).Value = request.MarketId;
+                        command.Parameters.Add("@Business", SqlDbType.NVarChar, 150).Value = request.BusinessType!.Trim();
+                        command.Parameters.Add("@From", SqlDbType.Date).Value = start.Date;
+                        command.Parameters.Add("@To", SqlDbType.Date).Value = validTo.Date;
+                    }, connection, transaction, cancellationToken);
+            }
+
+            var receiptId = await db.ScalarAsync<long>(
+                @"INSERT INTO dbo.Receipts
+                  (ReceiptNumber,MarketId,ReceiptTypeId,CustomerId,PropertyId,EmployeeUserId,IssueDate,FinancialYear,
+                   BaseAmount,BaseAmountOverrideReason,CGSTAmount,SGSTAmount,ParvanaFeeAmount,TotalAmount,
+                   AmountInWords,PaymentMode,Status,FeriParvanaPermitId,AccountHeadId,ApplicantAddress)
+                  OUTPUT INSERTED.ReceiptId
+                  VALUES(@Number,@Market,@Type,@Customer,@Property,@User,SYSUTCDATETIME(),@FY,
+                   @Base,NULL,@CGST,@SGST,@Fee,@Total,@Words,@PaymentMode,'Paid',@Permit,@AccountHead,@Address)",
+                command =>
+                {
+                    command.Parameters.Add("@Number", SqlDbType.VarChar, 30).Value = receiptNumber;
+                    command.Parameters.Add("@Market", SqlDbType.Int).Value = request.MarketId;
+                    command.Parameters.Add("@Type", SqlDbType.Int).Value = request.ReceiptTypeId;
+                    command.Parameters.Add("@Customer", SqlDbType.Int).Value = customerId;
+                    command.Parameters.Add("@Property", SqlDbType.Int).Value = propertyId!.Value;
+                    command.Parameters.Add("@User", SqlDbType.Int).Value = userId;
+                    command.Parameters.Add("@FY", SqlDbType.VarChar, 7).Value = fy;
+                    AddDecimal(command, "@Base", price.BaseAmount);
+                    AddDecimal(command, "@CGST", price.CgstAmount);
+                    AddDecimal(command, "@SGST", price.SgstAmount);
+                    AddDecimal(command, "@Fee", price.ParvanaFeeAmount);
+                    AddDecimal(command, "@Total", price.TotalAmount);
+                    command.Parameters.Add("@Words", SqlDbType.NVarChar, 300).Value = AmountInWords(price.TotalAmount);
+                    command.Parameters.Add("@PaymentMode", SqlDbType.VarChar, 20).Value = paymentMode;
+                    command.Parameters.Add("@Permit", SqlDbType.BigInt).Value = (object?)permitId ?? DBNull.Value;
+                    command.Parameters.Add("@AccountHead", SqlDbType.Int).Value =
+                        isPheri ? (object?)accountHeadId ?? DBNull.Value : DBNull.Value;
+                    command.Parameters.Add("@Address", SqlDbType.NVarChar, 500).Value =
+                        isPheri ? request.ApplicantAddress!.Trim() : DBNull.Value;
+                }, connection, transaction, cancellationToken);
+
+            if (isPheri)
+            {
+                await db.ExecuteAsync(
+                    @"INSERT INTO dbo.ReceiptDetails(ReceiptId,AccountHeadId,Particulars,Amount)
+                      VALUES(@Receipt,@Account,@Particulars,@Amount)",
+                    command =>
+                    {
+                        command.Parameters.Add("@Receipt", SqlDbType.BigInt).Value = receiptId!.Value;
+                        command.Parameters.Add("@Account", SqlDbType.Int).Value = accountHeadId!.Value;
+                        command.Parameters.Add("@Particulars", SqlDbType.NVarChar, 300).Value = request.Particulars!.Trim();
+                        AddDecimal(command, "@Amount", price.BaseAmount);
+                    }, connection, transaction, cancellationToken);
+            }
+
+            if (paymentMode == "Razorpay")
+            {
+                await db.ExecuteAsync(
+                    @"INSERT INTO dbo.Payments(ReceiptId,Gateway,TransactionId,Amount,Status,GatewayResponseJson,ConfirmedAt)
+                      VALUES(@Receipt,'Razorpay',@PaymentId,@Amount,'Success',@Response,SYSUTCDATETIME())",
+                    command =>
+                    {
+                        command.Parameters.Add("@Receipt", SqlDbType.BigInt).Value = receiptId!.Value;
+                        command.Parameters.Add("@PaymentId", SqlDbType.VarChar, 100).Value = paymentId!;
+                        AddDecimal(command, "@Amount", price.TotalAmount);
+                        command.Parameters.Add("@Response", SqlDbType.NVarChar, -1).Value =
+                            (object?)gatewayResponseJson ?? DBNull.Value;
+                    }, connection, transaction, cancellationToken);
+            }
+
+            await WriteAuditAsync(connection, transaction, receiptId!.Value, receiptNumber, cancellationToken);
+            await transaction.CommitAsync(cancellationToken);
+            return new ReceiptCreatedDto(receiptId.Value, receiptNumber, fy, price.BaseAmount,
+                price.CgstAmount, price.SgstAmount, price.ParvanaFeeAmount, price.TotalAmount, "Paid", paymentMode);
+        }
+        catch
+        {
+            await transaction.RollbackAsync(cancellationToken);
+            throw;
+        }
+    }
+
+    private async Task WriteAuditAsync(SqlConnection connection, SqlTransaction transaction,
+        long receiptId, string receiptNumber, CancellationToken cancellationToken)
+    {
+        await db.ExecuteAsync(
+            @"INSERT INTO dbo.AuditLogs(UserId,EmployeeId,UserNameSnapshot,UserRoleSnapshot,ModuleName,
+              PageName,Action,EntityType,EntityId,Description,Success,IPAddress,DeviceInfo)
+              SELECT @UserId,u.EmployeeSerialNo,u.FullName,r.RoleName,N'Receipts',N'API',
+                     'CREATE','Receipt',@EntityId,N'Cash receipt created through the API.',1,@Ip,@Device
+              FROM dbo.Users u INNER JOIN dbo.Roles r ON r.RoleId=u.RoleId WHERE u.UserId=@UserId",
+            command =>
+            {
+                command.Parameters.Add("@UserId", SqlDbType.Int).Value = AccessService.UserId(User);
+                command.Parameters.Add("@EntityId", SqlDbType.VarChar, 50).Value = receiptId.ToString(CultureInfo.InvariantCulture);
+                command.Parameters.Add("@Ip", SqlDbType.VarChar, 45).Value =
+                    (object?)HttpContext.Connection.RemoteIpAddress?.ToString() ?? DBNull.Value;
+                command.Parameters.Add("@Device", SqlDbType.NVarChar, 500).Value =
+                    (object?)Request.Headers.UserAgent.ToString() ?? DBNull.Value;
+            }, connection, transaction, cancellationToken);
+    }
+
+    private async Task WriteAuditEventAsync(SqlConnection connection, SqlTransaction transaction,
+        long receiptId, string action, string description, CancellationToken cancellationToken)
+    {
+        await db.ExecuteAsync(
+            @"INSERT INTO dbo.AuditLogs(UserId,EmployeeId,UserNameSnapshot,UserRoleSnapshot,ModuleName,
+              PageName,Action,EntityType,EntityId,Description,Success,IPAddress,DeviceInfo)
+              SELECT @UserId,u.EmployeeSerialNo,u.FullName,r.RoleName,N'Receipts',N'API',
+                     @Action,'Receipt',@EntityId,@Description,1,@Ip,@Device
+              FROM dbo.Users u INNER JOIN dbo.Roles r ON r.RoleId=u.RoleId WHERE u.UserId=@UserId",
+            command =>
+            {
+                command.Parameters.Add("@UserId", SqlDbType.Int).Value = AccessService.UserId(User);
+                command.Parameters.Add("@EntityId", SqlDbType.VarChar, 50).Value = receiptId.ToString(CultureInfo.InvariantCulture);
+                command.Parameters.Add("@Action", SqlDbType.VarChar, 50).Value = action;
+                command.Parameters.Add("@Description", SqlDbType.NVarChar, 1000).Value = description;
+                command.Parameters.Add("@Ip", SqlDbType.VarChar, 45).Value =
+                    (object?)HttpContext.Connection.RemoteIpAddress?.ToString() ?? DBNull.Value;
+                command.Parameters.Add("@Device", SqlDbType.NVarChar, 500).Value =
+                    (object?)Request.Headers.UserAgent.ToString() ?? DBNull.Value;
+            }, connection, transaction, cancellationToken);
+    }
+
+    private async Task<bool> CanAccessReceiptAsync(long id, CancellationToken cancellationToken)
+    {
+        var userId = AccessService.UserId(User);
+        var scope = ReceiptScope("r", AccessService.Role(User),
+            await access.IsPheriAuthorizedAsync(userId, cancellationToken));
+        var types = await db.QueryAsync<string>(
+            @"SELECT rt.TypeName FROM dbo.Receipts r
+              INNER JOIN dbo.ReceiptTypes rt ON rt.ReceiptTypeId=r.ReceiptTypeId
+              WHERE r.ReceiptId=@Id AND r.IsDeleted=0 " + scope.Sql,
+            reader => reader.GetString(0),
+            command =>
+            {
+                command.Parameters.Add("@Id", SqlDbType.BigInt).Value = id;
+                BindScope(command, scope, userId);
+            },
+            cancellationToken: cancellationToken);
+        return types.Count == 1 &&
+            await access.CanViewTypeAsync(userId, types[0], cancellationToken);
+    }
+
+    private async Task<string> CreateDownloadTokenAsync(long receiptId, int expiryDays,
+        CancellationToken cancellationToken)
+    {
+        var token = Convert.ToBase64String(RandomNumberGenerator.GetBytes(32))
+            .TrimEnd('=').Replace('+', '-').Replace('/', '_');
+        var tokenHash = SHA256.HashData(Encoding.UTF8.GetBytes(token));
+        await db.ExecuteAsync(
+            @"INSERT INTO dbo.ReceiptDownloadTokens(TokenHash,ReceiptId,ExpiresAt)
+              VALUES(@TokenHash,@ReceiptId,DATEADD(DAY,@ExpiryDays,SYSUTCDATETIME()))",
+            command =>
+            {
+                command.Parameters.Add("@TokenHash", SqlDbType.VarBinary, 32).Value = tokenHash;
+                command.Parameters.Add("@ReceiptId", SqlDbType.BigInt).Value = receiptId;
+                command.Parameters.Add("@ExpiryDays", SqlDbType.Int).Value = expiryDays;
+            }, cancellationToken: cancellationToken);
+        return token;
+    }
+
+    private async Task<IActionResult> ProxyLegacyPdfAsync(long receiptId, string token,
+        CancellationToken cancellationToken)
+    {
+        var legacyBaseUri = GetPublicBaseUri(configuration["LegacyReceipts:PublicBaseUrl"]);
+        if (legacyBaseUri is null || legacyBaseUri.Scheme != Uri.UriSchemeHttps)
+            return StatusCode(StatusCodes.Status503ServiceUnavailable,
+                new ApiError("receipt_pdf_unavailable", "The legacy receipt PDF service is not configured."));
+        var pdfUri = new Uri(legacyBaseUri,
+            "ReceiptPdf.aspx?token=" + Uri.EscapeDataString(token));
+        try
+        {
+            using var response = await clients.CreateClient(nameof(ApiController))
+                .GetAsync(pdfUri, cancellationToken);
+            if (!response.IsSuccessStatusCode)
+                return StatusCode(StatusCodes.Status502BadGateway,
+                    new ApiError("receipt_pdf_unavailable", "The legacy receipt PDF service could not return the receipt."));
+            var bytes = await response.Content.ReadAsByteArrayAsync(cancellationToken);
+            if (bytes.Length < 4 || bytes[0] != (byte)'%' ||
+                bytes[1] != (byte)'P' || bytes[2] != (byte)'D' || bytes[3] != (byte)'F')
+                return StatusCode(StatusCodes.Status502BadGateway,
+                    new ApiError("receipt_pdf_invalid", "The legacy receipt PDF response was invalid."));
+            return File(bytes, "application/pdf", $"receipt-{receiptId}.pdf");
+        }
+        catch (HttpRequestException)
+        {
+            return StatusCode(StatusCodes.Status502BadGateway,
+                new ApiError("receipt_pdf_unavailable", "The legacy receipt PDF service could not be reached."));
+        }
+    }
+
+    private async Task<long> CreateResendNotificationAsync(long receiptId, string mobileNumber,
+        CancellationToken cancellationToken)
+    {
+        return await db.ScalarAsync<long>(
+            @"INSERT INTO dbo.ReceiptSmsNotifications(ReceiptId,NotificationType,MobileNumber,Status)
+              OUTPUT INSERTED.NotificationId
+              VALUES(@ReceiptId,'Resend',@MobileNumber,'Sending')",
+            command =>
+            {
+                command.Parameters.Add("@ReceiptId", SqlDbType.BigInt).Value = receiptId;
+                command.Parameters.Add("@MobileNumber", SqlDbType.VarChar, 10).Value = mobileNumber;
+            }, cancellationToken: cancellationToken) ??
+            throw new InvalidOperationException("The SMS notification could not be recorded.");
+    }
+
+    private Task<int> CompleteSmsNotificationAsync(long notificationId, bool sent,
+        string providerResponse, CancellationToken cancellationToken) =>
+        db.ExecuteAsync(
+            @"UPDATE dbo.ReceiptSmsNotifications
+              SET Status=@Status,ProviderResponse=@Response,
+                  SentAt=CASE WHEN @Sent=1 THEN SYSUTCDATETIME() ELSE NULL END
+              WHERE NotificationId=@Id AND Status='Sending'",
+            command =>
+            {
+                command.Parameters.Add("@Status", SqlDbType.VarChar, 20).Value =
+                    sent ? "Sent" : "Failed";
+                command.Parameters.Add("@Response", SqlDbType.NVarChar, 1000).Value =
+                    providerResponse;
+                command.Parameters.Add("@Sent", SqlDbType.Bit).Value = sent;
+                command.Parameters.Add("@Id", SqlDbType.BigInt).Value = notificationId;
+            }, cancellationToken: cancellationToken);
+
+    private static Uri? GetPublicBaseUri(string? configuredValue)
+    {
+        if (!Uri.TryCreate(configuredValue, UriKind.Absolute, out var baseUri) ||
+            !baseUri.IsAbsoluteUri || baseUri.Query.Length > 0 || baseUri.Fragment.Length > 0)
+            return null;
+        return baseUri.AbsoluteUri.EndsWith("/", StringComparison.Ordinal)
+            ? baseUri
+            : new Uri(baseUri.AbsoluteUri + "/", UriKind.Absolute);
+    }
+
+    private static bool TryGetDownloadExpiryDays(string? configuredValue, out int expiryDays) =>
+        int.TryParse(configuredValue, out expiryDays) && expiryDays is >= 1 and <= 3650;
+
+    private static string Limit(string value, int maxLength) =>
+        value.Length <= maxLength ? value : value[..maxLength];
+
+    private static string AmountInWords(decimal amount)
+    {
+        var rupees = decimal.ToInt64(decimal.Truncate(amount));
+        var paise = decimal.ToInt32((amount - rupees) * 100m);
+        var result = NumberWords(rupees) + " Rupees";
+        if (paise > 0) result += " and " + NumberWords(paise) + " Paise";
+        return (result + " Only").Length <= 300 ? result + " Only" : amount.ToString("0.00", CultureInfo.InvariantCulture);
+    }
+
+    private static string NumberWords(long number)
+    {
+        if (number == 0) return "Zero";
+        var ones = new[] { "", "One", "Two", "Three", "Four", "Five", "Six", "Seven", "Eight", "Nine",
+            "Ten", "Eleven", "Twelve", "Thirteen", "Fourteen", "Fifteen", "Sixteen", "Seventeen",
+            "Eighteen", "Nineteen" };
+        var tens = new[] { "", "", "Twenty", "Thirty", "Forty", "Fifty", "Sixty", "Seventy", "Eighty", "Ninety" };
+        string UnderThousand(int n)
+        {
+            var parts = new List<string>();
+            if (n >= 100) { parts.Add(ones[n / 100]); parts.Add("Hundred"); n %= 100; }
+            if (n >= 20) { parts.Add(tens[n / 10]); n %= 10; }
+            if (n > 0) parts.Add(ones[n]);
+            return string.Join(" ", parts);
+        }
+        var chunks = new List<string>();
+        foreach (var unit in new[] { (1_000_000_000L, "Billion"), (1_000_000L, "Million"),
+                     (1_000L, "Thousand"), (1L, "") })
+        {
+            var part = (int)(number / unit.Item1);
+            if (part > 0)
+            {
+                chunks.Add(UnderThousand(part));
+                if (unit.Item2.Length > 0) chunks.Add(unit.Item2);
+                number %= unit.Item1;
+            }
+        }
+        return string.Join(" ", chunks);
+    }
+
+    private static void AddDecimal(SqlCommand command, string name, decimal value)
+    {
+        var parameter = command.Parameters.Add(name, SqlDbType.Decimal);
+        parameter.Precision = 12;
+        parameter.Scale = 2;
+        parameter.Value = value;
+    }
+
+    private (string Sql, bool PheriVisible) ReceiptScope(string alias, string role, bool pheriVisible)
+    {
+        var filters = new List<string>();
+        if (!pheriVisible)
+            filters.Add("LOWER(LTRIM(RTRIM(rt.TypeName))) IN ('ota','gale')");
+        if (role == "Market Officer")
+            filters.Add($@"{alias}.MarketId IN (SELECT MarketId FROM dbo.EmployeeMarketAssignment
+                WHERE UserId=@ScopeUserId AND IsActive=1
+                  AND (AssignedTo IS NULL OR AssignedTo>=CAST(SYSUTCDATETIME() AS DATE)))");
+        if (role == "Employee")
+            filters.Add($"{alias}.EmployeeUserId=@ScopeUserId");
+        return (filters.Count == 0 ? "" : " AND " + string.Join(" AND ", filters), pheriVisible);
+    }
+
+    private static void BindScope(SqlCommand command, (string Sql, bool PheriVisible) scope, int userId)
+    {
+        if (scope.Sql.Contains("@ScopeUserId", StringComparison.Ordinal))
+            command.Parameters.Add("@ScopeUserId", SqlDbType.Int).Value = userId;
+    }
+
+    private static bool ValidPage(ref int page, ref int pageSize, out IActionResult? error)
+    {
+        error = null;
+        if (page < 1 || pageSize < 1 || pageSize > 100)
+        {
+            error = new BadRequestObjectResult(new ApiError("invalid_paging", "page must be positive and pageSize must be between 1 and 100."));
+            return false;
+        }
+        return true;
+    }
+
+    private static bool ValidDateRange(DateOnly? from, DateOnly? to) =>
+        !from.HasValue || !to.HasValue || from.Value <= to.Value;
+
+    private static string? NullableString(SqlDataReader reader, int ordinal) =>
+        reader.IsDBNull(ordinal) ? null : reader.GetString(ordinal);
+
+    private sealed class ReceiptValidationException(string code, string message) : Exception(message)
+    {
+        public string Code { get; } = code;
+    }
+}

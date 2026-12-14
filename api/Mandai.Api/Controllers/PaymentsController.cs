@@ -1,0 +1,309 @@
+using System.Data;
+using System.Globalization;
+using System.Net.Http.Headers;
+using System.Security.Cryptography;
+using System.Text;
+using System.Text.Json;
+using Mandai.Api.Models;
+using Mandai.Api.Services;
+using Microsoft.AspNetCore.Authorization;
+using Microsoft.AspNetCore.Mvc;
+using Microsoft.Data.SqlClient;
+
+namespace Mandai.Api.Controllers;
+
+[ApiController]
+[Authorize]
+[Route("api/v1/payments")]
+public sealed class PaymentsController(
+    SqlDatabase db,
+    AccessService access,
+    IConfiguration configuration,
+    IHttpClientFactory clients) : ControllerBase
+{
+    [HttpPost("orders")]
+    [ProducesResponseType(typeof(PaymentOrderDto), StatusCodes.Status201Created)]
+    public async Task<IActionResult> CreateOrder(CreateReceiptRequest draft, CancellationToken cancellationToken)
+    {
+        var keyId = configuration["Razorpay:KeyId"];
+        var keySecret = configuration["Razorpay:KeySecret"];
+        if (string.IsNullOrWhiteSpace(keyId) || string.IsNullOrWhiteSpace(keySecret))
+            return StatusCode(StatusCodes.Status503ServiceUnavailable,
+                new ApiError("payment_unavailable", "Razorpay credentials are not configured."));
+
+        if (string.IsNullOrWhiteSpace(draft.CustomerName) ||
+            draft.CustomerName.Trim().Length > 150 ||
+            OtpService.NormalizeMobile(draft.CustomerMobile).Length != 10 ||
+            (draft.PropertyNumber?.Trim().Length ?? 0) > 30 ||
+            (draft.ApplicantAddress?.Trim().Length ?? 0) > 500 ||
+            (draft.BusinessType?.Trim().Length ?? 0) > 150 ||
+            (draft.Particulars?.Trim().Length ?? 0) > 300)
+            return BadRequest(new ApiError("invalid_receipt", "Customer and receipt fields are invalid."));
+        if (!await access.CanAccessMarketAsync(User, draft.MarketId, cancellationToken))
+            return Forbid();
+
+        var userId = AccessService.UserId(User);
+        var mayPheri = await access.IsPheriAuthorizedAsync(userId, cancellationToken);
+        var types = await db.QueryAsync<(string Name, decimal? Base, decimal? Cgst, decimal? Sgst, int? AccountHead)>(
+            @"SELECT TypeName,FixedBaseAmount,FixedCGSTAmount,FixedSGSTAmount,FixedAccountHeadId
+              FROM dbo.ReceiptTypes WHERE ReceiptTypeId=@Id AND IsActive=1",
+            reader => (reader.GetString(0), reader.IsDBNull(1) ? null : reader.GetDecimal(1),
+                reader.IsDBNull(2) ? null : reader.GetDecimal(2), reader.IsDBNull(3) ? null : reader.GetDecimal(3),
+                reader.IsDBNull(4) ? null : reader.GetInt32(4)),
+            command => command.Parameters.Add("@Id", SqlDbType.Int).Value = draft.ReceiptTypeId,
+            cancellationToken: cancellationToken);
+        if (types.Count == 0 || !await access.CanViewTypeAsync(userId, types[0].Name, cancellationToken))
+            return Forbid();
+        var type = types[0];
+        var typeKey = type.Name.Trim().ToLowerInvariant();
+        var isPheri = AccessService.IsPheriType(typeKey);
+        if (!isPheri && string.IsNullOrWhiteSpace(draft.PropertyNumber))
+            return BadRequest(new ApiError("property_required", "Property number is required."));
+        if (isPheri && (string.IsNullOrWhiteSpace(draft.ApplicantAddress) ||
+            string.IsNullOrWhiteSpace(draft.BusinessType) || string.IsNullOrWhiteSpace(draft.Particulars) ||
+            draft.LicenseValidFrom is null || type.AccountHead is null))
+            return UnprocessableEntity(new ApiError("pheri_details_required",
+                "Pheri Parvana requires address, business type, particulars, validity date, and configured account head."));
+
+        var marketActive = await db.ScalarAsync<int>(
+            "SELECT COUNT(*) FROM dbo.Markets WHERE MarketId=@Id AND IsActive=1",
+            command => command.Parameters.Add("@Id", SqlDbType.Int).Value = draft.MarketId,
+            cancellationToken: cancellationToken);
+        if (marketActive != 1) return BadRequest(new ApiError("market_inactive", "Select an active market."));
+
+        var baseAmount = type.Base ?? await db.ScalarAsync<decimal>(
+            @"SELECT TOP (1) Rate FROM dbo.RateCard
+              WHERE MarketId=@Market AND ReceiptTypeId=@Type
+                AND EffectiveFrom<=CAST(SYSUTCDATETIME() AS DATE)
+                AND (EffectiveTo IS NULL OR EffectiveTo>=CAST(SYSUTCDATETIME() AS DATE))
+              ORDER BY EffectiveFrom DESC",
+            command =>
+            {
+                command.Parameters.Add("@Market", SqlDbType.Int).Value = draft.MarketId;
+                command.Parameters.Add("@Type", SqlDbType.Int).Value = draft.ReceiptTypeId;
+            }, cancellationToken: cancellationToken);
+        if (baseAmount is null or <= 0m)
+            return UnprocessableEntity(new ApiError("rate_not_configured", "No active amount is configured for this market and receipt type."));
+
+        ReceiptPrice price;
+        if (typeKey is "ota" or "gale")
+        {
+            var fee = await db.ScalarAsync<decimal>(
+                "SELECT ParvanaFeeAmount FROM dbo.OtaGaleParvanaConfiguration WHERE ConfigurationId=1",
+                cancellationToken: cancellationToken);
+            if (fee is null) return UnprocessableEntity(new ApiError("fee_not_configured", "OTA/Gale fee is not configured."));
+            price = ReceiptPricing.CalculateOtaGale(baseAmount.Value, fee.Value);
+        }
+        else if (isPheri && type.Base.HasValue && type.Cgst is > 0m && type.Sgst is > 0m)
+        {
+            price = ReceiptPricing.CalculatePheri(baseAmount.Value, type.Cgst.Value, type.Sgst.Value);
+        }
+        else
+        {
+            return UnprocessableEntity(new ApiError("rate_not_configured", "Pheri Parvana fixed amounts are not configured."));
+        }
+
+        var amountPaise = decimal.ToInt32(decimal.Round(price.TotalAmount * 100m, 0, MidpointRounding.AwayFromZero));
+        if (amountPaise <= 0) return UnprocessableEntity(new ApiError("invalid_amount", "The calculated amount is invalid."));
+        var orderReceiptRef = "M" + Guid.NewGuid().ToString("N")[..18];
+        using var providerRequest = new HttpRequestMessage(HttpMethod.Post, "https://api.razorpay.com/v1/orders");
+        providerRequest.Headers.Authorization = BasicAuth(keyId, keySecret);
+        providerRequest.Content = JsonContent.Create(new
+        {
+            amount = amountPaise,
+            currency = "INR",
+            receipt = orderReceiptRef,
+            payment_capture = 1
+        });
+        using var providerResponse = await clients.CreateClient(nameof(PaymentsController))
+            .SendAsync(providerRequest, cancellationToken);
+        if (!providerResponse.IsSuccessStatusCode)
+            return StatusCode(StatusCodes.Status502BadGateway,
+                new ApiError("payment_provider_error", "Razorpay rejected the order request."));
+        using var orderJson = JsonDocument.Parse(await providerResponse.Content.ReadAsStringAsync(cancellationToken));
+        if (!orderJson.RootElement.TryGetProperty("id", out var orderIdNode) ||
+            string.IsNullOrWhiteSpace(orderIdNode.GetString()))
+            return StatusCode(StatusCodes.Status502BadGateway,
+                new ApiError("payment_provider_error", "Razorpay returned an invalid order response."));
+        var orderId = orderIdNode.GetString()!;
+        var draftJson = JsonSerializer.Serialize(new PendingPaymentDraft(draft, type.Name,
+            type.AccountHead, isPheri, price));
+        await db.ExecuteAsync(
+            @"INSERT INTO dbo.PendingReceiptPayments(OrderId,UserId,ReceiptDataJson,Status)
+              VALUES(@OrderId,@UserId,@Data,'Pending')",
+            command =>
+            {
+                command.Parameters.Add("@OrderId", SqlDbType.VarChar, 100).Value = orderId;
+                command.Parameters.Add("@UserId", SqlDbType.Int).Value = userId;
+                command.Parameters.Add("@Data", SqlDbType.NVarChar, -1).Value = draftJson;
+            }, cancellationToken: cancellationToken);
+        return Created("", new PaymentOrderDto(orderId, amountPaise, "INR", keyId));
+    }
+
+    [HttpPost("verify")]
+    [ProducesResponseType(typeof(ReceiptCreatedDto), StatusCodes.Status200OK)]
+    public async Task<IActionResult> Verify(VerifyPaymentRequest request, CancellationToken cancellationToken)
+    {
+        if (string.IsNullOrWhiteSpace(request.OrderId) || string.IsNullOrWhiteSpace(request.PaymentId) ||
+            string.IsNullOrWhiteSpace(request.Signature))
+            return BadRequest(new ApiError("payment_details_required", "Order, payment, and signature are required."));
+        var keyId = configuration["Razorpay:KeyId"];
+        var keySecret = configuration["Razorpay:KeySecret"];
+        if (string.IsNullOrWhiteSpace(keyId) || string.IsNullOrWhiteSpace(keySecret))
+            return StatusCode(StatusCodes.Status503ServiceUnavailable,
+                new ApiError("payment_unavailable", "Razorpay credentials are not configured."));
+
+        var userId = AccessService.UserId(User);
+        var rows = await db.QueryAsync<(string Data, string Status, long? ReceiptId)>(
+            @"SELECT ReceiptDataJson,Status,ReceiptId FROM dbo.PendingReceiptPayments
+              WHERE OrderId=@OrderId AND UserId=@UserId",
+            reader => (reader.GetString(0), reader.GetString(1), reader.IsDBNull(2) ? null : reader.GetInt64(2)),
+            command =>
+            {
+                command.Parameters.Add("@OrderId", SqlDbType.VarChar, 100).Value = request.OrderId;
+                command.Parameters.Add("@UserId", SqlDbType.Int).Value = userId;
+            }, cancellationToken: cancellationToken);
+        if (rows.Count == 0) return NotFound(new ApiError("order_not_found", "Pending order was not found."));
+        var pending = rows[0];
+        if (!VerifySignature(keySecret, request.OrderId, request.PaymentId, request.Signature))
+            return Unauthorized(new ApiError("payment_signature_invalid", "Razorpay signature verification failed."));
+        PendingPaymentDraft? draft;
+        try { draft = JsonSerializer.Deserialize<PendingPaymentDraft>(pending.Data); }
+        catch (JsonException) { return StatusCode(500, new ApiError("order_data_invalid", "Pending receipt data is invalid.")); }
+        if (draft is null) return StatusCode(500, new ApiError("order_data_invalid", "Pending receipt data is invalid."));
+        if (!await access.CanAccessMarketAsync(User, draft.Receipt.MarketId, cancellationToken) ||
+            !await access.CanViewTypeAsync(userId, draft.TypeName, cancellationToken))
+            return Forbid();
+        if (pending.Status == "Completed" && pending.ReceiptId.HasValue)
+        {
+            if (!await IsPaymentForReceiptAsync(pending.ReceiptId.Value, request.PaymentId, cancellationToken))
+                return Unauthorized(new ApiError("payment_mismatch", "Payment does not match the finalized order."));
+            var completed = await ReceiptResultAsync(pending.ReceiptId.Value, cancellationToken);
+            return completed is null ? StatusCode(500, new ApiError("receipt_missing", "The completed receipt was not found.")) : Ok(completed);
+        }
+        if (pending.Status != "Pending")
+            return Conflict(new ApiError("order_already_processed", "This order cannot be processed again."));
+
+        using var providerRequest = new HttpRequestMessage(HttpMethod.Get,
+            "https://api.razorpay.com/v1/payments/" + Uri.EscapeDataString(request.PaymentId));
+        providerRequest.Headers.Authorization = BasicAuth(keyId, keySecret);
+        using var providerResponse = await clients.CreateClient(nameof(PaymentsController))
+            .SendAsync(providerRequest, cancellationToken);
+        if (!providerResponse.IsSuccessStatusCode)
+            return StatusCode(StatusCodes.Status502BadGateway,
+                new ApiError("payment_provider_error", "Razorpay payment verification is unavailable."));
+        var providerJsonText = await providerResponse.Content.ReadAsStringAsync(cancellationToken);
+        using var paymentJson = JsonDocument.Parse(providerJsonText);
+        var payment = paymentJson.RootElement;
+        if (!payment.TryGetProperty("status", out var status) || status.GetString() != "captured" ||
+            !payment.TryGetProperty("order_id", out var providerOrder) ||
+            providerOrder.GetString() != request.OrderId ||
+            !payment.TryGetProperty("amount", out var providerAmount) ||
+            !payment.TryGetProperty("currency", out var providerCurrency) || providerCurrency.GetString() != "INR" ||
+            providerAmount.GetInt32() != decimal.ToInt32(decimal.Round(draft.Price.TotalAmount * 100m, 0, MidpointRounding.AwayFromZero)))
+            return Conflict(new ApiError("payment_not_captured", "Payment does not match the order or is not captured."));
+
+        var claimed = await db.ExecuteAsync(
+            @"UPDATE dbo.PendingReceiptPayments SET Status='Processing'
+              WHERE OrderId=@OrderId AND UserId=@UserId AND Status='Pending'",
+            command =>
+            {
+                command.Parameters.Add("@OrderId", SqlDbType.VarChar, 100).Value = request.OrderId;
+                command.Parameters.Add("@UserId", SqlDbType.Int).Value = userId;
+            }, cancellationToken: cancellationToken);
+        if (claimed == 0)
+        {
+            var latest = await db.QueryAsync<(string Status, long? ReceiptId)>(
+                "SELECT Status,ReceiptId FROM dbo.PendingReceiptPayments WHERE OrderId=@OrderId AND UserId=@UserId",
+                reader => (reader.GetString(0), reader.IsDBNull(1) ? null : reader.GetInt64(1)),
+                command =>
+                {
+                    command.Parameters.Add("@OrderId", SqlDbType.VarChar, 100).Value = request.OrderId;
+                    command.Parameters.Add("@UserId", SqlDbType.Int).Value = userId;
+                }, cancellationToken: cancellationToken);
+            if (latest.Count == 1 && latest[0].Status == "Completed" && latest[0].ReceiptId.HasValue)
+            {
+                var completedId = latest[0].ReceiptId.GetValueOrDefault();
+                if (await IsPaymentForReceiptAsync(completedId, request.PaymentId, cancellationToken))
+                {
+                    var completed = await ReceiptResultAsync(completedId, cancellationToken);
+                    if (completed is not null) return Ok(completed);
+                }
+            }
+            return Conflict(new ApiError("order_already_processed", "This order is already being processed."));
+        }
+
+        try
+        {
+            var creator = new ApiController(db, access, configuration, clients)
+            {
+                ControllerContext = new ControllerContext { HttpContext = HttpContext }
+            };
+            var receipt = await creator.CreatePaidReceiptAsync(draft.Receipt, userId, draft.TypeName,
+                draft.AccountHeadId, draft.Price, draft.IsPheri, "Razorpay", request.PaymentId,
+                providerJsonText, cancellationToken);
+            await db.ExecuteAsync(
+                @"UPDATE dbo.PendingReceiptPayments SET Status='Completed',ReceiptId=@ReceiptId,
+                    CompletedAt=SYSUTCDATETIME() WHERE OrderId=@OrderId AND UserId=@UserId AND Status='Processing'",
+                command =>
+                {
+                    command.Parameters.Add("@ReceiptId", SqlDbType.BigInt).Value = receipt.ReceiptId;
+                    command.Parameters.Add("@OrderId", SqlDbType.VarChar, 100).Value = request.OrderId;
+                    command.Parameters.Add("@UserId", SqlDbType.Int).Value = userId;
+                }, cancellationToken: cancellationToken);
+            return Ok(receipt);
+        }
+        catch
+        {
+            await db.ExecuteAsync(
+                @"UPDATE dbo.PendingReceiptPayments SET Status='Failed',CompletedAt=SYSUTCDATETIME()
+                  WHERE OrderId=@OrderId AND UserId=@UserId AND Status='Processing'",
+                command =>
+                {
+                    command.Parameters.Add("@OrderId", SqlDbType.VarChar, 100).Value = request.OrderId;
+                    command.Parameters.Add("@UserId", SqlDbType.Int).Value = userId;
+                }, cancellationToken: cancellationToken);
+            throw;
+        }
+    }
+
+    private static AuthenticationHeaderValue BasicAuth(string keyId, string secret) =>
+        new("Basic", Convert.ToBase64String(Encoding.ASCII.GetBytes(keyId + ":" + secret)));
+
+    private static bool VerifySignature(string secret, string orderId, string paymentId, string supplied)
+    {
+        using var hmac = new HMACSHA256(Encoding.UTF8.GetBytes(secret));
+        var expected = Convert.ToHexString(hmac.ComputeHash(Encoding.UTF8.GetBytes(orderId + "|" + paymentId))).ToLowerInvariant();
+        var actual = supplied.ToLowerInvariant();
+        return expected.Length == actual.Length &&
+            CryptographicOperations.FixedTimeEquals(Encoding.ASCII.GetBytes(expected), Encoding.ASCII.GetBytes(actual));
+    }
+
+    private async Task<ReceiptCreatedDto?> ReceiptResultAsync(long receiptId, CancellationToken cancellationToken)
+    {
+        var rows = await db.QueryAsync<ReceiptCreatedDto>(
+            @"SELECT ReceiptId,ReceiptNumber,FinancialYear,BaseAmount,CGSTAmount,SGSTAmount,
+                     ParvanaFeeAmount,TotalAmount,Status,PaymentMode
+              FROM dbo.Receipts WHERE ReceiptId=@Id AND IsDeleted=0",
+            reader => new ReceiptCreatedDto(reader.GetInt64(0), reader.GetString(1), reader.GetString(2),
+                reader.GetDecimal(3), reader.GetDecimal(4), reader.GetDecimal(5), reader.GetDecimal(6),
+                reader.GetDecimal(7), reader.GetString(8), reader.GetString(9)),
+            command => command.Parameters.Add("@Id", SqlDbType.BigInt).Value = receiptId,
+            cancellationToken: cancellationToken);
+        return rows.SingleOrDefault();
+    }
+
+    private async Task<bool> IsPaymentForReceiptAsync(long receiptId, string paymentId,
+        CancellationToken cancellationToken) =>
+        await db.ScalarAsync<int>(
+            @"SELECT COUNT(*) FROM dbo.Payments
+              WHERE ReceiptId=@ReceiptId AND Gateway='Razorpay' AND TransactionId=@PaymentId AND Status='Success'",
+            command =>
+            {
+                command.Parameters.Add("@ReceiptId", SqlDbType.BigInt).Value = receiptId;
+                command.Parameters.Add("@PaymentId", SqlDbType.VarChar, 100).Value = paymentId;
+            }, cancellationToken: cancellationToken) == 1;
+
+    private sealed record PendingPaymentDraft(CreateReceiptRequest Receipt, string TypeName,
+        int? AccountHeadId, bool IsPheri, ReceiptPrice Price);
+}
