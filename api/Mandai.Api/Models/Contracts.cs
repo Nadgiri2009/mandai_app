@@ -37,6 +37,9 @@ public sealed record CreateReceiptRequest(int MarketId, int ReceiptTypeId, strin
 {
     /// <summary>The receipt line particulars required for Pheri Parvana receipts.</summary>
     public string? Particulars { get; init; }
+
+    /// <summary>The requested base amount; taxes and fees remain server-calculated.</summary>
+    public decimal? BaseAmount { get; init; }
 }
 public sealed record ReceiptCreatedDto(long ReceiptId, string ReceiptNumber, string FinancialYear,
     decimal BaseAmount, decimal CgstAmount, decimal SgstAmount, decimal ParvanaFeeAmount,

@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
@@ -12,6 +14,7 @@ import '../../markets/data/market_repository.dart';
 import '../application/receipt_providers.dart';
 import '../data/receipt_repository.dart';
 import '../data/receipt_type_repository.dart';
+import 'receipt_amount_section.dart';
 
 class ReceiptCreateScreen extends ConsumerStatefulWidget {
   const ReceiptCreateScreen({super.key});
@@ -25,13 +28,20 @@ class _ReceiptCreateScreenState extends ConsumerState<ReceiptCreateScreen> {
   final _formKey = GlobalKey<FormState>();
   final _customerName = TextEditingController();
   final _customerMobile = TextEditingController();
+  final _propertyNumber = TextEditingController();
+  final _baseAmount = TextEditingController();
   final _address = TextEditingController();
   final _businessType = TextEditingController();
   final _particulars = TextEditingController(text: 'Feri Parvana Fee');
   late final Razorpay _razorpay;
+  Timer? _quoteDebounce;
   int? _marketId;
   int? _receiptTypeId;
   DateTime? _licenseValidFrom;
+  ReceiptQuote? _quote;
+  var _quoteLoading = false;
+  String? _quoteError;
+  var _quoteRequestId = 0;
   ReceiptDraft? _pendingDraft;
   var _busy = false;
   String? _errorMessage;
@@ -50,9 +60,12 @@ class _ReceiptCreateScreenState extends ConsumerState<ReceiptCreateScreen> {
     _razorpay.clear();
     _customerName.dispose();
     _customerMobile.dispose();
+    _propertyNumber.dispose();
+    _baseAmount.dispose();
     _address.dispose();
     _businessType.dispose();
     _particulars.dispose();
+    _quoteDebounce?.cancel();
     super.dispose();
   }
 
@@ -86,6 +99,7 @@ class _ReceiptCreateScreenState extends ConsumerState<ReceiptCreateScreen> {
       receiptTypeId: type.receiptTypeId,
       customerMobile: _customerMobile.text.trim(),
       customerName: _customerName.text.trim(),
+      propertyNumber: type.isOtaGale ? _propertyNumber.text.trim() : null,
       applicantAddress: _address.text.trim().isEmpty
           ? null
           : _address.text.trim(),
@@ -96,7 +110,132 @@ class _ReceiptCreateScreenState extends ConsumerState<ReceiptCreateScreen> {
       particulars: type.isPheriParvana && _particulars.text.trim().isNotEmpty
           ? _particulars.text.trim()
           : null,
+      baseAmount: double.parse(_baseAmount.text.trim()),
     );
+  }
+
+  ReceiptDraft? _quoteDraft(List<ReceiptType> types) {
+    final marketId = _marketId;
+    final type = _selectedType(types);
+    if (marketId == null || type == null) return null;
+    if (type.isPheriParvana &&
+        (_address.text.trim().isEmpty ||
+            _businessType.text.trim().isEmpty ||
+            _particulars.text.trim().isEmpty ||
+            _licenseValidFrom == null)) {
+      return null;
+    }
+
+    return ReceiptDraft(
+      marketId: marketId,
+      receiptTypeId: type.receiptTypeId,
+      customerMobile: _customerMobile.text.trim(),
+      customerName: _customerName.text.trim(),
+      propertyNumber: type.isOtaGale ? _propertyNumber.text.trim() : null,
+      applicantAddress: type.isPheriParvana ? _address.text.trim() : null,
+      businessType: type.isPheriParvana ? _businessType.text.trim() : null,
+      licenseValidFrom: type.isPheriParvana ? _licenseValidFrom : null,
+      particulars: type.isPheriParvana ? _particulars.text.trim() : null,
+      baseAmount: double.tryParse(_baseAmount.text.trim()),
+    );
+  }
+
+  Future<void> _loadQuote(List<ReceiptType> types) async {
+    _quoteDebounce?.cancel();
+    final requestId = ++_quoteRequestId;
+    final draft = _quoteDraft(types);
+    if (draft == null) {
+      if (!mounted) return;
+      setState(() {
+        _quote = null;
+        _quoteLoading = false;
+        _quoteError = null;
+      });
+      return;
+    }
+
+    setState(() {
+      _quote = null;
+      _quoteLoading = true;
+      _quoteError = null;
+    });
+    try {
+      final quote = await ref.read(receiptRepositoryProvider).quote(draft);
+      if (!mounted || requestId != _quoteRequestId) return;
+      setState(() {
+        _quote = quote;
+        _quoteLoading = false;
+        if (_baseAmount.text.trim().isEmpty) {
+          _baseAmount.text = quote.baseAmount.toStringAsFixed(2);
+        }
+      });
+    } catch (error) {
+      if (!mounted || requestId != _quoteRequestId) return;
+      setState(() {
+        _quote = null;
+        _quoteLoading = false;
+        _quoteError = error is ApiException
+            ? error.message
+            : 'Could not load the configured amount.';
+      });
+    }
+  }
+
+  void _scheduleQuoteRefresh(List<ReceiptType> types) {
+    _quoteDebounce?.cancel();
+    _quoteRequestId++;
+    setState(() {
+      _quote = null;
+      _quoteLoading = false;
+      _quoteError = null;
+    });
+    final amount = double.tryParse(_baseAmount.text.trim());
+    if (amount == null || amount <= 0) return;
+    _quoteDebounce = Timer(
+      const Duration(milliseconds: 350),
+      () => _loadQuote(types),
+    );
+  }
+
+  void _onMarketChanged(int? marketId, List<ReceiptType> types) {
+    _quoteDebounce?.cancel();
+    _quoteRequestId++;
+    setState(() {
+      _marketId = marketId;
+      _propertyNumber.clear();
+      _baseAmount.clear();
+      _quote = null;
+      _quoteLoading = false;
+      _quoteError = null;
+    });
+    _loadQuote(types);
+  }
+
+  void _onReceiptTypeChanged(int? receiptTypeId, List<ReceiptType> types) {
+    _quoteDebounce?.cancel();
+    _quoteRequestId++;
+    ReceiptType? type;
+    for (final item in types) {
+      if (item.receiptTypeId == receiptTypeId) {
+        type = item;
+        break;
+      }
+    }
+    setState(() {
+      _receiptTypeId = receiptTypeId;
+      _propertyNumber.clear();
+      _baseAmount.clear();
+      _address.clear();
+      _businessType.clear();
+      _particulars.text = type?.isPheriParvana == true
+          ? 'Feri Parvana Fee'
+          : '';
+      _licenseValidFrom = null;
+      _quote = null;
+      _quoteLoading = false;
+      _quoteError = null;
+    });
+    _loadQuote(types);
   }
 
   Future<void> _previewAndChoosePayment(
@@ -221,7 +360,7 @@ class _ReceiptCreateScreenState extends ConsumerState<ReceiptCreateScreen> {
     });
   }
 
-  Future<void> _selectLicenseDate() async {
+  Future<void> _selectLicenseDate(List<ReceiptType> types) async {
     final today = DateTime.now();
     final date = await showDatePicker(
       context: context,
@@ -229,7 +368,10 @@ class _ReceiptCreateScreenState extends ConsumerState<ReceiptCreateScreen> {
       firstDate: DateTime(today.year - 10),
       lastDate: DateTime(today.year + 10),
     );
-    if (date != null) setState(() => _licenseValidFrom = date);
+    if (date != null) {
+      setState(() => _licenseValidFrom = date);
+      _loadQuote(types);
+    }
   }
 
   @override
@@ -316,7 +458,8 @@ class _ReceiptCreateScreenState extends ConsumerState<ReceiptCreateScreen> {
                             value == null ? 'Select a market.' : null,
                         onChanged: _busy
                             ? null
-                            : (value) => setState(() => _marketId = value),
+                            : (value) =>
+                                  _onMarketChanged(value, availableTypes),
                       ),
                       const SizedBox(height: 12),
                       DropdownButtonFormField<int>(
@@ -340,8 +483,40 @@ class _ReceiptCreateScreenState extends ConsumerState<ReceiptCreateScreen> {
                             value == null ? 'Select a receipt type.' : null,
                         onChanged: _busy
                             ? null
-                            : (value) => setState(() => _receiptTypeId = value),
+                            : (value) =>
+                                  _onReceiptTypeChanged(value, availableTypes),
                       ),
+                      if (currentType != null &&
+                          (currentType.isOtaGale || currentType.isPheriParvana))
+                        ReceiptAmountSection(
+                          type: currentType,
+                          controller: _baseAmount,
+                          quote: _quote,
+                          isLoading: _quoteLoading,
+                          errorMessage: _quoteError,
+                          baseAmountEditable:
+                              !currentType.isPheriParvana ||
+                              currentType.fixedBaseAmount == null ||
+                              session?.user.role == 'Admin' ||
+                              session?.user.role == 'SuperAdmin',
+                          onAmountChanged: (_) =>
+                              _scheduleQuoteRefresh(availableTypes),
+                          onRetry: () => _loadQuote(availableTypes),
+                        ),
+                      if (currentType?.isOtaGale == true)
+                        TextFormField(
+                          key: const Key('receipt-property-number'),
+                          controller: _propertyNumber,
+                          maxLength: 30,
+                          textCapitalization: TextCapitalization.characters,
+                          decoration: InputDecoration(
+                            labelText:
+                                '${currentType!.typeName.trim().toLowerCase() == 'ota' ? 'OTA' : 'Gale'} identification number *',
+                          ),
+                          validator: (value) => value?.trim().isEmpty ?? true
+                              ? 'Enter the OTA or Gale identification number.'
+                              : null,
+                        ),
                       const SizedBox(height: 12),
                       TextFormField(
                         controller: _customerName,
@@ -386,6 +561,8 @@ class _ReceiptCreateScreenState extends ConsumerState<ReceiptCreateScreen> {
                               isPheri && (value?.trim().isEmpty ?? true)
                               ? 'Enter the applicant address.'
                               : null,
+                          onChanged: (_) =>
+                              _scheduleQuoteRefresh(availableTypes),
                         ),
                         TextFormField(
                           controller: _businessType,
@@ -397,6 +574,8 @@ class _ReceiptCreateScreenState extends ConsumerState<ReceiptCreateScreen> {
                               isPheri && (value?.trim().isEmpty ?? true)
                               ? 'Enter the business or goods type.'
                               : null,
+                          onChanged: (_) =>
+                              _scheduleQuoteRefresh(availableTypes),
                         ),
                         TextFormField(
                           controller: _particulars,
@@ -407,9 +586,13 @@ class _ReceiptCreateScreenState extends ConsumerState<ReceiptCreateScreen> {
                           validator: (value) => value?.trim().isEmpty ?? true
                               ? 'Enter the receipt particulars.'
                               : null,
+                          onChanged: (_) =>
+                              _scheduleQuoteRefresh(availableTypes),
                         ),
                         OutlinedButton.icon(
-                          onPressed: _busy ? null : _selectLicenseDate,
+                          onPressed: _busy
+                              ? null
+                              : () => _selectLicenseDate(availableTypes),
                           icon: const Icon(Icons.calendar_today),
                           label: Text(
                             _licenseValidFrom == null

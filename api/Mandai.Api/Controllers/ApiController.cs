@@ -99,6 +99,9 @@ public sealed class ApiController(
     [ProducesResponseType(typeof(ReceiptQuoteDto), StatusCodes.Status200OK)]
     public async Task<IActionResult> QuoteReceipt(CreateReceiptRequest request, CancellationToken cancellationToken)
     {
+        if (!ReceiptPricing.IsValidBaseAmount(request.BaseAmount))
+            return BadRequest(new ApiError("invalid_base_amount",
+                "Enter a positive amount with no more than two decimal places."));
         if (!await access.CanAccessMarketAsync(User, request.MarketId, cancellationToken))
             return Forbid();
         var uid = AccessService.UserId(User);
@@ -127,36 +130,48 @@ public sealed class ApiController(
             command => command.Parameters.Add("@Id", SqlDbType.Int).Value = request.MarketId,
             cancellationToken: cancellationToken);
         if (marketActive != 1) return BadRequest(new ApiError("market_inactive", "Select an active market."));
-        var baseAmount = type.Base ?? await db.ScalarAsync<decimal>(
-            @"SELECT TOP (1) Rate FROM dbo.RateCard
-              WHERE MarketId=@Market AND ReceiptTypeId=@Type
-                AND EffectiveFrom<=CAST(SYSUTCDATETIME() AS DATE)
-                AND (EffectiveTo IS NULL OR EffectiveTo>=CAST(SYSUTCDATETIME() AS DATE))
-              ORDER BY EffectiveFrom DESC",
-            command =>
-            {
-                command.Parameters.Add("@Market", SqlDbType.Int).Value = request.MarketId;
-                command.Parameters.Add("@Type", SqlDbType.Int).Value = request.ReceiptTypeId;
-            }, cancellationToken: cancellationToken);
-        if (baseAmount is null or <= 0m)
-            return UnprocessableEntity(new ApiError("rate_not_configured",
-                "No active fixed amount or rate card exists for this market and receipt type."));
         ReceiptPrice price;
         if (typeName is "ota" or "gale")
         {
+            var baseAmount = request.BaseAmount ?? type.Base ?? await db.ScalarAsync<decimal>(
+                @"SELECT TOP (1) Rate FROM dbo.RateCard
+                  WHERE MarketId=@Market AND ReceiptTypeId=@Type
+                    AND EffectiveFrom<=CAST(SYSUTCDATETIME() AS DATE)
+                    AND (EffectiveTo IS NULL OR EffectiveTo>=CAST(SYSUTCDATETIME() AS DATE))
+                  ORDER BY EffectiveFrom DESC",
+                command =>
+                {
+                    command.Parameters.Add("@Market", SqlDbType.Int).Value = request.MarketId;
+                    command.Parameters.Add("@Type", SqlDbType.Int).Value = request.ReceiptTypeId;
+                }, cancellationToken: cancellationToken);
+            if (baseAmount is null or <= 0m)
+                return UnprocessableEntity(new ApiError("rate_not_configured",
+                    "No active fixed amount or rate card exists for this market and receipt type."));
             var fee = await db.ScalarAsync<decimal>(
                 "SELECT ParvanaFeeAmount FROM dbo.OtaGaleParvanaConfiguration WHERE ConfigurationId=1",
                 cancellationToken: cancellationToken);
             if (fee is null) return UnprocessableEntity(new ApiError("fee_not_configured", "OTA/Gale fee is not configured."));
             price = ReceiptPricing.CalculateOtaGale(baseAmount.Value, fee.Value);
         }
-        else if (isPheri && type.Base.HasValue && type.Cgst is > 0m && type.Sgst is > 0m)
+        else if (isPheri)
         {
-            price = ReceiptPricing.CalculatePheri(baseAmount.Value, type.Cgst.Value, type.Sgst.Value);
+            var pheriPrice = ReceiptPricing.CalculatePheri(type.Base, type.Cgst, type.Sgst,
+                request.BaseAmount, AccessService.Role(User) is "Admin" or "SuperAdmin");
+            if (pheriPrice.Failure == PheriPricingFailure.TaxesNotConfigured)
+                return UnprocessableEntity(new ApiError("pheri_rate_not_configured",
+                    "Pheri Parvana tax amounts are not configured."));
+            if (pheriPrice.Failure == PheriPricingFailure.BaseAmountFixed)
+                return UnprocessableEntity(new ApiError("pheri_base_amount_fixed",
+                    "The Pheri Parvana base amount is fixed for this account."));
+            if (pheriPrice.Price is null)
+                return UnprocessableEntity(new ApiError("pheri_rate_not_configured",
+                    "Pheri Parvana pricing could not be calculated."));
+            price = pheriPrice.Price;
         }
         else
         {
-            return UnprocessableEntity(new ApiError("rate_not_configured", "Pheri Parvana fixed amounts are not configured."));
+            return UnprocessableEntity(new ApiError("receipt_type_unsupported",
+                "This receipt type is not supported for mobile receipt creation."));
         }
         return Ok(new ReceiptQuoteDto(request.MarketId, request.ReceiptTypeId,
             ReceiptPricing.FinancialYear(DateTime.Now).Label, price.BaseAmount, price.CgstAmount,
@@ -584,10 +599,12 @@ public sealed class ApiController(
             (request.BusinessType?.Trim().Length ?? 0) > 150 ||
             (request.Particulars?.Trim().Length ?? 0) > 300)
             return BadRequest(new ApiError("invalid_customer", "Customer name and a valid mobile number are required."));
+        if (!ReceiptPricing.IsValidBaseAmount(request.BaseAmount))
+            return BadRequest(new ApiError("invalid_base_amount",
+                "Enter a positive amount with no more than two decimal places."));
         if (!await access.CanAccessMarketAsync(User, request.MarketId, cancellationToken))
             return Forbid();
         var userId = AccessService.UserId(User);
-        var mayPheri = await access.IsPheriAuthorizedAsync(userId, cancellationToken);
         var typeRows = await db.QueryAsync<(string Name, decimal? Base, decimal? Cgst, decimal? Sgst, int? AccountHead)>(
             @"SELECT TypeName,FixedBaseAmount,FixedCGSTAmount,FixedSGSTAmount,FixedAccountHeadId
               FROM dbo.ReceiptTypes WHERE ReceiptTypeId=@Id AND IsActive=1",
@@ -601,6 +618,9 @@ public sealed class ApiController(
         var type = typeRows[0];
         var normalizedType = type.Name.Trim().ToLowerInvariant();
         var isPheri = AccessService.IsPheriType(normalizedType);
+        if (!isPheri && string.IsNullOrWhiteSpace(request.PropertyNumber))
+            return BadRequest(new ApiError("property_number_required",
+                "Enter the OTA or Gale identification number."));
         if (isPheri && (string.IsNullOrWhiteSpace(request.ApplicantAddress) ||
             string.IsNullOrWhiteSpace(request.BusinessType) || string.IsNullOrWhiteSpace(request.Particulars) ||
             request.LicenseValidFrom is null || type.AccountHead is null))
@@ -613,11 +633,11 @@ public sealed class ApiController(
             cancellationToken: cancellationToken);
         if (marketExists != 1) return BadRequest(new ApiError("market_inactive", "Select an active market."));
 
-        decimal baseAmount;
-        if (type.Base.HasValue) baseAmount = type.Base.Value;
-        else
+        ReceiptPrice price;
+        string? baseAmountOverrideReason = null;
+        if (normalizedType is "ota" or "gale")
         {
-            var rate = await db.ScalarAsync<decimal>(
+            var baseAmount = request.BaseAmount ?? type.Base ?? await db.ScalarAsync<decimal>(
                 @"SELECT TOP (1) Rate FROM dbo.RateCard
                   WHERE MarketId=@Market AND ReceiptTypeId=@Type
                     AND EffectiveFrom<=CAST(SYSUTCDATETIME() AS DATE)
@@ -628,28 +648,30 @@ public sealed class ApiController(
                     command.Parameters.Add("@Market", SqlDbType.Int).Value = request.MarketId;
                     command.Parameters.Add("@Type", SqlDbType.Int).Value = request.ReceiptTypeId;
                 }, cancellationToken: cancellationToken);
-            if (rate is null or <= 0m)
+            if (baseAmount is null or <= 0m)
                 return UnprocessableEntity(new ApiError("rate_not_configured",
                     "No active fixed amount or rate card exists for this market and receipt type."));
-            baseAmount = rate.Value;
-        }
-
-        ReceiptPrice price;
-        if (normalizedType is "ota" or "gale")
-        {
             var fee = await db.ScalarAsync<decimal>(
                 "SELECT ParvanaFeeAmount FROM dbo.OtaGaleParvanaConfiguration WHERE ConfigurationId=1",
                 cancellationToken: cancellationToken);
             if (fee is null) return UnprocessableEntity(new ApiError("fee_not_configured", "OTA/Gale fee is not configured."));
-            price = ReceiptPricing.CalculateOtaGale(baseAmount, fee.Value);
+            price = ReceiptPricing.CalculateOtaGale(baseAmount.Value, fee.Value);
         }
         else if (isPheri)
         {
-            if (!type.Base.HasValue)
-                return UnprocessableEntity(new ApiError("pheri_rate_not_configured", "Pheri Parvana fixed amount is not configured."));
-            if (type.Cgst is null or <= 0m || type.Sgst is null or <= 0m)
-                return UnprocessableEntity(new ApiError("pheri_rate_not_configured", "Pheri Parvana tax amounts are not configured."));
-            price = ReceiptPricing.CalculatePheri(baseAmount, type.Cgst.Value, type.Sgst.Value);
+            var pheriPrice = ReceiptPricing.CalculatePheri(type.Base, type.Cgst, type.Sgst,
+                request.BaseAmount, AccessService.Role(User) is "Admin" or "SuperAdmin");
+            if (pheriPrice.Failure == PheriPricingFailure.TaxesNotConfigured)
+                return UnprocessableEntity(new ApiError("pheri_rate_not_configured",
+                    "Pheri Parvana tax amounts are not configured."));
+            if (pheriPrice.Failure == PheriPricingFailure.BaseAmountFixed)
+                return UnprocessableEntity(new ApiError("pheri_base_amount_fixed",
+                    "The Pheri Parvana base amount is fixed for this account."));
+            if (pheriPrice.Price is null)
+                return UnprocessableEntity(new ApiError("pheri_rate_not_configured",
+                    "Pheri Parvana pricing could not be calculated."));
+            price = pheriPrice.Price;
+            baseAmountOverrideReason = pheriPrice.BaseAmountOverrideReason;
         }
         else
         {
@@ -657,7 +679,7 @@ public sealed class ApiController(
         }
 
         var created = await CreatePaidReceiptAsync(request, userId, type.Name, type.AccountHead, price,
-            isPheri, "Cash", null, null, cancellationToken);
+            isPheri, "Cash", null, null, cancellationToken, baseAmountOverrideReason);
         return CreatedAtAction(nameof(Receipt), new { id = created.ReceiptId }, created);
     }
 
@@ -891,7 +913,8 @@ public sealed class ApiController(
 
     internal async Task<ReceiptCreatedDto> CreatePaidReceiptAsync(CreateReceiptRequest request, int userId,
         string typeName, int? accountHeadId, ReceiptPrice price, bool isPheri, string paymentMode,
-        string? paymentId, string? gatewayResponseJson, CancellationToken cancellationToken)
+        string? paymentId, string? gatewayResponseJson, CancellationToken cancellationToken,
+        string? baseAmountOverrideReason = null)
     {
         await using var connection = await db.OpenAsync(cancellationToken);
         await using var transaction = (SqlTransaction)await connection.BeginTransactionAsync(
@@ -899,7 +922,8 @@ public sealed class ApiController(
         try
         {
             var created = await CreatePaidReceiptAsync(request, userId, typeName, accountHeadId, price,
-                isPheri, paymentMode, paymentId, gatewayResponseJson, cancellationToken, connection, transaction);
+                isPheri, paymentMode, paymentId, gatewayResponseJson, cancellationToken, connection,
+                transaction, baseAmountOverrideReason);
             await transaction.CommitAsync(cancellationToken);
             return created;
         }
@@ -913,7 +937,7 @@ public sealed class ApiController(
     internal async Task<ReceiptCreatedDto> CreatePaidReceiptAsync(CreateReceiptRequest request, int userId,
         string typeName, int? accountHeadId, ReceiptPrice price, bool isPheri, string paymentMode,
         string? paymentId, string? gatewayResponseJson, CancellationToken cancellationToken,
-        SqlConnection connection, SqlTransaction transaction)
+        SqlConnection connection, SqlTransaction transaction, string? baseAmountOverrideReason = null)
     {
         var mobile = OtpService.NormalizeMobile(request.CustomerMobile);
         var customer = await db.ScalarAsync<int>(
@@ -946,9 +970,7 @@ public sealed class ApiController(
 
         var propertyNumber = isPheri
             ? "FERI-PARVANA-" + Guid.NewGuid().ToString("N")[..8].ToUpperInvariant()
-            : string.IsNullOrWhiteSpace(request.PropertyNumber)
-                ? "MOB-AUTO-" + customerId.ToString(CultureInfo.InvariantCulture)
-                : request.PropertyNumber.Trim();
+            : request.PropertyNumber!.Trim();
         var propertyId = await db.ScalarAsync<int>(
             @"SELECT PropertyId FROM dbo.PropertyDetails WITH (UPDLOCK,HOLDLOCK)
                   WHERE MarketId=@Market AND OtaGaleNo=@Property",
@@ -1034,7 +1056,7 @@ public sealed class ApiController(
                    AmountInWords,PaymentMode,Status,FeriParvanaPermitId,AccountHeadId,ApplicantAddress)
                   OUTPUT INSERTED.ReceiptId
                   VALUES(@Number,@Market,@Type,@Customer,@Property,@User,SYSUTCDATETIME(),@FY,
-                   @Base,NULL,@CGST,@SGST,@Fee,@Total,@Words,@PaymentMode,'Paid',@Permit,@AccountHead,@Address)",
+                   @Base,@OverrideReason,@CGST,@SGST,@Fee,@Total,@Words,@PaymentMode,'Paid',@Permit,@AccountHead,@Address)",
             command =>
             {
                 command.Parameters.Add("@Number", SqlDbType.VarChar, 30).Value = receiptNumber;
@@ -1045,6 +1067,8 @@ public sealed class ApiController(
                 command.Parameters.Add("@User", SqlDbType.Int).Value = userId;
                 command.Parameters.Add("@FY", SqlDbType.VarChar, 7).Value = fy;
                 AddDecimal(command, "@Base", price.BaseAmount);
+                command.Parameters.Add("@OverrideReason", SqlDbType.NVarChar, 300).Value =
+                    (object?)baseAmountOverrideReason ?? DBNull.Value;
                 AddDecimal(command, "@CGST", price.CgstAmount);
                 AddDecimal(command, "@SGST", price.SgstAmount);
                 AddDecimal(command, "@Fee", price.ParvanaFeeAmount);

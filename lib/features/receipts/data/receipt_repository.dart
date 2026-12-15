@@ -15,6 +15,7 @@ class ReceiptDraft {
     this.businessType,
     this.licenseValidFrom,
     this.particulars,
+    this.baseAmount,
   });
 
   final int marketId;
@@ -26,6 +27,7 @@ class ReceiptDraft {
   final String? businessType;
   final DateTime? licenseValidFrom;
   final String? particulars;
+  final double? baseAmount;
 
   Map<String, dynamic> toJson() => {
     'marketId': marketId,
@@ -38,6 +40,7 @@ class ReceiptDraft {
     if (licenseValidFrom != null)
       'licenseValidFrom': _dateOnly(licenseValidFrom!),
     if (particulars != null) 'particulars': particulars,
+    if (baseAmount != null) 'baseAmount': baseAmount,
   };
 }
 

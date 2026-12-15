@@ -37,13 +37,13 @@ public sealed class PaymentsController(
             (draft.PropertyNumber?.Trim().Length ?? 0) > 30 ||
             (draft.ApplicantAddress?.Trim().Length ?? 0) > 500 ||
             (draft.BusinessType?.Trim().Length ?? 0) > 150 ||
-            (draft.Particulars?.Trim().Length ?? 0) > 300)
+            (draft.Particulars?.Trim().Length ?? 0) > 300 ||
+            !ReceiptPricing.IsValidBaseAmount(draft.BaseAmount))
             return BadRequest(new ApiError("invalid_receipt", "Customer and receipt fields are invalid."));
         if (!await access.CanAccessMarketAsync(User, draft.MarketId, cancellationToken))
             return Forbid();
 
         var userId = AccessService.UserId(User);
-        var mayPheri = await access.IsPheriAuthorizedAsync(userId, cancellationToken);
         var types = await db.QueryAsync<(string Name, decimal? Base, decimal? Cgst, decimal? Sgst, int? AccountHead)>(
             @"SELECT TypeName,FixedBaseAmount,FixedCGSTAmount,FixedSGSTAmount,FixedAccountHeadId
               FROM dbo.ReceiptTypes WHERE ReceiptTypeId=@Id AND IsActive=1",
@@ -57,6 +57,9 @@ public sealed class PaymentsController(
         var type = types[0];
         var typeKey = type.Name.Trim().ToLowerInvariant();
         var isPheri = AccessService.IsPheriType(typeKey);
+        if (!isPheri && string.IsNullOrWhiteSpace(draft.PropertyNumber))
+            return BadRequest(new ApiError("property_number_required",
+                "Enter the OTA or Gale identification number."));
         if (isPheri && (string.IsNullOrWhiteSpace(draft.ApplicantAddress) ||
             string.IsNullOrWhiteSpace(draft.BusinessType) || string.IsNullOrWhiteSpace(draft.Particulars) ||
             draft.LicenseValidFrom is null || type.AccountHead is null))
@@ -69,32 +72,45 @@ public sealed class PaymentsController(
             cancellationToken: cancellationToken);
         if (marketActive != 1) return BadRequest(new ApiError("market_inactive", "Select an active market."));
 
-        var baseAmount = type.Base ?? await db.ScalarAsync<decimal>(
-            @"SELECT TOP (1) Rate FROM dbo.RateCard
-              WHERE MarketId=@Market AND ReceiptTypeId=@Type
-                AND EffectiveFrom<=CAST(SYSUTCDATETIME() AS DATE)
-                AND (EffectiveTo IS NULL OR EffectiveTo>=CAST(SYSUTCDATETIME() AS DATE))
-              ORDER BY EffectiveFrom DESC",
-            command =>
-            {
-                command.Parameters.Add("@Market", SqlDbType.Int).Value = draft.MarketId;
-                command.Parameters.Add("@Type", SqlDbType.Int).Value = draft.ReceiptTypeId;
-            }, cancellationToken: cancellationToken);
-        if (baseAmount is null or <= 0m)
-            return UnprocessableEntity(new ApiError("rate_not_configured", "No active amount is configured for this market and receipt type."));
-
         ReceiptPrice price;
+        string? baseAmountOverrideReason = null;
         if (typeKey is "ota" or "gale")
         {
+            var baseAmount = draft.BaseAmount ?? type.Base ?? await db.ScalarAsync<decimal>(
+                @"SELECT TOP (1) Rate FROM dbo.RateCard
+                  WHERE MarketId=@Market AND ReceiptTypeId=@Type
+                    AND EffectiveFrom<=CAST(SYSUTCDATETIME() AS DATE)
+                    AND (EffectiveTo IS NULL OR EffectiveTo>=CAST(SYSUTCDATETIME() AS DATE))
+                  ORDER BY EffectiveFrom DESC",
+                command =>
+                {
+                    command.Parameters.Add("@Market", SqlDbType.Int).Value = draft.MarketId;
+                    command.Parameters.Add("@Type", SqlDbType.Int).Value = draft.ReceiptTypeId;
+                }, cancellationToken: cancellationToken);
+            if (baseAmount is null or <= 0m)
+                return UnprocessableEntity(new ApiError("rate_not_configured",
+                    "No active amount is configured for this market and receipt type."));
             var fee = await db.ScalarAsync<decimal>(
                 "SELECT ParvanaFeeAmount FROM dbo.OtaGaleParvanaConfiguration WHERE ConfigurationId=1",
                 cancellationToken: cancellationToken);
             if (fee is null) return UnprocessableEntity(new ApiError("fee_not_configured", "OTA/Gale fee is not configured."));
             price = ReceiptPricing.CalculateOtaGale(baseAmount.Value, fee.Value);
         }
-        else if (isPheri && type.Base.HasValue && type.Cgst is > 0m && type.Sgst is > 0m)
+        else if (isPheri)
         {
-            price = ReceiptPricing.CalculatePheri(baseAmount.Value, type.Cgst.Value, type.Sgst.Value);
+            var pheriPrice = ReceiptPricing.CalculatePheri(type.Base, type.Cgst, type.Sgst,
+                draft.BaseAmount, AccessService.Role(User) is "Admin" or "SuperAdmin");
+            if (pheriPrice.Failure == PheriPricingFailure.TaxesNotConfigured)
+                return UnprocessableEntity(new ApiError("pheri_rate_not_configured",
+                    "Pheri Parvana tax amounts are not configured."));
+            if (pheriPrice.Failure == PheriPricingFailure.BaseAmountFixed)
+                return UnprocessableEntity(new ApiError("pheri_base_amount_fixed",
+                    "The Pheri Parvana base amount is fixed for this account."));
+            if (pheriPrice.Price is null)
+                return UnprocessableEntity(new ApiError("pheri_rate_not_configured",
+                    "Pheri Parvana pricing could not be calculated."));
+            price = pheriPrice.Price;
+            baseAmountOverrideReason = pheriPrice.BaseAmountOverrideReason;
         }
         else
         {
@@ -125,7 +141,7 @@ public sealed class PaymentsController(
                 new ApiError("payment_provider_error", "Razorpay returned an invalid order response."));
         var orderId = orderIdNode.GetString()!;
         var draftJson = JsonSerializer.Serialize(new PendingPaymentDraft(draft, type.Name,
-            type.AccountHead, isPheri, price));
+            type.AccountHead, isPheri, price, baseAmountOverrideReason));
         await db.ExecuteAsync(
             @"INSERT INTO dbo.PendingReceiptPayments(OrderId,UserId,ReceiptDataJson,Status)
               VALUES(@OrderId,@UserId,@Data,'Pending')",
@@ -246,7 +262,8 @@ public sealed class PaymentsController(
             };
             var receipt = await creator.CreatePaidReceiptAsync(draft.Receipt, userId, draft.TypeName,
                 draft.AccountHeadId, draft.Price, draft.IsPheri, "Razorpay", request.PaymentId,
-                providerJsonText, cancellationToken, connection, transaction);
+                providerJsonText, cancellationToken, connection, transaction,
+                draft.BaseAmountOverrideReason);
             var finalized = await db.ExecuteAsync(
                 @"UPDATE dbo.PendingReceiptPayments SET Status='Completed',ReceiptId=@ReceiptId,
                     CompletedAt=SYSUTCDATETIME() WHERE OrderId=@OrderId AND UserId=@UserId AND Status='Processing'",
@@ -308,5 +325,5 @@ public sealed class PaymentsController(
             }, cancellationToken: cancellationToken) == 1;
 
     private sealed record PendingPaymentDraft(CreateReceiptRequest Receipt, string TypeName,
-        int? AccountHeadId, bool IsPheri, ReceiptPrice Price);
+        int? AccountHeadId, bool IsPheri, ReceiptPrice Price, string? BaseAmountOverrideReason);
 }

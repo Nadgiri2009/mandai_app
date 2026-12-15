@@ -40,6 +40,45 @@ public sealed class ReceiptPricingTests
         Assert.Equal(11.85m, price.TotalAmount);
     }
 
+    [Fact]
+    public void PheriPrice_UsesLegacyDefaultsWhenFixedBaseIsNotConfigured()
+    {
+        var result = ReceiptPricing.CalculatePheri(null, null, null, null, false);
+
+        Assert.Equal(PheriPricingFailure.None, result.Failure);
+        Assert.Equal(new ReceiptPrice(4100m, 450m, 450m, 0m, 5000m), result.Price);
+        Assert.Null(result.BaseAmountOverrideReason);
+    }
+
+    [Fact]
+    public void PheriPrice_RejectsFixedBaseChangeForNonAdmin()
+    {
+        var result = ReceiptPricing.CalculatePheri(4100m, 450m, 450m, 4200m, false);
+
+        Assert.Equal(PheriPricingFailure.BaseAmountFixed, result.Failure);
+        Assert.Null(result.Price);
+    }
+
+    [Fact]
+    public void PheriPrice_AdminOverrideKeepsConfiguredTaxAndRecordsReason()
+    {
+        var result = ReceiptPricing.CalculatePheri(4100m, 450m, 450m, 4200m, true);
+
+        Assert.Equal(PheriPricingFailure.None, result.Failure);
+        Assert.Equal(new ReceiptPrice(4200m, 450m, 450m, 0m, 5100m), result.Price);
+        Assert.Equal("Admin override", result.BaseAmountOverrideReason);
+    }
+
+    [Theory]
+    [InlineData(0.01, true)]
+    [InlineData(100.001, false)]
+    [InlineData(-1, false)]
+    [InlineData(10000000000, false)]
+    public void BaseAmount_EnforcesPositiveSqlDecimalPrecision(decimal amount, bool expected)
+    {
+        Assert.Equal(expected, ReceiptPricing.IsValidBaseAmount(amount));
+    }
+
     [Theory]
     [InlineData(" Receipt ", true)]
     [InlineData("PHERI PARVANA", true)]
@@ -105,7 +144,8 @@ public sealed class ReceiptPricingTests
             1, 2, "Example applicant", "9876543210", null,
             "Main Road", "Vegetables", new DateOnly(2026, 4, 1))
         {
-            Particulars = "Feri Parvana Fee"
+            Particulars = "Feri Parvana Fee",
+            BaseAmount = 4100m
         };
         var options = new JsonSerializerOptions(JsonSerializerDefaults.Web);
 
@@ -115,6 +155,7 @@ public sealed class ReceiptPricingTests
         Assert.Contains("\"particulars\":\"Feri Parvana Fee\"", json);
         Assert.NotNull(deserialized);
         Assert.Equal("Feri Parvana Fee", deserialized.Particulars);
+        Assert.Equal(4100m, deserialized.BaseAmount);
     }
 
     [Fact]

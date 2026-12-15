@@ -3,8 +3,23 @@ namespace Mandai.Api.Services;
 public sealed record ReceiptPrice(decimal BaseAmount, decimal CgstAmount, decimal SgstAmount,
     decimal ParvanaFeeAmount, decimal TotalAmount);
 
+public enum PheriPricingFailure
+{
+    None,
+    TaxesNotConfigured,
+    BaseAmountFixed
+}
+
+public sealed record PheriPricingResult(
+    ReceiptPrice? Price,
+    PheriPricingFailure Failure,
+    string? BaseAmountOverrideReason);
+
 public static class ReceiptPricing
 {
+    public const decimal DefaultPheriBaseAmount = 4100m;
+    public const decimal DefaultPheriTaxAmount = 450m;
+
     public static ReceiptPrice CalculateOtaGale(decimal baseAmount, decimal parvanaFee)
     {
         var cgst = Math.Round(baseAmount * 9m / 100m, 2, MidpointRounding.ToEven);
@@ -15,6 +30,43 @@ public static class ReceiptPricing
 
     public static ReceiptPrice CalculatePheri(decimal baseAmount, decimal cgst, decimal sgst) =>
         new(baseAmount, cgst, sgst, 0m, baseAmount + cgst + sgst);
+
+    public static PheriPricingResult CalculatePheri(
+        decimal? configuredBaseAmount,
+        decimal? configuredCgst,
+        decimal? configuredSgst,
+        decimal? requestedBaseAmount,
+        bool mayOverrideFixedAmount)
+    {
+        var cgst = configuredBaseAmount.HasValue ? configuredCgst : DefaultPheriTaxAmount;
+        var sgst = configuredBaseAmount.HasValue ? configuredSgst : DefaultPheriTaxAmount;
+        if (cgst is null or <= 0m || sgst is null or <= 0m)
+            return new PheriPricingResult(null, PheriPricingFailure.TaxesNotConfigured, null);
+
+        if (configuredBaseAmount.HasValue &&
+            requestedBaseAmount.HasValue &&
+            requestedBaseAmount.Value != configuredBaseAmount.Value &&
+            !mayOverrideFixedAmount)
+            return new PheriPricingResult(null, PheriPricingFailure.BaseAmountFixed, null);
+
+        var baseAmount = requestedBaseAmount ?? configuredBaseAmount ?? DefaultPheriBaseAmount;
+        var overrideReason = configuredBaseAmount.HasValue &&
+            baseAmount != configuredBaseAmount.Value &&
+            mayOverrideFixedAmount
+                ? "Admin override"
+                : null;
+
+        return new PheriPricingResult(
+            CalculatePheri(baseAmount, cgst.Value, sgst.Value),
+            PheriPricingFailure.None,
+            overrideReason);
+    }
+
+    public static bool IsValidBaseAmount(decimal? amount) =>
+        !amount.HasValue ||
+        (amount.Value > 0m &&
+         amount.Value <= 9_999_999_999.99m &&
+         decimal.Round(amount.Value, 2) == amount.Value);
 
     public static (DateTime Start, DateTime End, string Label) FinancialYear(DateTime date)
     {
