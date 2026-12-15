@@ -1,4 +1,7 @@
 using System.Text.Json;
+using Microsoft.Extensions.Configuration;
+using Microsoft.Extensions.FileProviders;
+using Microsoft.Extensions.Hosting;
 using Mandai.Api.Models;
 using Mandai.Api.Services;
 
@@ -57,6 +60,49 @@ public sealed class ReceiptPricingTests
     }
 
     [Fact]
+    public async Task DevelopmentOtp_DoesNotIssueCodesForAccountsOutsideAllowlist()
+    {
+        var configuration = new ConfigurationBuilder()
+            .AddInMemoryCollection(new Dictionary<string, string?>
+            {
+                ["ConnectionStrings:MandaiDb"] = "Server=localhost;Database=MandaiSystemDb;Trusted_Connection=True",
+                ["Auth:EnableDevelopmentOtp"] = "true",
+                ["Auth:DevelopmentOtpMobileNumber"] = "1234567890"
+            })
+            .Build();
+        var service = new OtpService(
+            new SqlDatabase(configuration),
+            configuration,
+            new TestHttpClientFactory(),
+            new TestHostEnvironment());
+
+        var otp = await service.RequestAsync("0987654321", "127.0.0.1", CancellationToken.None);
+
+        Assert.Null(otp);
+    }
+
+    [Fact]
+    public async Task DevelopmentOtp_RejectsAllowedAccountFromNonLoopbackAddress()
+    {
+        var configuration = new ConfigurationBuilder()
+            .AddInMemoryCollection(new Dictionary<string, string?>
+            {
+                ["ConnectionStrings:MandaiDb"] = "Server=localhost;Database=MandaiSystemDb;Trusted_Connection=True",
+                ["Auth:EnableDevelopmentOtp"] = "true",
+                ["Auth:DevelopmentOtpMobileNumber"] = "1234567890"
+            })
+            .Build();
+        var service = new OtpService(
+            new SqlDatabase(configuration),
+            configuration,
+            new TestHttpClientFactory(),
+            new TestHostEnvironment());
+
+        await Assert.ThrowsAsync<OtpDevelopmentLoopbackException>(
+            () => service.RequestAsync("1234567890", "192.0.2.1", CancellationToken.None));
+    }
+
+    [Fact]
     public void MobileDtos_SerializeWithRequiredCamelCaseKeysAndEmptyArrays()
     {
         var user = new AuthenticatedUserDto(7, 42, "Example User", "0000000000", "Employee", [], []);
@@ -99,5 +145,18 @@ public sealed class ReceiptPricingTests
         Assert.Contains("\"amountInPaise\":119000", json);
         Assert.Contains("\"currency\":\"INR\"", json);
         Assert.Contains("\"keyId\":\"key\"", json);
+    }
+
+    private sealed class TestHostEnvironment : IHostEnvironment
+    {
+        public string EnvironmentName { get; set; } = Environments.Development;
+        public string ApplicationName { get; set; } = nameof(ReceiptPricingTests);
+        public string ContentRootPath { get; set; } = AppContext.BaseDirectory;
+        public IFileProvider ContentRootFileProvider { get; set; } = new NullFileProvider();
+    }
+
+    private sealed class TestHttpClientFactory : IHttpClientFactory
+    {
+        public HttpClient CreateClient(string name) => new();
     }
 }

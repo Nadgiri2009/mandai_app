@@ -27,13 +27,25 @@ public sealed class AuthController(
         }
         try
         {
-            await otpService.RequestAsync(mobile, HttpContext.Connection.RemoteIpAddress?.ToString(), cancellationToken);
+            var developmentOtp = await otpService.RequestAsync(
+                mobile, HttpContext.Connection.RemoteIpAddress?.ToString(), cancellationToken);
+            if (developmentOtp is not null)
+                return Accepted(new
+                {
+                    message = "Development OTP created. It expires in five minutes.",
+                    developmentOtp
+                });
             return Accepted(new { message = "If an active account exists, an OTP may be sent." });
         }
         catch (OtpRateLimitException)
         {
             return StatusCode(StatusCodes.Status429TooManyRequests,
                 new ApiError("otp_rate_limited", "Too many OTP requests. Try again later."));
+        }
+        catch (OtpDevelopmentLoopbackException)
+        {
+            return StatusCode(StatusCodes.Status403Forbidden,
+                new ApiError("development_otp_local_only", "Development OTP is only available to local requests."));
         }
         catch (InvalidOperationException ex) when (ex.Message.Contains("not configured", StringComparison.OrdinalIgnoreCase))
         {

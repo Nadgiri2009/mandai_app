@@ -6,16 +6,35 @@ using Microsoft.Data.SqlClient;
 
 namespace Mandai.Api.Services;
 
-public sealed class OtpService(SqlDatabase db, IConfiguration configuration, IHttpClientFactory clients)
+public sealed class OtpService(
+    SqlDatabase db,
+    IConfiguration configuration,
+    IHttpClientFactory clients,
+    IHostEnvironment environment)
 {
-    public async Task RequestAsync(string mobile, string? ipAddress, CancellationToken cancellationToken)
+    public async Task<string?> RequestAsync(string mobile, string? ipAddress,
+        CancellationToken cancellationToken)
     {
+        var developmentOtpEnabled = environment.IsDevelopment() &&
+            configuration.GetValue<bool>("Auth:EnableDevelopmentOtp");
+        if (developmentOtpEnabled)
+        {
+            var allowedMobile = NormalizeMobile(configuration["Auth:DevelopmentOtpMobileNumber"] ?? string.Empty);
+            if (allowedMobile.Length != 10)
+                throw new InvalidOperationException("Development OTP account is not configured.");
+            if (!string.Equals(mobile, allowedMobile, StringComparison.Ordinal))
+                return null;
+            if (!IsLoopback(ipAddress))
+                throw new OtpDevelopmentLoopbackException();
+        }
+
         var sender = configuration["Sms:Sender"];
         var userId = configuration["Sms:UserId"];
         var password = configuration["Sms:Password"];
         var appId = configuration["Sms:AppId"];
         var dltTemplateId = configuration["Sms:DltTemplateId"];
-        if (new[] { sender, userId, password, appId, dltTemplateId }.Any(string.IsNullOrWhiteSpace))
+        if (!developmentOtpEnabled &&
+            new[] { sender, userId, password, appId, dltTemplateId }.Any(string.IsNullOrWhiteSpace))
         {
             throw new InvalidOperationException("SMS delivery is not configured.");
         }
@@ -26,7 +45,7 @@ public sealed class OtpService(SqlDatabase db, IConfiguration configuration, IHt
             cancellationToken: cancellationToken);
         if (activeUser == 0)
         {
-            return;
+            return null;
         }
 
         var otp = (RandomNumberGenerator.GetInt32(0, 1_000_000)).ToString("D6");
@@ -77,6 +96,9 @@ public sealed class OtpService(SqlDatabase db, IConfiguration configuration, IHt
             await transaction.CommitAsync(cancellationToken);
         }
 
+        if (developmentOtpEnabled)
+            return otp;
+
         try
         {
             var values = new Dictionary<string, string>
@@ -115,7 +137,12 @@ public sealed class OtpService(SqlDatabase db, IConfiguration configuration, IHt
                 throw;
             throw new OtpDeliveryException("SMS provider request failed.", ex);
         }
+
+        return null;
     }
+
+    private static bool IsLoopback(string? ipAddress) =>
+        IPAddress.TryParse(ipAddress, out var address) && IPAddress.IsLoopback(address);
 
     public static string NormalizeMobile(string value)
     {
@@ -129,5 +156,6 @@ public sealed class OtpService(SqlDatabase db, IConfiguration configuration, IHt
 }
 
 public sealed class OtpRateLimitException : Exception;
+public sealed class OtpDevelopmentLoopbackException : Exception;
 public sealed class OtpDeliveryException(string message, Exception? innerException = null)
     : Exception(message, innerException);

@@ -20,6 +20,14 @@ class AuthRepository {
     if (message is! String || message.isEmpty) {
       throw const FormatException('The OTP response is missing its message.');
     }
+    final developmentOtp = response.data?['developmentOtp'];
+    if (developmentOtp != null) {
+      if (developmentOtp is! String ||
+          !RegExp(r'^\d{6}$').hasMatch(developmentOtp)) {
+        throw const FormatException('The development OTP response is invalid.');
+      }
+      return '$message Development OTP: $developmentOtp';
+    }
     return message;
   }
 

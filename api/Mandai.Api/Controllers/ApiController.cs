@@ -342,7 +342,7 @@ public sealed class ApiController(
         var uid = AccessService.UserId(User);
         var scope = ReceiptScope("r", AccessService.Role(User),
             await access.IsPheriAuthorizedAsync(uid, cancellationToken));
-        var filters = new List<string> { "r.IsDeleted=0", scope.Sql };
+        var filters = new List<string>();
         if (!string.IsNullOrWhiteSpace(search))
             filters.Add("(r.ReceiptNumber LIKE @Search OR c.FullName LIKE @Search OR c.MobileNumber LIKE @Search)");
         if (!string.IsNullOrWhiteSpace(status)) filters.Add("r.Status=@Status");
@@ -352,7 +352,8 @@ public sealed class ApiController(
         else if (!string.IsNullOrWhiteSpace(paymentMode)) filters.Add("r.PaymentMode=@PaymentMode");
         if (from.HasValue) filters.Add("r.IssueDate>=@From");
         if (to.HasValue) filters.Add("r.IssueDate<@To");
-        var where = string.Join(" AND ", filters);
+        var where = "r.IsDeleted=0" + scope.Sql +
+            (filters.Count == 0 ? "" : " AND " + string.Join(" AND ", filters));
         Action<SqlCommand> bind = command =>
         {
             BindScope(command, scope, uid);

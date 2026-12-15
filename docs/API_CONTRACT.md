@@ -98,6 +98,21 @@ The current local setup uses `localhost\\SQLEXPRESS02` and the existing
 .NET user-secrets, not in this repository. Development CORS permits only the
 Flutter web origins `http://localhost:8081` and `http://127.0.0.1:8081`.
 
+For a local demo without sending an OTP SMS, enable the Development-only,
+loopback-only OTP path with:
+
+```powershell
+dotnet user-secrets set "Auth:EnableDevelopmentOtp" "true" --project api\\Mandai.Api
+dotnet user-secrets set "Auth:DevelopmentOtpMobileNumber" "<registered-demo-mobile>" --project api\\Mandai.Api
+```
+
+In the Development environment, requests from localhost receive a generated
+six-digit OTP in the response and in the Flutter login message. The normal OTP
+hashing, expiry, attempt limits and verification remain in effect. This path
+does not call ACL and only works for the one configured demo account. Both
+settings are local user-secrets; this mode must never be enabled outside local
+development and does not verify SMS delivery.
+
 Run the API from the workspace root:
 
 ```powershell
