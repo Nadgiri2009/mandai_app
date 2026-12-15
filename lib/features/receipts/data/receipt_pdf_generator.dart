@@ -1,0 +1,177 @@
+import 'dart:typed_data';
+
+import 'package:intl/intl.dart';
+import 'package:pdf/pdf.dart';
+import 'package:pdf/widgets.dart' as pw;
+
+import 'receipt_repository.dart';
+
+class ReceiptPdfGenerator {
+  const ReceiptPdfGenerator._();
+
+  static Future<Uint8List> generate(ReceiptDetails receipt) async {
+    if (receipt.status.toLowerCase() != 'paid') {
+      throw StateError('Only paid receipts can be exported.');
+    }
+
+    final lines = <_ReceiptPdfLine>[
+      const _ReceiptPdfLine(
+        'SOLAPUR MUNICIPAL CORPORATION',
+        bold: true,
+        centered: true,
+      ),
+      const _ReceiptPdfLine('MANDAI RECEIPT', bold: true, centered: true),
+      _ReceiptPdfLine('Receipt: ${receipt.receiptNumber}', bold: true),
+      _ReceiptPdfLine(
+        'Date: ${DateFormat('dd-MM-yyyy').format(receipt.issueDate)}',
+      ),
+      const _ReceiptPdfLine.separator(),
+      _ReceiptPdfLine('Customer: ${_singleLine(receipt.customerName)}'),
+      _ReceiptPdfLine('Mobile: ${receipt.customerMobile}'),
+      _ReceiptPdfLine('Market: ${_singleLine(receipt.marketName)}'),
+      _ReceiptPdfLine('Receipt type: ${_singleLine(receipt.receiptType)}'),
+    ];
+
+    if (receipt.isPheriParvana) {
+      final applicantAddress = _singleLine(receipt.applicantAddress);
+      if (applicantAddress.isNotEmpty) {
+        lines.add(_ReceiptPdfLine('Applicant address: $applicantAddress'));
+      }
+      final businessType = _singleLine(receipt.businessType);
+      if (businessType.isNotEmpty) {
+        lines.add(_ReceiptPdfLine('Business type: $businessType'));
+      }
+      if (receipt.licenseValidFrom != null && receipt.licenseValidTo != null) {
+        lines.add(
+          _ReceiptPdfLine(
+            'Valid: ${_date(receipt.licenseValidFrom!)} to ${_date(receipt.licenseValidTo!)}',
+          ),
+        );
+      }
+      final particulars = _singleLine(receipt.particulars);
+      if (particulars.isNotEmpty) {
+        lines.add(_ReceiptPdfLine('Particulars: $particulars'));
+      }
+    }
+
+    lines
+      ..add(
+        _ReceiptPdfLine('Collected by: ${_singleLine(receipt.employeeName)}'),
+      )
+      ..add(
+        _ReceiptPdfLine('Payment: ${receipt.paymentMode} (${receipt.status})'),
+      )
+      ..add(const _ReceiptPdfLine.separator())
+      ..add(
+        _ReceiptPdfLine(
+          '${receipt.primaryAmountLabel}: Rs. ${_money(receipt.baseAmount)}',
+        ),
+      )
+      ..add(_ReceiptPdfLine('CGST: Rs. ${_money(receipt.cgstAmount)}'))
+      ..add(_ReceiptPdfLine('SGST: Rs. ${_money(receipt.sgstAmount)}'));
+    if (receipt.parvanaFeeAmount != 0) {
+      lines.add(
+        _ReceiptPdfLine('Parvana fee: Rs. ${_money(receipt.parvanaFeeAmount)}'),
+      );
+    }
+    lines
+      ..add(
+        _ReceiptPdfLine(
+          'TOTAL: Rs. ${_money(receipt.totalAmount)}',
+          bold: true,
+        ),
+      )
+      ..add(const _ReceiptPdfLine.separator())
+      ..add(const _ReceiptPdfLine('Amount in words:', bold: true))
+      ..add(_ReceiptPdfLine(_singleLine(receipt.amountInWords)));
+
+    if (receipt.isPheriParvana) {
+      lines
+        ..add(const _ReceiptPdfLine.separator())
+        ..add(
+          const _ReceiptPdfLine(
+            'Notice: Morning 6:00 AM to 11:00 AM, Evening 4:00 PM to 10:00 PM. '
+            'Apart from these hours, all handcarts must be kept at their '
+            'respective residences in accordance with Section 386(2).',
+          ),
+        );
+    }
+
+    final pageHeight = _estimatedPageHeight(lines);
+    final document = pw.Document();
+    document.addPage(
+      pw.Page(
+        pageFormat: PdfPageFormat(58 * PdfPageFormat.mm, pageHeight),
+        margin: pw.EdgeInsets.all(4 * PdfPageFormat.mm),
+        build: (context) => pw.Column(
+          crossAxisAlignment: pw.CrossAxisAlignment.stretch,
+          children: [
+            for (final line in lines)
+              if (line.isSeparator)
+                pw.Padding(
+                  padding: const pw.EdgeInsets.symmetric(vertical: 4),
+                  child: pw.Divider(thickness: 0.6),
+                )
+              else
+                pw.Padding(
+                  padding: const pw.EdgeInsets.only(bottom: 3),
+                  child: pw.Text(
+                    line.text,
+                    textAlign: line.centered
+                        ? pw.TextAlign.center
+                        : pw.TextAlign.left,
+                    style: pw.TextStyle(
+                      fontSize: line.centered ? 9 : 7,
+                      fontWeight: line.bold
+                          ? pw.FontWeight.bold
+                          : pw.FontWeight.normal,
+                    ),
+                  ),
+                ),
+          ],
+        ),
+      ),
+    );
+    return document.save();
+  }
+
+  static double _estimatedPageHeight(List<_ReceiptPdfLine> lines) {
+    var height = 32.0;
+    for (final line in lines) {
+      if (line.isSeparator) {
+        height += 16;
+      } else {
+        final charsPerLine = line.centered ? 31 : 35;
+        final wrappedLines = (line.text.length / charsPerLine).ceil();
+        height +=
+            (wrappedLines < 1 ? 1 : wrappedLines) * (line.centered ? 13 : 10) +
+            3;
+      }
+    }
+    return height + 24;
+  }
+
+  static String _singleLine(String? value) =>
+      value?.replaceAll(RegExp(r'[\r\n]+'), ' ').trim() ?? '';
+
+  static String _date(DateTime value) => DateFormat('dd-MM-yyyy').format(value);
+
+  static String _money(double value) =>
+      NumberFormat('#,##0.00', 'en_IN').format(value);
+}
+
+class _ReceiptPdfLine {
+  const _ReceiptPdfLine(this.text, {this.bold = false, this.centered = false})
+    : isSeparator = false;
+
+  const _ReceiptPdfLine.separator()
+    : text = '',
+      bold = false,
+      centered = false,
+      isSeparator = true;
+
+  final String text;
+  final bool bold;
+  final bool centered;
+  final bool isSeparator;
+}

@@ -122,6 +122,25 @@ public sealed class ReceiptPricingTests
     }
 
     [Fact]
+    public void ReceiptDraft_RoundTripsPheriParticulars()
+    {
+        var request = new CreateReceiptRequest(
+            1, 2, "Example applicant", "9876543210", null,
+            "Main Road", "Vegetables", new DateOnly(2026, 4, 1))
+        {
+            Particulars = "Feri Parvana Fee"
+        };
+        var options = new JsonSerializerOptions(JsonSerializerDefaults.Web);
+
+        var json = JsonSerializer.Serialize(request, options);
+        var deserialized = JsonSerializer.Deserialize<CreateReceiptRequest>(json, options);
+
+        Assert.Contains("\"particulars\":\"Feri Parvana Fee\"", json);
+        Assert.NotNull(deserialized);
+        Assert.Equal("Feri Parvana Fee", deserialized.Particulars);
+    }
+
+    [Fact]
     public void DashboardDto_ExposesMobileExpectedNames()
     {
         var json = JsonSerializer.Serialize(new DashboardDto(1, 2, 3, 4, 5, 6, [], []),

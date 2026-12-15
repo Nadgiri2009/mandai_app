@@ -2,6 +2,7 @@ import 'package:dio/dio.dart';
 
 import '../../../core/network/api_client.dart';
 import '../../../shared/models/paged_result.dart';
+import 'receipt_type_repository.dart';
 
 class ReceiptDraft {
   const ReceiptDraft({
@@ -126,6 +127,10 @@ class ReceiptDetails extends ReceiptListItem {
     required this.sgstAmount,
     required this.parvanaFeeAmount,
     required this.amountInWords,
+    this.applicantAddress,
+    this.businessType,
+    this.licenseValidFrom,
+    this.licenseValidTo,
     this.particulars,
   });
 
@@ -136,7 +141,24 @@ class ReceiptDetails extends ReceiptListItem {
   final double sgstAmount;
   final double parvanaFeeAmount;
   final String amountInWords;
+  final String? applicantAddress;
+  final String? businessType;
+  final DateTime? licenseValidFrom;
+  final DateTime? licenseValidTo;
   final String? particulars;
+
+  bool get isPheriParvana => isPheriParvanaTypeName(receiptType);
+
+  bool get isOtaGale {
+    final normalized = receiptType.trim().toLowerCase();
+    return normalized == 'ota' || normalized == 'gale';
+  }
+
+  String get primaryAmountLabel => isPheriParvana
+      ? 'Main Pheri Parvana'
+      : isOtaGale
+      ? 'OTA/Gale amount'
+      : 'Base amount';
 
   factory ReceiptDetails.fromJson(Map<String, dynamic> json) => ReceiptDetails(
     receiptId: _requiredInt(json, 'receiptId'),
@@ -156,6 +178,10 @@ class ReceiptDetails extends ReceiptListItem {
     sgstAmount: _requiredDouble(json, 'sgstAmount'),
     parvanaFeeAmount: _requiredDouble(json, 'parvanaFeeAmount'),
     amountInWords: _requiredString(json, 'amountInWords'),
+    applicantAddress: _optionalString(json, 'applicantAddress'),
+    businessType: _optionalString(json, 'businessType'),
+    licenseValidFrom: _optionalDate(json, 'licenseValidFrom'),
+    licenseValidTo: _optionalDate(json, 'licenseValidTo'),
     particulars: _optionalString(json, 'particulars'),
   );
 }
@@ -311,6 +337,13 @@ String? _optionalString(Map<String, dynamic> json, String key) {
   final value = json[key];
   if (value == null) return null;
   if (value is String) return value;
+  throw FormatException('The receipt response has an invalid $key.');
+}
+
+DateTime? _optionalDate(Map<String, dynamic> json, String key) {
+  final value = json[key];
+  if (value == null) return null;
+  if (value is String) return DateTime.parse(value);
   throw FormatException('The receipt response has an invalid $key.');
 }
 

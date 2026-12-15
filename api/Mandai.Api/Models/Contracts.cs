@@ -17,21 +17,27 @@ public sealed record CustomerDto(int CustomerId, string FullName, string MobileN
 public sealed record ReceiptListDto(long ReceiptId, string ReceiptNumber, DateTime IssueDate,
     string CustomerName, string MarketName, string TypeName, string EmployeeName,
     decimal TotalAmount, string PaymentMode, string Status);
+/// <summary>Authorized receipt details returned to the mobile application.</summary>
 public sealed record ReceiptDetailDto(long ReceiptId, string ReceiptNumber, DateTime IssueDate,
     string FinancialYear, string CustomerName, string CustomerMobile, string MarketName, string TypeName,
     string EmployeeName, decimal BaseAmount, decimal CgstAmount, decimal SgstAmount, decimal ParvanaFeeAmount,
     decimal TotalAmount, string AmountInWords, string PaymentMode, string Status, string? PropertyNumber,
     string? ApplicantAddress, string? BusinessType, DateOnly? LicenseValidFrom,
-    DateOnly? LicenseValidTo, string? Particulars);
+    DateOnly? LicenseValidTo, string? Particulars = null);
 public sealed record CustomerPropertyDto(string OtaGaleNo, string MarketName);
 public sealed record CustomerReceiptDto(long ReceiptId, string ReceiptNumber, DateTime IssueDate,
     decimal TotalAmount, string Status);
 public sealed record CustomerDetailsDto(int CustomerId, string FullName, string MobileNumber,
     string? Email, IReadOnlyList<CustomerPropertyDto> Properties,
     IReadOnlyList<CustomerReceiptDto> ReceiptHistory);
+/// <summary>Receipt input for a server-calculated quote or receipt creation.</summary>
 public sealed record CreateReceiptRequest(int MarketId, int ReceiptTypeId, string CustomerName,
     string CustomerMobile, string? PropertyNumber, string? ApplicantAddress, string? BusinessType,
-    DateOnly? LicenseValidFrom, string? Particulars);
+    DateOnly? LicenseValidFrom)
+{
+    /// <summary>The receipt line particulars required for Pheri Parvana receipts.</summary>
+    public string? Particulars { get; init; }
+}
 public sealed record ReceiptCreatedDto(long ReceiptId, string ReceiptNumber, string FinancialYear,
     decimal BaseAmount, decimal CgstAmount, decimal SgstAmount, decimal ParvanaFeeAmount,
     decimal TotalAmount, string Status, string PaymentMode);

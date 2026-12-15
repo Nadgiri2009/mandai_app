@@ -10,8 +10,9 @@
   client, secure token storage, OTP sign-in, session restoration/refresh, and
   sign-out.
 - Responsive dashboard, market and customer search/details, receipt search,
-  quote/create/details, cash and Razorpay flows, PDF share/print, and receipt
-  SMS resend.
+  quote/create/details, cash and Razorpay flows, receipt PDF share/print, and
+  receipt SMS resend. The mobile PDF uses authorized receipt details and
+  server-calculated amounts.
 - Reports and audit-log screens with filters and paging. Audit and reports
   routes are connected; server authorization remains authoritative.
 - Profile, assigned-market and permission display, English/Marathi locale
@@ -37,11 +38,19 @@
   link is intentionally not exposed until those operations exist.
 - The API does not implement Razorpay webhook reconciliation. Payment order
   and verification calls require live Razorpay credentials and provider
-  connectivity to validate end-to-end.
-- SMS resend requires ACL credentials and live provider configuration. PDF
-  retrieval requires the existing receipt PDF service, public HTTPS URL and
-  download-token expiry configuration. These live integrations have not been
-  tested.
+  connectivity to validate end-to-end. Receipt/payment rows and pending-order
+  completion now commit in one SQL transaction in the API.
+- An additive migration for older assignment schemas and missing PDF/SMS/
+  pending-payment support tables is available at
+  `database/migrations/20261215_mobile_api_support.sql`. It has not been
+  applied; inspect the target database and obtain approval before running it.
+- SMS resend requires ACL credentials and live provider configuration. The
+  direct API PDF proxy requires the existing receipt PDF service, public
+  HTTPS URL and download-token expiry configuration; the mobile share/print
+  actions generate a receipt PDF locally from authorized server data. Live
+  provider and real-device printing integrations have not been tested. The
+  generated PDF uses built-in Latin fonts; Marathi names need an approved
+  Devanagari font asset to render reliably.
 - Real OTP SMS delivery is currently blocked from this host because outbound
   TLS to the ACL gateway timed out. The local demo OTP does not test SMS.
 - Razorpay end-to-end payment tests require configured Razorpay test keys and
@@ -52,9 +61,10 @@
   testing any write workflow.
 - Localization infrastructure and language selection exist, but several
   screen labels/messages remain English and Marathi coverage is incomplete.
-- No complete end-to-end mobile/API test environment is configured. Current
-  automated Flutter tests cover the responsive splash; API unit tests cover
-  selected logic, not the live SQL/provider workflows.
+- No complete end-to-end mobile/API test environment is configured. Flutter
+  unit/widget tests cover PDF generation, receipt labels, API configuration
+  and splash responsiveness; API unit tests cover selected logic, not live
+  SQL/provider workflows.
 - iOS compilation requires macOS and Xcode; it has not been verified on this
   Windows host.
 - No release signing, production deployment, or real-device printer/POS
@@ -67,8 +77,13 @@
   errors after the OTP allowlist and receipt-list query fix.
 - `dotnet test api\\Mandai.slnx --no-restore`: passed (15 tests), including
   loopback and demo-account OTP guard cases.
+- `dotnet build api\\Mandai.slnx --no-restore`: passed after the atomic payment
+  finalization change (0 warnings, 0 errors).
 - `flutter analyze`: passed with no issues.
-- `flutter test`: passed.
+- `flutter test`: passed (5 tests, including receipt PDF generation and unpaid
+  receipt rejection).
+- `dotnet test api\\Mandai.slnx --no-build`: passed (16 tests), including the
+  Pheri particulars JSON contract.
 - Local Development OTP login succeeded for the configured demo account.
   Dashboard, markets, receipts, reports, audit logs, profile, and Marathi
   language selection loaded from the local API/database. The initial receipt

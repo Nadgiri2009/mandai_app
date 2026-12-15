@@ -11,11 +11,11 @@ class ReceiptType {
   final String typeName;
   final double? fixedBaseAmount;
 
-  bool get isPheriParvana {
+  bool get isPheriParvana => isPheriParvanaTypeName(typeName);
+
+  bool get isOtaGale {
     final normalized = typeName.trim().toLowerCase();
-    return normalized == 'receipt' ||
-        normalized == 'pheri parvana' ||
-        normalized == 'feri parvana';
+    return normalized == 'ota' || normalized == 'gale';
   }
 
   factory ReceiptType.fromJson(Map<String, dynamic> json) {
@@ -34,6 +34,13 @@ class ReceiptType {
   }
 }
 
+bool isPheriParvanaTypeName(String typeName) {
+  final normalized = typeName.trim().toLowerCase();
+  return normalized == 'receipt' ||
+      normalized == 'pheri parvana' ||
+      normalized == 'feri parvana';
+}
+
 class ReceiptTypeRepository {
   const ReceiptTypeRepository(this._apiClient);
 
@@ -47,11 +54,13 @@ class ReceiptTypeRepository {
     if (data == null) {
       throw const FormatException('The receipt type response was empty.');
     }
-    return data.map((item) {
-      if (item is! Map<String, dynamic>) {
-        throw const FormatException('Invalid receipt type item.');
-      }
-      return ReceiptType.fromJson(item);
-    }).toList(growable: false);
+    return data
+        .map((item) {
+          if (item is! Map<String, dynamic>) {
+            throw const FormatException('Invalid receipt type item.');
+          }
+          return ReceiptType.fromJson(item);
+        })
+        .toList(growable: false);
   }
 }

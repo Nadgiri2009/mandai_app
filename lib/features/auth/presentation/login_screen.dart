@@ -114,7 +114,7 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
                             width: 112,
                             height: 112,
                             fit: BoxFit.contain,
-                            semanticLabel: 'Surat Municipal Corporation logo',
+                            semanticLabel: 'Solapur Municipal Corporation logo',
                           ),
                         ),
                         const SizedBox(height: 24),

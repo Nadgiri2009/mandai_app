@@ -28,7 +28,7 @@ class _ReceiptCreateScreenState extends ConsumerState<ReceiptCreateScreen> {
   final _propertyNumber = TextEditingController();
   final _address = TextEditingController();
   final _businessType = TextEditingController();
-  final _particulars = TextEditingController();
+  final _particulars = TextEditingController(text: 'Feri Parvana Fee');
   late final Razorpay _razorpay;
   int? _marketId;
   int? _receiptTypeId;
@@ -88,8 +88,7 @@ class _ReceiptCreateScreenState extends ConsumerState<ReceiptCreateScreen> {
       receiptTypeId: type.receiptTypeId,
       customerMobile: _customerMobile.text.trim(),
       customerName: _customerName.text.trim(),
-      propertyNumber: type.isPheriParvana ||
-              _propertyNumber.text.trim().isEmpty
+      propertyNumber: type.isPheriParvana || _propertyNumber.text.trim().isEmpty
           ? null
           : _propertyNumber.text.trim(),
       applicantAddress: _address.text.trim().isEmpty
@@ -99,9 +98,9 @@ class _ReceiptCreateScreenState extends ConsumerState<ReceiptCreateScreen> {
           ? null
           : _businessType.text.trim(),
       licenseValidFrom: _licenseValidFrom,
-      particulars: _particulars.text.trim().isEmpty
-          ? null
-          : _particulars.text.trim(),
+      particulars: type.isPheriParvana && _particulars.text.trim().isNotEmpty
+          ? _particulars.text.trim()
+          : null,
     );
   }
 
@@ -119,10 +118,19 @@ class _ReceiptCreateScreenState extends ConsumerState<ReceiptCreateScreen> {
       final quote = await ref.read(receiptRepositoryProvider).quote(draft);
       if (!mounted) return;
       setState(() => _busy = false);
+      final selectedType = _selectedType(types)!;
       final method = await showModalBottomSheet<String>(
         context: context,
         isScrollControlled: true,
-        builder: (context) => _QuoteSheet(quote: quote),
+        builder: (context) => _QuoteSheet(
+          quote: quote,
+          primaryAmountLabel: selectedType.isPheriParvana
+              ? 'Main Pheri Parvana'
+              : selectedType.isOtaGale
+              ? 'OTA/Gale amount'
+              : 'Base amount',
+          showParvanaFee: !selectedType.isPheriParvana,
+        ),
       );
       if (method == null || !mounted) return;
       setState(() {
@@ -135,9 +143,9 @@ class _ReceiptCreateScreenState extends ConsumerState<ReceiptCreateScreen> {
             .createCash(draft);
         if (mounted) context.go('/receipts/${created.receiptId}');
       } else {
-        final order = await ref.read(paymentRepositoryProvider).createOrder(
-          draft,
-        );
+        final order = await ref
+            .read(paymentRepositoryProvider)
+            .createOrder(draft);
         if (!mounted) return;
         _razorpay.open({
           'key': order.keyId,
@@ -172,22 +180,24 @@ class _ReceiptCreateScreenState extends ConsumerState<ReceiptCreateScreen> {
         paymentId == null ||
         signature == null ||
         signature.isEmpty) {
-      _setPaymentError('Payment response was incomplete; the server must verify it.');
+      _setPaymentError(
+        'Payment response was incomplete; the server must verify it.',
+      );
       return;
     }
     setState(() => _busy = true);
     try {
-      final receipt = await ref.read(paymentRepositoryProvider).verifyPayment(
-        orderId: orderId,
-        paymentId: paymentId,
-        signature: signature,
-      );
+      final receipt = await ref
+          .read(paymentRepositoryProvider)
+          .verifyPayment(
+            orderId: orderId,
+            paymentId: paymentId,
+            signature: signature,
+          );
       if (mounted) context.go('/receipts/${receipt.receiptId}');
     } catch (error) {
       _setPaymentError(
-        error is ApiException
-            ? error.message
-            : 'Payment verification is pending. Do not retry the payment until its status is confirmed.',
+        error is ApiException ? error.message : 'Payment verification is pending. Do not retry the payment until its status is confirmed.',
       );
     }
   }
@@ -335,8 +345,7 @@ class _ReceiptCreateScreenState extends ConsumerState<ReceiptCreateScreen> {
                             value == null ? 'Select a receipt type.' : null,
                         onChanged: _busy
                             ? null
-                            : (value) =>
-                                  setState(() => _receiptTypeId = value),
+                            : (value) => setState(() => _receiptTypeId = value),
                       ),
                       const SizedBox(height: 12),
                       TextFormField(
@@ -362,25 +371,24 @@ class _ReceiptCreateScreenState extends ConsumerState<ReceiptCreateScreen> {
                           labelText: 'Registered mobile number *',
                         ),
                         validator: (value) {
-                          if (!RegExp(r'^[6-9]\d{9}$').hasMatch(
-                            value?.trim() ?? '',
-                          )) {
+                          if (!RegExp(r'^[6-9]\d{9}$')
+                              .hasMatch(value?.trim() ?? '')) {
                             return 'Enter a valid 10-digit mobile number.';
                           }
                           return null;
                         },
                       ),
-                      TextFormField(
-                        controller: _propertyNumber,
-                        maxLength: 50,
-                        decoration: InputDecoration(
-                          labelText: 'Property number${isPheri ? '' : ' *'}',
+                      if (!isPheri)
+                        TextFormField(
+                          controller: _propertyNumber,
+                          maxLength: 30,
+                          decoration: const InputDecoration(
+                            labelText: 'Property number *',
+                          ),
+                          validator: (value) => value?.trim().isEmpty ?? true
+                              ? 'Enter the property or license number.'
+                              : null,
                         ),
-                        validator: (value) => !isPheri &&
-                                (value?.trim().isEmpty ?? true)
-                            ? 'Enter the property or license number.'
-                            : null,
-                      ),
                       if (isPheri) ...[
                         const SizedBox(height: 12),
                         TextFormField(
@@ -390,8 +398,8 @@ class _ReceiptCreateScreenState extends ConsumerState<ReceiptCreateScreen> {
                           decoration: const InputDecoration(
                             labelText: 'Applicant address *',
                           ),
-                          validator: (value) => isPheri &&
-                                  (value?.trim().isEmpty ?? true)
+                          validator: (value) =>
+                              isPheri && (value?.trim().isEmpty ?? true)
                               ? 'Enter the applicant address.'
                               : null,
                         ),
@@ -401,9 +409,19 @@ class _ReceiptCreateScreenState extends ConsumerState<ReceiptCreateScreen> {
                           decoration: const InputDecoration(
                             labelText: 'Business / goods type *',
                           ),
-                          validator: (value) => isPheri &&
-                                  (value?.trim().isEmpty ?? true)
+                          validator: (value) =>
+                              isPheri && (value?.trim().isEmpty ?? true)
                               ? 'Enter the business or goods type.'
+                              : null,
+                        ),
+                        TextFormField(
+                          controller: _particulars,
+                          maxLength: 300,
+                          decoration: const InputDecoration(
+                            labelText: 'Particulars *',
+                          ),
+                          validator: (value) => value?.trim().isEmpty ?? true
+                              ? 'Enter the receipt particulars.'
                               : null,
                         ),
                         OutlinedButton.icon(
@@ -418,18 +436,6 @@ class _ReceiptCreateScreenState extends ConsumerState<ReceiptCreateScreen> {
                         ),
                       ],
                       const SizedBox(height: 12),
-                      TextFormField(
-                        controller: _particulars,
-                        maxLength: 500,
-                        maxLines: 3,
-                        decoration: const InputDecoration(
-                          labelText: 'Particulars',
-                        ),
-                        validator: (value) => isPheri &&
-                                (value?.trim().isEmpty ?? true)
-                            ? 'Enter particulars for this receipt.'
-                            : null,
-                      ),
                       if (_errorMessage != null) ...[
                         const SizedBox(height: 8),
                         Text(
@@ -444,9 +450,9 @@ class _ReceiptCreateScreenState extends ConsumerState<ReceiptCreateScreen> {
                         onPressed: _busy
                             ? null
                             : () => _previewAndChoosePayment(
-                                  visibleMarkets,
-                                  availableTypes,
-                                ),
+                                visibleMarkets,
+                                availableTypes,
+                              ),
                         icon: _busy
                             ? const SizedBox(
                                 width: 18,
@@ -482,14 +488,19 @@ class _ReceiptCreateScreenState extends ConsumerState<ReceiptCreateScreen> {
 }
 
 class _QuoteSheet extends StatelessWidget {
-  const _QuoteSheet({required this.quote});
+  const _QuoteSheet({
+    required this.quote,
+    required this.primaryAmountLabel,
+    required this.showParvanaFee,
+  });
 
   final ReceiptQuote quote;
+  final String primaryAmountLabel;
+  final bool showParvanaFee;
 
   @override
   Widget build(BuildContext context) {
-    String money(double value) =>
-        '₹${value.toStringAsFixed(2)}';
+    String money(double value) => '₹${value.toStringAsFixed(2)}';
     return SafeArea(
       child: Padding(
         padding: const EdgeInsets.fromLTRB(20, 20, 20, 24),
@@ -502,16 +513,20 @@ class _QuoteSheet extends StatelessWidget {
               style: Theme.of(context).textTheme.titleLarge,
             ),
             const SizedBox(height: 12),
-            _QuoteLine(label: 'Base fee', value: money(quote.baseAmount)),
+            _QuoteLine(
+              label: primaryAmountLabel,
+              value: money(quote.baseAmount),
+            ),
             _QuoteLine(label: 'CGST', value: money(quote.cgstAmount)),
             _QuoteLine(label: 'SGST', value: money(quote.sgstAmount)),
-            _QuoteLine(
-              label: 'Parvana fee',
-              value: money(quote.parvanaFeeAmount),
-            ),
+            if (showParvanaFee && quote.parvanaFeeAmount != 0)
+              _QuoteLine(
+                label: 'Parvana fee',
+                value: money(quote.parvanaFeeAmount),
+              ),
             const Divider(height: 24),
             _QuoteLine(
-              label: 'Total payable',
+              label: 'Total amount',
               value: money(quote.totalAmount),
               bold: true,
             ),
@@ -558,7 +573,10 @@ class _QuoteLine extends StatelessWidget {
             style: TextStyle(fontWeight: bold ? FontWeight.w700 : null),
           ),
         ),
-        Text(value, style: TextStyle(fontWeight: bold ? FontWeight.w700 : null)),
+        Text(
+          value,
+          style: TextStyle(fontWeight: bold ? FontWeight.w700 : null),
+        ),
       ],
     ),
   );

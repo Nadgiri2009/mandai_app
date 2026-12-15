@@ -86,8 +86,10 @@ The receipt draft shared by quote, cash creation, and payment order is:
 
 Do not send tax, fee, total, status, payment mode, financial year, or receipt
 number. Those values are selected/calculated server-side from active existing
-master rows. Pheri drafts require address, business type, particulars, validity
-date, an active `FixedAccountHeadId`, and the designated identity.
+master rows. Pheri drafts require applicant address, business type, receipt
+particulars, validity date, an active `FixedAccountHeadId`, and the designated
+identity. Receipt particulars are persisted in the existing
+`ReceiptDetails.Particulars` column.
 `POST /api/v1/receipts/quote` returns
 `{marketId,receiptTypeId,financialYear,baseAmount,cgstAmount,sgstAmount,parvanaFeeAmount,totalAmount}`.
 The quote is a preview; creation recalculates inside its transaction.

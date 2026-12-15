@@ -30,7 +30,7 @@ class SplashScreen extends StatelessWidget {
                       'assets/brand/smc_logo.png',
                       key: const Key('smc-splash-logo'),
                       fit: BoxFit.contain,
-                      semanticLabel: 'Surat Municipal Corporation logo',
+                      semanticLabel: 'Solapur Municipal Corporation logo',
                     ),
                   ),
                 ),
@@ -52,7 +52,7 @@ class SplashScreen extends StatelessWidget {
                         ),
                         const SizedBox(height: 4),
                         Text(
-                          'Surat Municipal Corporation',
+                          'Solapur Municipal Corporation',
                           style: Theme.of(context).textTheme.bodySmall
                               ?.copyWith(color: const Color(0xFF53636B)),
                         ),

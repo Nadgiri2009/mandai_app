@@ -1,15 +1,16 @@
-import 'dart:typed_data';
-
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:intl/intl.dart';
 import 'package:printing/printing.dart';
+import 'package:share_plus/share_plus.dart';
 
 import '../../../app/providers.dart';
 import '../../../core/network/api_exception.dart';
 import '../../auth/application/auth_controller.dart';
 import '../../../l10n/generated/app_localizations.dart';
 import '../application/receipt_providers.dart';
+import '../data/receipt_pdf_generator.dart';
+import '../data/receipt_repository.dart';
 
 class ReceiptDetailsScreen extends ConsumerWidget {
   const ReceiptDetailsScreen({required this.receiptId, super.key});
@@ -18,29 +19,43 @@ class ReceiptDetailsScreen extends ConsumerWidget {
 
   Future<void> _withPdf(
     BuildContext context,
-    WidgetRef ref, {
+    ReceiptDetails receipt, {
     required bool print,
   }) async {
     try {
-      final bytes = await ref
-          .read(receiptRepositoryProvider)
-          .downloadPdf(receiptId);
+      final renderObject = context.findRenderObject();
+      final sharePositionOrigin = renderObject is RenderBox
+          ? renderObject.localToGlobal(Offset.zero) & renderObject.size
+          : null;
+      final bytes = await ReceiptPdfGenerator.generate(receipt);
+      if (!context.mounted) return;
+      final fileName = 'receipt-${receipt.receiptId}.pdf';
       if (print) {
-        await Printing.layoutPdf(
-          name: 'receipt-$receiptId.pdf',
-          onLayout: (_) async => Uint8List.fromList(bytes),
-        );
+        await Printing.layoutPdf(name: fileName, onLayout: (_) async => bytes);
       } else {
-        await Printing.sharePdf(
-          bytes: Uint8List.fromList(bytes),
-          filename: 'receipt-$receiptId.pdf',
+        await SharePlus.instance.share(
+          ShareParams(
+            title: 'Mandai receipt',
+            subject: 'Receipt ${receipt.receiptNumber}',
+            files: [
+              XFile.fromData(
+                bytes,
+                mimeType: 'application/pdf',
+                name: fileName,
+              ),
+            ],
+            sharePositionOrigin: sharePositionOrigin,
+            downloadFallbackEnabled: true,
+          ),
         );
       }
     } catch (error) {
       if (!context.mounted) return;
       _showMessage(
         context,
-        error is ApiException ? error.message : 'Could not retrieve the receipt PDF.',
+        error is ApiException
+            ? error.message
+            : 'Could not create, share, or print the receipt PDF.',
       );
     }
   }
@@ -209,14 +224,13 @@ class ReceiptDetailsScreen extends ConsumerWidget {
                               '${DateFormat.yMMMMd().format(item.issueDate)}',
                             ),
                             const Divider(height: 28),
-                            _DetailRow(label: 'Customer', value: item.customerName),
+                            _DetailRow(
+                              label: 'Customer',
+                              value: item.customerName,
+                            ),
                             _DetailRow(
                               label: 'Mobile number',
                               value: item.customerMobile,
-                            ),
-                            _DetailRow(
-                              label: 'Property number',
-                              value: item.propertyNumber ?? '—',
                             ),
                             _DetailRow(label: 'Market', value: item.marketName),
                             _DetailRow(
@@ -227,15 +241,43 @@ class ReceiptDetailsScreen extends ConsumerWidget {
                               label: 'Collected by',
                               value: item.employeeName ?? '—',
                             ),
-                            if (item.particulars != null &&
-                                item.particulars!.isNotEmpty)
+                            if (item.isPheriParvana &&
+                                item.applicantAddress?.isNotEmpty == true)
+                              _DetailRow(
+                                label: 'Applicant address',
+                                value: item.applicantAddress!,
+                              ),
+                            if (item.isPheriParvana &&
+                                item.businessType?.isNotEmpty == true)
+                              _DetailRow(
+                                label: 'Business type',
+                                value: item.businessType!,
+                              ),
+                            if (item.isPheriParvana &&
+                                item.licenseValidFrom != null)
+                              _DetailRow(
+                                label: 'License valid from',
+                                value: DateFormat.yMMMd().format(
+                                  item.licenseValidFrom!,
+                                ),
+                              ),
+                            if (item.isPheriParvana &&
+                                item.licenseValidTo != null)
+                              _DetailRow(
+                                label: 'License valid to',
+                                value: DateFormat.yMMMd().format(
+                                  item.licenseValidTo!,
+                                ),
+                              ),
+                            if (item.isPheriParvana &&
+                                item.particulars?.isNotEmpty == true)
                               _DetailRow(
                                 label: 'Particulars',
                                 value: item.particulars!,
                               ),
                             const Divider(height: 28),
                             _DetailRow(
-                              label: 'Base fee',
+                              label: item.primaryAmountLabel,
                               value: _money(context, item.baseAmount),
                             ),
                             _DetailRow(
@@ -246,12 +288,13 @@ class ReceiptDetailsScreen extends ConsumerWidget {
                               label: 'SGST',
                               value: _money(context, item.sgstAmount),
                             ),
+                            if (item.parvanaFeeAmount != 0)
+                              _DetailRow(
+                                label: 'Parvana fee',
+                                value: _money(context, item.parvanaFeeAmount),
+                              ),
                             _DetailRow(
-                              label: 'Parvana fee',
-                              value: _money(context, item.parvanaFeeAmount),
-                            ),
-                            _DetailRow(
-                              label: 'Total',
+                              label: 'Total amount',
                               value: _money(context, item.totalAmount),
                               emphasized: true,
                             ),
@@ -269,36 +312,46 @@ class ReceiptDetailsScreen extends ConsumerWidget {
                       spacing: 8,
                       runSpacing: 8,
                       children: [
-                        FilledButton.icon(
-                          onPressed: () =>
-                              _withPdf(context, ref, print: false),
-                          icon: const Icon(Icons.share),
-                          label: const Text('Share / save PDF'),
+                        Builder(
+                          builder: (actionContext) => IconButton.filledTonal(
+                            tooltip: 'Share or save PDF',
+                            onPressed: item.status.toLowerCase() == 'paid'
+                                ? () => _withPdf(
+                                    actionContext,
+                                    item,
+                                    print: false,
+                                  )
+                                : null,
+                            icon: const Icon(Icons.share_outlined),
+                          ),
                         ),
-                        OutlinedButton.icon(
-                          onPressed: () =>
-                              _withPdf(context, ref, print: true),
-                          icon: const Icon(Icons.print),
-                          label: const Text('Preview / print'),
+                        Builder(
+                          builder: (actionContext) => IconButton.filledTonal(
+                            tooltip: 'Preview or print',
+                            onPressed: item.status.toLowerCase() == 'paid'
+                                ? () =>
+                                      _withPdf(actionContext, item, print: true)
+                                : null,
+                            icon: const Icon(Icons.print_outlined),
+                          ),
                         ),
                         if (canResendSms)
-                          OutlinedButton.icon(
+                          IconButton(
+                            tooltip: 'Resend SMS',
                             onPressed: () => _resendSms(context, ref),
                             icon: const Icon(Icons.sms_outlined),
-                            label: const Text('Resend SMS'),
                           ),
-                        if (isSuperAdmin &&
-                            item.status.toLowerCase() != 'void')
-                          OutlinedButton.icon(
+                        if (isSuperAdmin && item.status.toLowerCase() != 'void')
+                          IconButton(
+                            tooltip: 'Void receipt',
                             onPressed: () => _voidReceipt(context, ref),
                             icon: const Icon(Icons.block),
-                            label: const Text('Void receipt'),
                           ),
                         if (isSuperAdmin)
-                          TextButton.icon(
+                          IconButton(
+                            tooltip: 'Soft delete',
                             onPressed: () => _softDelete(context, ref),
                             icon: const Icon(Icons.delete_outline),
-                            label: const Text('Soft delete'),
                           ),
                       ],
                     ),

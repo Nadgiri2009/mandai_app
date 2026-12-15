@@ -63,7 +63,7 @@ public sealed class PaymentsController(
             string.IsNullOrWhiteSpace(draft.BusinessType) || string.IsNullOrWhiteSpace(draft.Particulars) ||
             draft.LicenseValidFrom is null || type.AccountHead is null))
             return UnprocessableEntity(new ApiError("pheri_details_required",
-                "Pheri Parvana requires address, business type, particulars, validity date, and configured account head."));
+                "Pheri Parvana requires applicant address, business type, particulars, validity date, and configured account head."));
 
         var marketActive = await db.ScalarAsync<int>(
             "SELECT COUNT(*) FROM dbo.Markets WHERE MarketId=@Id AND IsActive=1",
@@ -203,46 +203,53 @@ public sealed class PaymentsController(
             providerAmount.GetInt32() != decimal.ToInt32(decimal.Round(draft.Price.TotalAmount * 100m, 0, MidpointRounding.AwayFromZero)))
             return Conflict(new ApiError("payment_not_captured", "Payment does not match the order or is not captured."));
 
-        var claimed = await db.ExecuteAsync(
-            @"UPDATE dbo.PendingReceiptPayments SET Status='Processing'
-              WHERE OrderId=@OrderId AND UserId=@UserId AND Status='Pending'",
-            command =>
-            {
-                command.Parameters.Add("@OrderId", SqlDbType.VarChar, 100).Value = request.OrderId;
-                command.Parameters.Add("@UserId", SqlDbType.Int).Value = userId;
-            }, cancellationToken: cancellationToken);
-        if (claimed == 0)
+        await using var connection = await db.OpenAsync(cancellationToken);
+        await using var transaction = (SqlTransaction)await connection.BeginTransactionAsync(
+            IsolationLevel.Serializable, cancellationToken);
+        var transactionCompleted = false;
+        try
         {
-            var latest = await db.QueryAsync<(string Status, long? ReceiptId)>(
-                "SELECT Status,ReceiptId FROM dbo.PendingReceiptPayments WHERE OrderId=@OrderId AND UserId=@UserId",
-                reader => (reader.GetString(0), reader.IsDBNull(1) ? null : reader.GetInt64(1)),
+            var claimed = await db.ExecuteAsync(
+                @"UPDATE dbo.PendingReceiptPayments SET Status='Processing'
+                  WHERE OrderId=@OrderId AND UserId=@UserId AND Status='Pending'",
                 command =>
                 {
                     command.Parameters.Add("@OrderId", SqlDbType.VarChar, 100).Value = request.OrderId;
                     command.Parameters.Add("@UserId", SqlDbType.Int).Value = userId;
-                }, cancellationToken: cancellationToken);
-            if (latest.Count == 1 && latest[0].Status == "Completed" && latest[0].ReceiptId.HasValue)
+                }, connection, transaction, cancellationToken);
+            if (claimed == 0)
             {
-                var completedId = latest[0].ReceiptId.GetValueOrDefault();
-                if (await IsPaymentForReceiptAsync(completedId, request.PaymentId, cancellationToken))
+                var latest = await db.QueryAsync<(string Status, long? ReceiptId)>(
+                    @"SELECT Status,ReceiptId FROM dbo.PendingReceiptPayments WITH (UPDLOCK,HOLDLOCK)
+                      WHERE OrderId=@OrderId AND UserId=@UserId",
+                    reader => (reader.GetString(0), reader.IsDBNull(1) ? null : reader.GetInt64(1)),
+                    command =>
+                    {
+                        command.Parameters.Add("@OrderId", SqlDbType.VarChar, 100).Value = request.OrderId;
+                        command.Parameters.Add("@UserId", SqlDbType.Int).Value = userId;
+                    }, connection, transaction, cancellationToken);
+                await transaction.CommitAsync(cancellationToken);
+                transactionCompleted = true;
+                if (latest.Count == 1 && latest[0].Status == "Completed" && latest[0].ReceiptId.HasValue)
                 {
-                    var completed = await ReceiptResultAsync(completedId, cancellationToken);
-                    if (completed is not null) return Ok(completed);
+                    var completedId = latest[0].ReceiptId.GetValueOrDefault();
+                    if (await IsPaymentForReceiptAsync(completedId, request.PaymentId, cancellationToken))
+                    {
+                        var completed = await ReceiptResultAsync(completedId, cancellationToken);
+                        if (completed is not null) return Ok(completed);
+                    }
                 }
+                return Conflict(new ApiError("order_already_processed", "This order cannot be processed again."));
             }
-            return Conflict(new ApiError("order_already_processed", "This order is already being processed."));
-        }
 
-        try
-        {
             var creator = new ApiController(db, access, configuration, clients)
             {
                 ControllerContext = new ControllerContext { HttpContext = HttpContext }
             };
             var receipt = await creator.CreatePaidReceiptAsync(draft.Receipt, userId, draft.TypeName,
                 draft.AccountHeadId, draft.Price, draft.IsPheri, "Razorpay", request.PaymentId,
-                providerJsonText, cancellationToken);
-            await db.ExecuteAsync(
+                providerJsonText, cancellationToken, connection, transaction);
+            var finalized = await db.ExecuteAsync(
                 @"UPDATE dbo.PendingReceiptPayments SET Status='Completed',ReceiptId=@ReceiptId,
                     CompletedAt=SYSUTCDATETIME() WHERE OrderId=@OrderId AND UserId=@UserId AND Status='Processing'",
                 command =>
@@ -250,19 +257,17 @@ public sealed class PaymentsController(
                     command.Parameters.Add("@ReceiptId", SqlDbType.BigInt).Value = receipt.ReceiptId;
                     command.Parameters.Add("@OrderId", SqlDbType.VarChar, 100).Value = request.OrderId;
                     command.Parameters.Add("@UserId", SqlDbType.Int).Value = userId;
-                }, cancellationToken: cancellationToken);
+                }, connection, transaction, cancellationToken);
+            if (finalized != 1)
+                throw new InvalidOperationException("The payment order could not be finalized.");
+            await transaction.CommitAsync(cancellationToken);
+            transactionCompleted = true;
             return Ok(receipt);
         }
         catch
         {
-            await db.ExecuteAsync(
-                @"UPDATE dbo.PendingReceiptPayments SET Status='Failed',CompletedAt=SYSUTCDATETIME()
-                  WHERE OrderId=@OrderId AND UserId=@UserId AND Status='Processing'",
-                command =>
-                {
-                    command.Parameters.Add("@OrderId", SqlDbType.VarChar, 100).Value = request.OrderId;
-                    command.Parameters.Add("@UserId", SqlDbType.Int).Value = userId;
-                }, cancellationToken: cancellationToken);
+            if (!transactionCompleted)
+                await transaction.RollbackAsync(CancellationToken.None);
             throw;
         }
     }

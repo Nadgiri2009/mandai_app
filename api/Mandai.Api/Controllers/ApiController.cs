@@ -119,9 +119,10 @@ public sealed class ApiController(
             return BadRequest(new ApiError("property_required", "Property number is required."));
         if (isPheri && (string.IsNullOrWhiteSpace(request.ApplicantAddress) ||
             string.IsNullOrWhiteSpace(request.BusinessType) || string.IsNullOrWhiteSpace(request.Particulars) ||
+            (request.Particulars.Trim().Length > 300) ||
             request.LicenseValidFrom is null || type.AccountHead is null))
             return UnprocessableEntity(new ApiError("pheri_details_required",
-                "Pheri Parvana requires address, business type, particulars, validity date, and configured account head."));
+                "Pheri Parvana requires applicant address, business type, particulars, validity date, and configured account head."));
 
         var marketActive = await db.ScalarAsync<int>(
             "SELECT COUNT(*) FROM dbo.Markets WHERE MarketId=@Id AND IsActive=1",
@@ -616,7 +617,7 @@ public sealed class ApiController(
             string.IsNullOrWhiteSpace(request.BusinessType) || string.IsNullOrWhiteSpace(request.Particulars) ||
             request.LicenseValidFrom is null || type.AccountHead is null))
             return UnprocessableEntity(new ApiError("pheri_details_required",
-                "Pheri Parvana requires address, business type, particulars, validity date, and configured account head."));
+                "Pheri Parvana requires applicant address, business type, particulars, validity date, and configured account head."));
 
         var marketExists = await db.ScalarAsync<int>(
             "SELECT COUNT(*) FROM dbo.Markets WHERE MarketId=@Id AND IsActive=1",
@@ -909,182 +910,10 @@ public sealed class ApiController(
             IsolationLevel.Serializable, cancellationToken);
         try
         {
-            var mobile = OtpService.NormalizeMobile(request.CustomerMobile);
-            var customer = await db.ScalarAsync<int>(
-                @"SELECT CustomerId FROM dbo.Customers WITH (UPDLOCK,HOLDLOCK) WHERE MobileNumber=@Mobile",
-                command => command.Parameters.Add("@Mobile", SqlDbType.VarChar, 10).Value = mobile,
-                connection, transaction, cancellationToken);
-            int customerId;
-            if (customer.HasValue)
-            {
-                customerId = customer.Value;
-                await db.ExecuteAsync(
-                    "UPDATE dbo.Customers SET FullName=@Name WHERE CustomerId=@Id",
-                    command =>
-                    {
-                        command.Parameters.Add("@Name", SqlDbType.NVarChar, 150).Value = request.CustomerName.Trim();
-                        command.Parameters.Add("@Id", SqlDbType.Int).Value = customerId;
-                    }, connection, transaction, cancellationToken);
-            }
-            else
-            {
-                customerId = await db.ScalarAsync<int>(
-                    @"INSERT INTO dbo.Customers(MobileNumber,FullName)
-                      OUTPUT INSERTED.CustomerId VALUES(@Mobile,@Name)",
-                    command =>
-                    {
-                        command.Parameters.Add("@Mobile", SqlDbType.VarChar, 10).Value = mobile;
-                        command.Parameters.Add("@Name", SqlDbType.NVarChar, 150).Value = request.CustomerName.Trim();
-                    }, connection, transaction, cancellationToken) ?? throw new InvalidOperationException();
-            }
-
-            var propertyNumber = isPheri
-                ? "FERI-PARVANA-" + Guid.NewGuid().ToString("N")[..8].ToUpperInvariant()
-                : request.PropertyNumber?.Trim();
-            if (!isPheri && string.IsNullOrWhiteSpace(propertyNumber))
-                throw new ReceiptValidationException("property_required", "Property number is required.");
-            var propertyId = await db.ScalarAsync<int>(
-                @"SELECT PropertyId FROM dbo.PropertyDetails WITH (UPDLOCK,HOLDLOCK)
-                  WHERE MarketId=@Market AND OtaGaleNo=@Property",
-                command =>
-                {
-                    command.Parameters.Add("@Market", SqlDbType.Int).Value = request.MarketId;
-                    command.Parameters.Add("@Property", SqlDbType.VarChar, 30).Value = propertyNumber!;
-                }, connection, transaction, cancellationToken);
-            if (!propertyId.HasValue)
-            {
-                propertyId = await db.ScalarAsync<int>(
-                    @"INSERT INTO dbo.PropertyDetails(CustomerId,MarketId,OtaGaleNo)
-                      OUTPUT INSERTED.PropertyId VALUES(@Customer,@Market,@Property)",
-                    command =>
-                    {
-                        command.Parameters.Add("@Customer", SqlDbType.Int).Value = customerId;
-                        command.Parameters.Add("@Market", SqlDbType.Int).Value = request.MarketId;
-                        command.Parameters.Add("@Property", SqlDbType.VarChar, 30).Value = propertyNumber!;
-                    }, connection, transaction, cancellationToken);
-            }
-
-            var fy = ReceiptPricing.FinancialYear(DateTime.Now).Label;
-            var lastNumber = await db.ScalarAsync<int>(
-                @"SELECT LastNumber FROM dbo.ReceiptSequences WITH (UPDLOCK,HOLDLOCK)
-                  WHERE MarketId=@Market AND FinancialYear=@FY",
-                command =>
-                {
-                    command.Parameters.Add("@Market", SqlDbType.Int).Value = request.MarketId;
-                    command.Parameters.Add("@FY", SqlDbType.VarChar, 7).Value = fy;
-                }, connection, transaction, cancellationToken);
-            var next = (lastNumber ?? 0) + 1;
-            if (lastNumber.HasValue)
-            {
-                await db.ExecuteAsync(
-                    @"UPDATE dbo.ReceiptSequences SET LastNumber=@Next
-                      WHERE MarketId=@Market AND FinancialYear=@FY",
-                    command =>
-                    {
-                        command.Parameters.Add("@Next", SqlDbType.Int).Value = next;
-                        command.Parameters.Add("@Market", SqlDbType.Int).Value = request.MarketId;
-                        command.Parameters.Add("@FY", SqlDbType.VarChar, 7).Value = fy;
-                    }, connection, transaction, cancellationToken);
-            }
-            else
-            {
-                await db.ExecuteAsync(
-                    "INSERT INTO dbo.ReceiptSequences(MarketId,FinancialYear,LastNumber) VALUES(@Market,@FY,@Next)",
-                    command =>
-                    {
-                        command.Parameters.Add("@Market", SqlDbType.Int).Value = request.MarketId;
-                        command.Parameters.Add("@FY", SqlDbType.VarChar, 7).Value = fy;
-                        command.Parameters.Add("@Next", SqlDbType.Int).Value = next;
-                    }, connection, transaction, cancellationToken);
-            }
-            var receiptNumber = fy + "-" + next.ToString("0000", CultureInfo.InvariantCulture);
-
-            long? permitId = null;
-            if (isPheri)
-            {
-                var start = request.LicenseValidFrom!.Value.ToDateTime(TimeOnly.MinValue);
-                var validTo = ReceiptPricing.FinancialYear(start).End;
-                permitId = await db.ScalarAsync<long>(
-                    @"INSERT INTO dbo.FeriParvanaPermits
-                      (PermitNumber,CustomerId,MarketId,BusinessType,LicenseValidFrom,LicenseValidTo,PermitDate,Status)
-                      OUTPUT INSERTED.PermitId
-                      VALUES(@Number,@Customer,@Market,@Business,@From,@To,CAST(SYSUTCDATETIME() AS DATE),'Active')",
-                    command =>
-                    {
-                        command.Parameters.Add("@Number", SqlDbType.VarChar, 50).Value =
-                            "PP-" + Guid.NewGuid().ToString("N").ToUpperInvariant();
-                        command.Parameters.Add("@Customer", SqlDbType.Int).Value = customerId;
-                        command.Parameters.Add("@Market", SqlDbType.Int).Value = request.MarketId;
-                        command.Parameters.Add("@Business", SqlDbType.NVarChar, 150).Value = request.BusinessType!.Trim();
-                        command.Parameters.Add("@From", SqlDbType.Date).Value = start.Date;
-                        command.Parameters.Add("@To", SqlDbType.Date).Value = validTo.Date;
-                    }, connection, transaction, cancellationToken);
-            }
-
-            var receiptId = await db.ScalarAsync<long>(
-                @"INSERT INTO dbo.Receipts
-                  (ReceiptNumber,MarketId,ReceiptTypeId,CustomerId,PropertyId,EmployeeUserId,IssueDate,FinancialYear,
-                   BaseAmount,BaseAmountOverrideReason,CGSTAmount,SGSTAmount,ParvanaFeeAmount,TotalAmount,
-                   AmountInWords,PaymentMode,Status,FeriParvanaPermitId,AccountHeadId,ApplicantAddress)
-                  OUTPUT INSERTED.ReceiptId
-                  VALUES(@Number,@Market,@Type,@Customer,@Property,@User,SYSUTCDATETIME(),@FY,
-                   @Base,NULL,@CGST,@SGST,@Fee,@Total,@Words,@PaymentMode,'Paid',@Permit,@AccountHead,@Address)",
-                command =>
-                {
-                    command.Parameters.Add("@Number", SqlDbType.VarChar, 30).Value = receiptNumber;
-                    command.Parameters.Add("@Market", SqlDbType.Int).Value = request.MarketId;
-                    command.Parameters.Add("@Type", SqlDbType.Int).Value = request.ReceiptTypeId;
-                    command.Parameters.Add("@Customer", SqlDbType.Int).Value = customerId;
-                    command.Parameters.Add("@Property", SqlDbType.Int).Value = propertyId!.Value;
-                    command.Parameters.Add("@User", SqlDbType.Int).Value = userId;
-                    command.Parameters.Add("@FY", SqlDbType.VarChar, 7).Value = fy;
-                    AddDecimal(command, "@Base", price.BaseAmount);
-                    AddDecimal(command, "@CGST", price.CgstAmount);
-                    AddDecimal(command, "@SGST", price.SgstAmount);
-                    AddDecimal(command, "@Fee", price.ParvanaFeeAmount);
-                    AddDecimal(command, "@Total", price.TotalAmount);
-                    command.Parameters.Add("@Words", SqlDbType.NVarChar, 300).Value = AmountInWords(price.TotalAmount);
-                    command.Parameters.Add("@PaymentMode", SqlDbType.VarChar, 20).Value = paymentMode;
-                    command.Parameters.Add("@Permit", SqlDbType.BigInt).Value = (object?)permitId ?? DBNull.Value;
-                    command.Parameters.Add("@AccountHead", SqlDbType.Int).Value =
-                        isPheri ? (object?)accountHeadId ?? DBNull.Value : DBNull.Value;
-                    command.Parameters.Add("@Address", SqlDbType.NVarChar, 500).Value =
-                        isPheri ? request.ApplicantAddress!.Trim() : DBNull.Value;
-                }, connection, transaction, cancellationToken);
-
-            if (isPheri)
-            {
-                await db.ExecuteAsync(
-                    @"INSERT INTO dbo.ReceiptDetails(ReceiptId,AccountHeadId,Particulars,Amount)
-                      VALUES(@Receipt,@Account,@Particulars,@Amount)",
-                    command =>
-                    {
-                        command.Parameters.Add("@Receipt", SqlDbType.BigInt).Value = receiptId!.Value;
-                        command.Parameters.Add("@Account", SqlDbType.Int).Value = accountHeadId!.Value;
-                        command.Parameters.Add("@Particulars", SqlDbType.NVarChar, 300).Value = request.Particulars!.Trim();
-                        AddDecimal(command, "@Amount", price.BaseAmount);
-                    }, connection, transaction, cancellationToken);
-            }
-
-            if (paymentMode == "Razorpay")
-            {
-                await db.ExecuteAsync(
-                    @"INSERT INTO dbo.Payments(ReceiptId,Gateway,TransactionId,Amount,Status,GatewayResponseJson,ConfirmedAt)
-                      VALUES(@Receipt,'Razorpay',@PaymentId,@Amount,'Success',@Response,SYSUTCDATETIME())",
-                    command =>
-                    {
-                        command.Parameters.Add("@Receipt", SqlDbType.BigInt).Value = receiptId!.Value;
-                        command.Parameters.Add("@PaymentId", SqlDbType.VarChar, 100).Value = paymentId!;
-                        AddDecimal(command, "@Amount", price.TotalAmount);
-                        command.Parameters.Add("@Response", SqlDbType.NVarChar, -1).Value =
-                            (object?)gatewayResponseJson ?? DBNull.Value;
-                    }, connection, transaction, cancellationToken);
-            }
-
-            await WriteAuditAsync(connection, transaction, receiptId!.Value, receiptNumber, cancellationToken);
+            var created = await CreatePaidReceiptAsync(request, userId, typeName, accountHeadId, price,
+                isPheri, paymentMode, paymentId, gatewayResponseJson, cancellationToken, connection, transaction);
             await transaction.CommitAsync(cancellationToken);
-            return new ReceiptCreatedDto(receiptId.Value, receiptNumber, fy, price.BaseAmount,
-                price.CgstAmount, price.SgstAmount, price.ParvanaFeeAmount, price.TotalAmount, "Paid", paymentMode);
+            return created;
         }
         catch
         {
@@ -1093,19 +922,205 @@ public sealed class ApiController(
         }
     }
 
+    internal async Task<ReceiptCreatedDto> CreatePaidReceiptAsync(CreateReceiptRequest request, int userId,
+        string typeName, int? accountHeadId, ReceiptPrice price, bool isPheri, string paymentMode,
+        string? paymentId, string? gatewayResponseJson, CancellationToken cancellationToken,
+        SqlConnection connection, SqlTransaction transaction)
+    {
+        var mobile = OtpService.NormalizeMobile(request.CustomerMobile);
+        var customer = await db.ScalarAsync<int>(
+            @"SELECT CustomerId FROM dbo.Customers WITH (UPDLOCK,HOLDLOCK) WHERE MobileNumber=@Mobile",
+            command => command.Parameters.Add("@Mobile", SqlDbType.VarChar, 10).Value = mobile,
+            connection, transaction, cancellationToken);
+        int customerId;
+        if (customer.HasValue)
+        {
+            customerId = customer.Value;
+            await db.ExecuteAsync(
+                "UPDATE dbo.Customers SET FullName=@Name WHERE CustomerId=@Id",
+                command =>
+                {
+                    command.Parameters.Add("@Name", SqlDbType.NVarChar, 150).Value = request.CustomerName.Trim();
+                    command.Parameters.Add("@Id", SqlDbType.Int).Value = customerId;
+                }, connection, transaction, cancellationToken);
+        }
+        else
+        {
+            customerId = await db.ScalarAsync<int>(
+                @"INSERT INTO dbo.Customers(MobileNumber,FullName)
+                      OUTPUT INSERTED.CustomerId VALUES(@Mobile,@Name)",
+                command =>
+                {
+                    command.Parameters.Add("@Mobile", SqlDbType.VarChar, 10).Value = mobile;
+                    command.Parameters.Add("@Name", SqlDbType.NVarChar, 150).Value = request.CustomerName.Trim();
+                }, connection, transaction, cancellationToken) ?? throw new InvalidOperationException();
+        }
+
+        var propertyNumber = isPheri
+            ? "FERI-PARVANA-" + Guid.NewGuid().ToString("N")[..8].ToUpperInvariant()
+            : request.PropertyNumber?.Trim();
+        if (!isPheri && string.IsNullOrWhiteSpace(propertyNumber))
+            throw new ReceiptValidationException("property_required", "Property number is required.");
+        var propertyId = await db.ScalarAsync<int>(
+            @"SELECT PropertyId FROM dbo.PropertyDetails WITH (UPDLOCK,HOLDLOCK)
+                  WHERE MarketId=@Market AND OtaGaleNo=@Property",
+            command =>
+            {
+                command.Parameters.Add("@Market", SqlDbType.Int).Value = request.MarketId;
+                command.Parameters.Add("@Property", SqlDbType.VarChar, 30).Value = propertyNumber!;
+            }, connection, transaction, cancellationToken);
+        if (!propertyId.HasValue)
+        {
+            propertyId = await db.ScalarAsync<int>(
+                @"INSERT INTO dbo.PropertyDetails(CustomerId,MarketId,OtaGaleNo)
+                      OUTPUT INSERTED.PropertyId VALUES(@Customer,@Market,@Property)",
+                command =>
+                {
+                    command.Parameters.Add("@Customer", SqlDbType.Int).Value = customerId;
+                    command.Parameters.Add("@Market", SqlDbType.Int).Value = request.MarketId;
+                    command.Parameters.Add("@Property", SqlDbType.VarChar, 30).Value = propertyNumber!;
+                }, connection, transaction, cancellationToken);
+        }
+
+        var fy = ReceiptPricing.FinancialYear(DateTime.Now).Label;
+        var lastNumber = await db.ScalarAsync<int>(
+            @"SELECT LastNumber FROM dbo.ReceiptSequences WITH (UPDLOCK,HOLDLOCK)
+                  WHERE MarketId=@Market AND FinancialYear=@FY",
+            command =>
+            {
+                command.Parameters.Add("@Market", SqlDbType.Int).Value = request.MarketId;
+                command.Parameters.Add("@FY", SqlDbType.VarChar, 7).Value = fy;
+            }, connection, transaction, cancellationToken);
+        var next = (lastNumber ?? 0) + 1;
+        if (lastNumber.HasValue)
+        {
+            await db.ExecuteAsync(
+                @"UPDATE dbo.ReceiptSequences SET LastNumber=@Next
+                      WHERE MarketId=@Market AND FinancialYear=@FY",
+                command =>
+                {
+                    command.Parameters.Add("@Next", SqlDbType.Int).Value = next;
+                    command.Parameters.Add("@Market", SqlDbType.Int).Value = request.MarketId;
+                    command.Parameters.Add("@FY", SqlDbType.VarChar, 7).Value = fy;
+                }, connection, transaction, cancellationToken);
+        }
+        else
+        {
+            await db.ExecuteAsync(
+                "INSERT INTO dbo.ReceiptSequences(MarketId,FinancialYear,LastNumber) VALUES(@Market,@FY,@Next)",
+                command =>
+                {
+                    command.Parameters.Add("@Market", SqlDbType.Int).Value = request.MarketId;
+                    command.Parameters.Add("@FY", SqlDbType.VarChar, 7).Value = fy;
+                    command.Parameters.Add("@Next", SqlDbType.Int).Value = next;
+                }, connection, transaction, cancellationToken);
+        }
+        var receiptNumber = fy + "-" + next.ToString("0000", CultureInfo.InvariantCulture);
+
+        long? permitId = null;
+        if (isPheri)
+        {
+            var start = request.LicenseValidFrom!.Value.ToDateTime(TimeOnly.MinValue);
+            var validTo = ReceiptPricing.FinancialYear(start).End;
+            permitId = await db.ScalarAsync<long>(
+                @"INSERT INTO dbo.FeriParvanaPermits
+                      (PermitNumber,CustomerId,MarketId,BusinessType,LicenseValidFrom,LicenseValidTo,PermitDate,Status)
+                      OUTPUT INSERTED.PermitId
+                      VALUES(@Number,@Customer,@Market,@Business,@From,@To,CAST(SYSUTCDATETIME() AS DATE),'Active')",
+                command =>
+                {
+                    command.Parameters.Add("@Number", SqlDbType.VarChar, 50).Value =
+                        "PP-" + Guid.NewGuid().ToString("N").ToUpperInvariant();
+                    command.Parameters.Add("@Customer", SqlDbType.Int).Value = customerId;
+                    command.Parameters.Add("@Market", SqlDbType.Int).Value = request.MarketId;
+                    command.Parameters.Add("@Business", SqlDbType.NVarChar, 150).Value = request.BusinessType!.Trim();
+                    command.Parameters.Add("@From", SqlDbType.Date).Value = start.Date;
+                    command.Parameters.Add("@To", SqlDbType.Date).Value = validTo.Date;
+                }, connection, transaction, cancellationToken);
+        }
+
+        var receiptId = await db.ScalarAsync<long>(
+            @"INSERT INTO dbo.Receipts
+                  (ReceiptNumber,MarketId,ReceiptTypeId,CustomerId,PropertyId,EmployeeUserId,IssueDate,FinancialYear,
+                   BaseAmount,BaseAmountOverrideReason,CGSTAmount,SGSTAmount,ParvanaFeeAmount,TotalAmount,
+                   AmountInWords,PaymentMode,Status,FeriParvanaPermitId,AccountHeadId,ApplicantAddress)
+                  OUTPUT INSERTED.ReceiptId
+                  VALUES(@Number,@Market,@Type,@Customer,@Property,@User,SYSUTCDATETIME(),@FY,
+                   @Base,NULL,@CGST,@SGST,@Fee,@Total,@Words,@PaymentMode,'Paid',@Permit,@AccountHead,@Address)",
+            command =>
+            {
+                command.Parameters.Add("@Number", SqlDbType.VarChar, 30).Value = receiptNumber;
+                command.Parameters.Add("@Market", SqlDbType.Int).Value = request.MarketId;
+                command.Parameters.Add("@Type", SqlDbType.Int).Value = request.ReceiptTypeId;
+                command.Parameters.Add("@Customer", SqlDbType.Int).Value = customerId;
+                command.Parameters.Add("@Property", SqlDbType.Int).Value = propertyId!.Value;
+                command.Parameters.Add("@User", SqlDbType.Int).Value = userId;
+                command.Parameters.Add("@FY", SqlDbType.VarChar, 7).Value = fy;
+                AddDecimal(command, "@Base", price.BaseAmount);
+                AddDecimal(command, "@CGST", price.CgstAmount);
+                AddDecimal(command, "@SGST", price.SgstAmount);
+                AddDecimal(command, "@Fee", price.ParvanaFeeAmount);
+                AddDecimal(command, "@Total", price.TotalAmount);
+                command.Parameters.Add("@Words", SqlDbType.NVarChar, 300).Value = AmountInWords(price.TotalAmount);
+                command.Parameters.Add("@PaymentMode", SqlDbType.VarChar, 20).Value = paymentMode;
+                command.Parameters.Add("@Permit", SqlDbType.BigInt).Value = (object?)permitId ?? DBNull.Value;
+                command.Parameters.Add("@AccountHead", SqlDbType.Int).Value =
+                    isPheri ? (object?)accountHeadId ?? DBNull.Value : DBNull.Value;
+                command.Parameters.Add("@Address", SqlDbType.NVarChar, 500).Value =
+                    isPheri ? request.ApplicantAddress!.Trim() : DBNull.Value;
+            }, connection, transaction, cancellationToken);
+
+        if (isPheri)
+        {
+            await db.ExecuteAsync(
+                @"INSERT INTO dbo.ReceiptDetails(ReceiptId,AccountHeadId,Particulars,Amount)
+                      VALUES(@Receipt,@Account,@Particulars,@Amount)",
+                command =>
+                {
+                    command.Parameters.Add("@Receipt", SqlDbType.BigInt).Value = receiptId!.Value;
+                    command.Parameters.Add("@Account", SqlDbType.Int).Value = accountHeadId!.Value;
+                    command.Parameters.Add("@Particulars", SqlDbType.NVarChar, 300).Value =
+                        request.Particulars!.Trim();
+                    AddDecimal(command, "@Amount", price.BaseAmount);
+                }, connection, transaction, cancellationToken);
+        }
+
+        if (paymentMode == "Razorpay")
+        {
+            await db.ExecuteAsync(
+                @"INSERT INTO dbo.Payments(ReceiptId,Gateway,TransactionId,Amount,Status,GatewayResponseJson,ConfirmedAt)
+                      VALUES(@Receipt,'Razorpay',@PaymentId,@Amount,'Success',@Response,SYSUTCDATETIME())",
+                command =>
+                {
+                    command.Parameters.Add("@Receipt", SqlDbType.BigInt).Value = receiptId!.Value;
+                    command.Parameters.Add("@PaymentId", SqlDbType.VarChar, 100).Value = paymentId!;
+                    AddDecimal(command, "@Amount", price.TotalAmount);
+                    command.Parameters.Add("@Response", SqlDbType.NVarChar, -1).Value =
+                        (object?)gatewayResponseJson ?? DBNull.Value;
+                }, connection, transaction, cancellationToken);
+        }
+
+        await WriteAuditAsync(connection, transaction, receiptId!.Value, receiptNumber, paymentMode,
+            cancellationToken);
+        return new ReceiptCreatedDto(receiptId.Value, receiptNumber, fy, price.BaseAmount,
+            price.CgstAmount, price.SgstAmount, price.ParvanaFeeAmount, price.TotalAmount, "Paid", paymentMode);
+    }
+
     private async Task WriteAuditAsync(SqlConnection connection, SqlTransaction transaction,
-        long receiptId, string receiptNumber, CancellationToken cancellationToken)
+        long receiptId, string receiptNumber, string paymentMode, CancellationToken cancellationToken)
     {
         await db.ExecuteAsync(
             @"INSERT INTO dbo.AuditLogs(UserId,EmployeeId,UserNameSnapshot,UserRoleSnapshot,ModuleName,
               PageName,Action,EntityType,EntityId,Description,Success,IPAddress,DeviceInfo)
               SELECT @UserId,u.EmployeeSerialNo,u.FullName,r.RoleName,N'Receipts',N'API',
-                     'CREATE','Receipt',@EntityId,N'Cash receipt created through the API.',1,@Ip,@Device
+                     'CREATE','Receipt',@EntityId,@Description,1,@Ip,@Device
               FROM dbo.Users u INNER JOIN dbo.Roles r ON r.RoleId=u.RoleId WHERE u.UserId=@UserId",
             command =>
             {
                 command.Parameters.Add("@UserId", SqlDbType.Int).Value = AccessService.UserId(User);
                 command.Parameters.Add("@EntityId", SqlDbType.VarChar, 50).Value = receiptId.ToString(CultureInfo.InvariantCulture);
+                command.Parameters.Add("@Description", SqlDbType.NVarChar, 1000).Value =
+                    $"{paymentMode} receipt created through the API.";
                 command.Parameters.Add("@Ip", SqlDbType.VarChar, 45).Value =
                     (object?)HttpContext.Connection.RemoteIpAddress?.ToString() ?? DBNull.Value;
                 command.Parameters.Add("@Device", SqlDbType.NVarChar, 500).Value =

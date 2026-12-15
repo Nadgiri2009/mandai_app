@@ -62,6 +62,10 @@ Date filters use `yyyy-MM-dd`; page size is bounded by the API.
   rather than trusted from client input.
 - Receipt PDF access requires an authorized active paid receipt. Public
   download tokens are random, stored as hashes, and expire.
+- The mobile receipt preview/print/share actions generate the PDF from the
+  authorized receipt detail response and use the server-returned amounts;
+  they do not depend on the legacy PDF host. The API PDF route remains a
+  legacy-service proxy for direct API clients.
 - Audit-log access is restricted to Admin/SuperAdmin. Master reads require
   Admin/SuperAdmin plus the master-view permission.
 - SQL values are parameterized. Provider credentials are read from server
@@ -131,6 +135,11 @@ read-only. `ReceiptDownloadTokens` and `ReceiptSmsNotifications` are absent
 from this database, so API PDF-token/SMS-notification operations are not ready
 against it. No schema changes were made. Do not apply migrations or use a
 production database without explicit approval.
+
+An additive, idempotent migration for older `EmployeeMarketAssignment`
+schemas and missing PDF/SMS/payment support tables is authored at
+`database/migrations/20261215_mobile_api_support.sql`. It has not been run;
+verify the target schema and obtain approval before applying it.
 
 ## Not yet implemented or verified
 
