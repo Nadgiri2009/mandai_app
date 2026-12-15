@@ -19,11 +19,7 @@ public sealed class OtpService(
             configuration.GetValue<bool>("Auth:EnableDevelopmentOtp");
         if (developmentOtpEnabled)
         {
-            var allowedMobile = NormalizeMobile(configuration["Auth:DevelopmentOtpMobileNumber"] ?? string.Empty);
-            if (allowedMobile.Length != 10)
-                throw new InvalidOperationException("Development OTP account is not configured.");
-            if (!string.Equals(mobile, allowedMobile, StringComparison.Ordinal))
-                return null;
+            // Development OTPs are only returned to local callers, never to LAN clients.
             if (!IsLoopback(ipAddress))
                 throw new OtpDevelopmentLoopbackException();
         }

@@ -6,7 +6,11 @@ class ApiConfig {
   String? get baseUrl {
     final value = const String.fromEnvironment('API_BASE_URL').trim();
     if (value.isNotEmpty) return value;
-    return kDebugMode ? 'http://localhost:5045' : null;
+    if (!kDebugMode) return null;
+    return switch (defaultTargetPlatform) {
+      TargetPlatform.android => 'http://10.0.2.2:5045',
+      _ => 'http://localhost:5045',
+    };
   }
 
   bool get isConfigured {
@@ -14,10 +18,7 @@ class ApiConfig {
     if (value == null) return false;
     final uri = Uri.tryParse(value);
     if (uri == null || !uri.hasScheme || !uri.hasAuthority) return false;
-    return uri.scheme == 'https' ||
-        (kDebugMode &&
-            uri.scheme == 'http' &&
-            (uri.host == 'localhost' || uri.host == '127.0.0.1'));
+    return uri.scheme == 'https' || (kDebugMode && uri.scheme == 'http');
   }
 
   String get configurationHint =>

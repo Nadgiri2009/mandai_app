@@ -60,36 +60,13 @@ public sealed class ReceiptPricingTests
     }
 
     [Fact]
-    public async Task DevelopmentOtp_DoesNotIssueCodesForAccountsOutsideAllowlist()
+    public async Task DevelopmentOtp_RejectsAnyAccountFromNonLoopbackAddress()
     {
         var configuration = new ConfigurationBuilder()
             .AddInMemoryCollection(new Dictionary<string, string?>
             {
                 ["ConnectionStrings:MandaiDb"] = "Server=localhost;Database=MandaiSystemDb;Trusted_Connection=True",
-                ["Auth:EnableDevelopmentOtp"] = "true",
-                ["Auth:DevelopmentOtpMobileNumber"] = "1234567890"
-            })
-            .Build();
-        var service = new OtpService(
-            new SqlDatabase(configuration),
-            configuration,
-            new TestHttpClientFactory(),
-            new TestHostEnvironment());
-
-        var otp = await service.RequestAsync("0987654321", "127.0.0.1", CancellationToken.None);
-
-        Assert.Null(otp);
-    }
-
-    [Fact]
-    public async Task DevelopmentOtp_RejectsAllowedAccountFromNonLoopbackAddress()
-    {
-        var configuration = new ConfigurationBuilder()
-            .AddInMemoryCollection(new Dictionary<string, string?>
-            {
-                ["ConnectionStrings:MandaiDb"] = "Server=localhost;Database=MandaiSystemDb;Trusted_Connection=True",
-                ["Auth:EnableDevelopmentOtp"] = "true",
-                ["Auth:DevelopmentOtpMobileNumber"] = "1234567890"
+                ["Auth:EnableDevelopmentOtp"] = "true"
             })
             .Build();
         var service = new OtpService(
@@ -99,7 +76,7 @@ public sealed class ReceiptPricingTests
             new TestHostEnvironment());
 
         await Assert.ThrowsAsync<OtpDevelopmentLoopbackException>(
-            () => service.RequestAsync("1234567890", "192.0.2.1", CancellationToken.None));
+            () => service.RequestAsync("0987654321", "192.0.2.1", CancellationToken.None));
     }
 
     [Fact]
@@ -138,6 +115,19 @@ public sealed class ReceiptPricingTests
         Assert.Contains("\"particulars\":\"Feri Parvana Fee\"", json);
         Assert.NotNull(deserialized);
         Assert.Equal("Feri Parvana Fee", deserialized.Particulars);
+    }
+
+    [Fact]
+    public void ReceiptDraft_AllowsOmittedPropertyNumber()
+    {
+        const string json =
+            """{"marketId":1,"receiptTypeId":2,"customerName":"Example applicant","customerMobile":"9876543210"}""";
+
+        var request = JsonSerializer.Deserialize<CreateReceiptRequest>(
+            json, new JsonSerializerOptions(JsonSerializerDefaults.Web));
+
+        Assert.NotNull(request);
+        Assert.Null(request.PropertyNumber);
     }
 
     [Fact]

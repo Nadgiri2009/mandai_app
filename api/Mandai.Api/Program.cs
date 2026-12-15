@@ -17,7 +17,14 @@ if (builder.Environment.IsDevelopment())
     var allowedOrigins = builder.Configuration.GetSection("Cors:AllowedOrigins").Get<string[]>() ?? [];
     builder.Services.AddCors(options =>
         options.AddPolicy("FlutterDevelopment", policy =>
-            policy.WithOrigins(allowedOrigins).AllowAnyHeader().AllowAnyMethod()));
+            policy
+                .SetIsOriginAllowed(origin =>
+                    allowedOrigins.Contains(origin, StringComparer.OrdinalIgnoreCase) ||
+                    (Uri.TryCreate(origin, UriKind.Absolute, out var uri) &&
+                     uri.Scheme == Uri.UriSchemeHttp &&
+                     uri.IsLoopback))
+                .AllowAnyHeader()
+                .AllowAnyMethod()));
 }
 builder.Services.AddHttpClient();
 builder.Services.AddSingleton<SqlDatabase>();

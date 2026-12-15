@@ -57,8 +57,6 @@ public sealed class PaymentsController(
         var type = types[0];
         var typeKey = type.Name.Trim().ToLowerInvariant();
         var isPheri = AccessService.IsPheriType(typeKey);
-        if (!isPheri && string.IsNullOrWhiteSpace(draft.PropertyNumber))
-            return BadRequest(new ApiError("property_required", "Property number is required."));
         if (isPheri && (string.IsNullOrWhiteSpace(draft.ApplicantAddress) ||
             string.IsNullOrWhiteSpace(draft.BusinessType) || string.IsNullOrWhiteSpace(draft.Particulars) ||
             draft.LicenseValidFrom is null || type.AccountHead is null))

@@ -115,8 +115,6 @@ public sealed class ApiController(
         var type = types[0];
         var typeName = type.Name.Trim().ToLowerInvariant();
         var isPheri = AccessService.IsPheriType(typeName);
-        if (!isPheri && string.IsNullOrWhiteSpace(request.PropertyNumber))
-            return BadRequest(new ApiError("property_required", "Property number is required."));
         if (isPheri && (string.IsNullOrWhiteSpace(request.ApplicantAddress) ||
             string.IsNullOrWhiteSpace(request.BusinessType) || string.IsNullOrWhiteSpace(request.Particulars) ||
             (request.Particulars.Trim().Length > 300) ||
@@ -301,7 +299,8 @@ public sealed class ApiController(
                INNER JOIN dbo.Markets m ON m.MarketId=p.MarketId
                INNER JOIN dbo.Receipts r ON r.PropertyId=p.PropertyId
                INNER JOIN dbo.ReceiptTypes rt ON rt.ReceiptTypeId=r.ReceiptTypeId
-               WHERE r.CustomerId=@Id AND r.IsDeleted=0 {scope.Sql}
+               WHERE r.CustomerId=@Id AND r.IsDeleted=0
+                 AND p.OtaGaleNo NOT LIKE 'MOB-AUTO-%' {scope.Sql}
                ORDER BY m.MarketName,p.OtaGaleNo",
             reader => new CustomerPropertyDto(reader.GetString(0), reader.GetString(1)),
             command =>
@@ -405,7 +404,8 @@ public sealed class ApiController(
         var rows = await db.QueryAsync<ReceiptDetailDto>(
             $@"SELECT r.ReceiptId,r.ReceiptNumber,r.IssueDate,r.FinancialYear,c.FullName,c.MobileNumber,
                       m.MarketName,rt.TypeName,u.FullName,r.BaseAmount,r.CGSTAmount,r.SGSTAmount,
-                      r.ParvanaFeeAmount,r.TotalAmount,r.AmountInWords,r.PaymentMode,r.Status,p.OtaGaleNo,
+                      r.ParvanaFeeAmount,r.TotalAmount,r.AmountInWords,r.PaymentMode,r.Status,
+                      CASE WHEN p.OtaGaleNo LIKE 'MOB-AUTO-%' THEN NULL ELSE p.OtaGaleNo END,
                       r.ApplicantAddress,fp.BusinessType,fp.LicenseValidFrom,fp.LicenseValidTo,
                       (SELECT TOP (1) rd.Particulars FROM dbo.ReceiptDetails rd
                        WHERE rd.ReceiptId=r.ReceiptId ORDER BY rd.ReceiptDetailId)
@@ -584,16 +584,6 @@ public sealed class ApiController(
             (request.BusinessType?.Trim().Length ?? 0) > 150 ||
             (request.Particulars?.Trim().Length ?? 0) > 300)
             return BadRequest(new ApiError("invalid_customer", "Customer name and a valid mobile number are required."));
-        if (string.IsNullOrWhiteSpace(request.PropertyNumber) && request.ReceiptTypeId > 0)
-        {
-            var isPheriType = await db.ScalarAsync<int>(
-                @"SELECT COUNT(*) FROM dbo.ReceiptTypes WHERE ReceiptTypeId=@Id AND IsActive=1
-                  AND LOWER(LTRIM(RTRIM(TypeName))) IN ('receipt','pheri parvana','feri parvana')",
-                command => command.Parameters.Add("@Id", SqlDbType.Int).Value = request.ReceiptTypeId,
-                cancellationToken: cancellationToken);
-            if (isPheriType == 0)
-                return BadRequest(new ApiError("property_required", "Property number is required."));
-        }
         if (!await access.CanAccessMarketAsync(User, request.MarketId, cancellationToken))
             return Forbid();
         var userId = AccessService.UserId(User);
@@ -611,8 +601,6 @@ public sealed class ApiController(
         var type = typeRows[0];
         var normalizedType = type.Name.Trim().ToLowerInvariant();
         var isPheri = AccessService.IsPheriType(normalizedType);
-        if (!isPheri && string.IsNullOrWhiteSpace(request.PropertyNumber))
-            return BadRequest(new ApiError("property_required", "Property number is required."));
         if (isPheri && (string.IsNullOrWhiteSpace(request.ApplicantAddress) ||
             string.IsNullOrWhiteSpace(request.BusinessType) || string.IsNullOrWhiteSpace(request.Particulars) ||
             request.LicenseValidFrom is null || type.AccountHead is null))
@@ -958,9 +946,9 @@ public sealed class ApiController(
 
         var propertyNumber = isPheri
             ? "FERI-PARVANA-" + Guid.NewGuid().ToString("N")[..8].ToUpperInvariant()
-            : request.PropertyNumber?.Trim();
-        if (!isPheri && string.IsNullOrWhiteSpace(propertyNumber))
-            throw new ReceiptValidationException("property_required", "Property number is required.");
+            : string.IsNullOrWhiteSpace(request.PropertyNumber)
+                ? "MOB-AUTO-" + customerId.ToString(CultureInfo.InvariantCulture)
+                : request.PropertyNumber.Trim();
         var propertyId = await db.ScalarAsync<int>(
             @"SELECT PropertyId FROM dbo.PropertyDetails WITH (UPDLOCK,HOLDLOCK)
                   WHERE MarketId=@Market AND OtaGaleNo=@Property",

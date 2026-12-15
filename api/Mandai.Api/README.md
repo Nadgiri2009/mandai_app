@@ -24,9 +24,19 @@ or shorter than 32 bytes. Optional `Jwt:Issuer`, `Jwt:Audience` and
 OTP delivery requires all of `Sms:AppId`, `Sms:UserId`, `Sms:Password`,
 `Sms:Sender`, and `Sms:DltTemplateId`; `Sms:Endpoint` defaults to the current
 ACL gateway endpoint. If delivery is not configured, `request-otp` returns
-503; it does not issue or return a development OTP. OTP requests expire in five
-minutes, have a three-attempt limit, a 60-second cooldown, and the same mobile/IP
-request windows as the source application.
+503 unless the local Development OTP mode below is enabled. OTP requests expire
+in five minutes, have a three-attempt limit, a 60-second cooldown, and the same
+mobile/IP request windows as the source application.
+
+For local development only, enable `Auth:EnableDevelopmentOtp`. It generates
+codes for any active registered mobile account and returns the code in the
+response, but only to loopback callers. It does not call ACL and must never be
+enabled in production. When disabled, the existing ACL SMS behavior is
+unchanged.
+
+```powershell
+dotnet user-secrets set "Auth:EnableDevelopmentOtp" "true" --project api\Mandai.Api
+```
 
 Set `Razorpay:KeyId` and `Razorpay:KeySecret` to enable orders and verification.
 Without them, payment endpoints return 503. Configure

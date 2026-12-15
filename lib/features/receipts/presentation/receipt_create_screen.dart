@@ -25,7 +25,6 @@ class _ReceiptCreateScreenState extends ConsumerState<ReceiptCreateScreen> {
   final _formKey = GlobalKey<FormState>();
   final _customerName = TextEditingController();
   final _customerMobile = TextEditingController();
-  final _propertyNumber = TextEditingController();
   final _address = TextEditingController();
   final _businessType = TextEditingController();
   final _particulars = TextEditingController(text: 'Feri Parvana Fee');
@@ -51,7 +50,6 @@ class _ReceiptCreateScreenState extends ConsumerState<ReceiptCreateScreen> {
     _razorpay.clear();
     _customerName.dispose();
     _customerMobile.dispose();
-    _propertyNumber.dispose();
     _address.dispose();
     _businessType.dispose();
     _particulars.dispose();
@@ -88,9 +86,6 @@ class _ReceiptCreateScreenState extends ConsumerState<ReceiptCreateScreen> {
       receiptTypeId: type.receiptTypeId,
       customerMobile: _customerMobile.text.trim(),
       customerName: _customerName.text.trim(),
-      propertyNumber: type.isPheriParvana || _propertyNumber.text.trim().isEmpty
-          ? null
-          : _propertyNumber.text.trim(),
       applicantAddress: _address.text.trim().isEmpty
           ? null
           : _address.text.trim(),
@@ -378,17 +373,6 @@ class _ReceiptCreateScreenState extends ConsumerState<ReceiptCreateScreen> {
                           return null;
                         },
                       ),
-                      if (!isPheri)
-                        TextFormField(
-                          controller: _propertyNumber,
-                          maxLength: 30,
-                          decoration: const InputDecoration(
-                            labelText: 'Property number *',
-                          ),
-                          validator: (value) => value?.trim().isEmpty ?? true
-                              ? 'Enter the property or license number.'
-                              : null,
-                        ),
                       if (isPheri) ...[
                         const SizedBox(height: 12),
                         TextFormField(
