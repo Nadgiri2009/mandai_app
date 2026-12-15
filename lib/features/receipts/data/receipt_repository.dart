@@ -263,6 +263,7 @@ class ReceiptRepository {
     String? paymentMode,
     DateTime? fromDate,
     DateTime? toDate,
+    String? dashboardMetric,
     int page = 1,
     int pageSize = 20,
   }) async {
@@ -270,6 +271,7 @@ class ReceiptRepository {
       if (query != null && query.trim().isNotEmpty) 'search': query.trim(),
       'page': page,
       'pageSize': pageSize,
+      'dashboardMetric': ?dashboardMetric,
     };
     if (marketId != null) queryParameters['marketId'] = marketId;
     if (receiptTypeId != null) {

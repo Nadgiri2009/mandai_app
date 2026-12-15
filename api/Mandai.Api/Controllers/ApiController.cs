@@ -359,7 +359,8 @@ public sealed class ApiController(
     [HttpGet("receipts")]
     public async Task<IActionResult> Receipts([FromQuery] string? search, [FromQuery] string? status,
         [FromQuery] DateOnly? from, [FromQuery] DateOnly? to, [FromQuery] int? marketId,
-        [FromQuery] int? receiptTypeId, [FromQuery] string? paymentMode, [FromQuery] int page = 1,
+        [FromQuery] int? receiptTypeId, [FromQuery] string? paymentMode,
+        [FromQuery] string? dashboardMetric, [FromQuery] int page = 1,
         [FromQuery] int pageSize = 25, CancellationToken cancellationToken = default)
     {
         if (!ValidPage(ref page, ref pageSize, out var error)) return error!;
@@ -372,16 +373,60 @@ public sealed class ApiController(
         var uid = AccessService.UserId(User);
         var scope = ReceiptScope("r", AccessService.Role(User),
             await access.IsPheriAuthorizedAsync(uid, cancellationToken));
+        string? metricStatus = null;
+        string? metricPaymentMode = null;
+        DateTime? metricFrom = null;
+        DateTime? metricTo = null;
+        if (!string.IsNullOrWhiteSpace(dashboardMetric))
+        {
+            var today = DateTime.Today;
+            var monthStart = new DateTime(today.Year, today.Month, 1);
+            metricTo = today.AddDays(1);
+            switch (dashboardMetric)
+            {
+                case "today":
+                    metricStatus = "Paid";
+                    metricFrom = today;
+                    break;
+                case "month":
+                case "paid":
+                    metricStatus = "Paid";
+                    metricFrom = monthStart;
+                    break;
+                case "cash":
+                    metricStatus = "Paid";
+                    metricPaymentMode = "Cash";
+                    metricFrom = monthStart;
+                    break;
+                case "online":
+                    metricStatus = "Paid";
+                    metricPaymentMode = "Online";
+                    metricFrom = monthStart;
+                    break;
+                case "pending":
+                    metricStatus = "Pending";
+                    metricTo = null;
+                    break;
+                default:
+                    return BadRequest(new ApiError("invalid_dashboard_metric",
+                        "The dashboard metric is not supported."));
+            }
+        }
         var filters = new List<string>();
         if (!string.IsNullOrWhiteSpace(search))
             filters.Add("(r.ReceiptNumber LIKE @Search OR c.FullName LIKE @Search OR c.MobileNumber LIKE @Search)");
         if (!string.IsNullOrWhiteSpace(status)) filters.Add("r.Status=@Status");
+        if (metricStatus is not null) filters.Add("r.Status=@MetricStatus");
         if (marketId.HasValue) filters.Add("r.MarketId=@MarketId");
         if (receiptTypeId.HasValue) filters.Add("r.ReceiptTypeId=@ReceiptTypeId");
         if (paymentMode == "Online") filters.Add("r.PaymentMode<>'Cash'");
         else if (!string.IsNullOrWhiteSpace(paymentMode)) filters.Add("r.PaymentMode=@PaymentMode");
+        if (metricPaymentMode == "Online") filters.Add("r.PaymentMode<>'Cash'");
+        else if (metricPaymentMode is not null) filters.Add("r.PaymentMode=@MetricPaymentMode");
         if (from.HasValue) filters.Add("r.IssueDate>=@From");
         if (to.HasValue) filters.Add("r.IssueDate<@To");
+        if (metricFrom.HasValue) filters.Add("r.IssueDate>=@MetricFrom");
+        if (metricTo.HasValue) filters.Add("r.IssueDate<@MetricTo");
         var where = "r.IsDeleted=0" + scope.Sql +
             (filters.Count == 0 ? "" : " AND " + string.Join(" AND ", filters));
         Action<SqlCommand> bind = command =>
@@ -391,14 +436,22 @@ public sealed class ApiController(
                 command.Parameters.Add("@Search", SqlDbType.NVarChar, 200).Value = $"%{search.Trim()}%";
             if (!string.IsNullOrWhiteSpace(status))
                 command.Parameters.Add("@Status", SqlDbType.VarChar, 20).Value = status;
+            if (metricStatus is not null)
+                command.Parameters.Add("@MetricStatus", SqlDbType.VarChar, 20).Value = metricStatus;
             if (marketId.HasValue)
                 command.Parameters.Add("@MarketId", SqlDbType.Int).Value = marketId.Value;
             if (receiptTypeId.HasValue)
                 command.Parameters.Add("@ReceiptTypeId", SqlDbType.Int).Value = receiptTypeId.Value;
             if (!string.IsNullOrWhiteSpace(paymentMode) && paymentMode != "Online")
                 command.Parameters.Add("@PaymentMode", SqlDbType.VarChar, 20).Value = paymentMode;
+            if (metricPaymentMode is not null && metricPaymentMode != "Online")
+                command.Parameters.Add("@MetricPaymentMode", SqlDbType.VarChar, 20).Value = metricPaymentMode;
             if (from.HasValue) command.Parameters.Add("@From", SqlDbType.DateTime2).Value = from.Value.ToDateTime(TimeOnly.MinValue);
             if (to.HasValue) command.Parameters.Add("@To", SqlDbType.DateTime2).Value = to.Value.ToDateTime(TimeOnly.MinValue).AddDays(1);
+            if (metricFrom.HasValue)
+                command.Parameters.Add("@MetricFrom", SqlDbType.DateTime2).Value = metricFrom.Value;
+            if (metricTo.HasValue)
+                command.Parameters.Add("@MetricTo", SqlDbType.DateTime2).Value = metricTo.Value;
         };
         var total = await db.ScalarAsync<int>(
             $@"SELECT COUNT(*) FROM dbo.Receipts r INNER JOIN dbo.Customers c ON c.CustomerId=r.CustomerId

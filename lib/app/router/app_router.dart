@@ -62,7 +62,9 @@ final appRouterProvider = Provider<GoRouter>((ref) {
           ),
           GoRoute(
             path: '/receipts',
-            builder: (context, state) => const ReceiptListScreen(),
+            builder: (context, state) => ReceiptListScreen(
+              initialDashboardMetric: state.uri.queryParameters['metric'],
+            ),
           ),
           GoRoute(
             path: '/receipts/new',

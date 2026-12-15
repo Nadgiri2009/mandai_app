@@ -133,7 +133,7 @@ class _ReportsScreenState extends ConsumerState<ReportsScreen> {
                           items: [
                             const DropdownMenuItem<int?>(
                               value: null,
-                              child: Text('All authorized markets'),
+                              child: Text('All Market Names'),
                             ),
                             for (final Market market in items)
                               DropdownMenuItem<int?>(

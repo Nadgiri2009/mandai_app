@@ -10,7 +10,9 @@ import '../application/receipt_providers.dart';
 import '../data/receipt_type_repository.dart';
 
 class ReceiptListScreen extends ConsumerStatefulWidget {
-  const ReceiptListScreen({super.key});
+  const ReceiptListScreen({this.initialDashboardMetric, super.key});
+
+  final String? initialDashboardMetric;
 
   @override
   ConsumerState<ReceiptListScreen> createState() => _ReceiptListScreenState();
@@ -19,6 +21,31 @@ class ReceiptListScreen extends ConsumerStatefulWidget {
 class _ReceiptListScreenState extends ConsumerState<ReceiptListScreen> {
   final _searchController = TextEditingController();
   var _query = const ReceiptQuery();
+
+  @override
+  void initState() {
+    super.initState();
+    const supportedMetrics = {
+      'today',
+      'month',
+      'cash',
+      'online',
+      'paid',
+      'pending',
+    };
+    final metric = widget.initialDashboardMetric;
+    if (supportedMetrics.contains(metric)) {
+      _query = ReceiptQuery(
+        dashboardMetric: metric,
+        status: metric == 'pending' ? 'Pending' : 'Paid',
+        paymentMode: switch (metric) {
+          'cash' => 'Cash',
+          'online' => 'Online',
+          _ => null,
+        },
+      );
+    }
+  }
 
   @override
   void dispose() {
@@ -48,6 +75,7 @@ class _ReceiptListScreenState extends ConsumerState<ReceiptListScreen> {
         paymentMode: _query.paymentMode,
         fromDate: selected.start,
         toDate: selected.end,
+        dashboardMetric: _query.dashboardMetric,
       ),
     );
   }
@@ -92,6 +120,7 @@ class _ReceiptListScreenState extends ConsumerState<ReceiptListScreen> {
                       paymentMode: _query.paymentMode,
                       fromDate: _query.fromDate,
                       toDate: _query.toDate,
+                      dashboardMetric: _query.dashboardMetric,
                     ),
                   ),
                   decoration: InputDecoration(
@@ -108,6 +137,7 @@ class _ReceiptListScreenState extends ConsumerState<ReceiptListScreen> {
                           paymentMode: _query.paymentMode,
                           fromDate: _query.fromDate,
                           toDate: _query.toDate,
+                          dashboardMetric: _query.dashboardMetric,
                         ),
                       ),
                       icon: const Icon(Icons.arrow_forward),
@@ -119,6 +149,11 @@ class _ReceiptListScreenState extends ConsumerState<ReceiptListScreen> {
                   runSpacing: 4,
                   crossAxisAlignment: WrapCrossAlignment.center,
                   children: [
+                    if (_query.dashboardMetric case final metric?)
+                      Chip(
+                        avatar: const Icon(Icons.filter_alt_outlined, size: 18),
+                        label: Text(_dashboardMetricLabel(strings, metric)),
+                      ),
                     markets.when(
                       loading: () => const SizedBox(
                         width: 28,
@@ -131,7 +166,9 @@ class _ReceiptListScreenState extends ConsumerState<ReceiptListScreen> {
                         child: DropdownButtonFormField<int?>(
                           initialValue: _query.marketId,
                           isExpanded: true,
-                          decoration: const InputDecoration(labelText: 'Market'),
+                          decoration: const InputDecoration(
+                            labelText: 'Market',
+                          ),
                           items: [
                             const DropdownMenuItem<int?>(
                               value: null,
@@ -155,6 +192,7 @@ class _ReceiptListScreenState extends ConsumerState<ReceiptListScreen> {
                               paymentMode: _query.paymentMode,
                               fromDate: _query.fromDate,
                               toDate: _query.toDate,
+                              dashboardMetric: _query.dashboardMetric,
                             ),
                           ),
                         ),
@@ -194,6 +232,7 @@ class _ReceiptListScreenState extends ConsumerState<ReceiptListScreen> {
                               paymentMode: _query.paymentMode,
                               fromDate: _query.fromDate,
                               toDate: _query.toDate,
+                              dashboardMetric: _query.dashboardMetric,
                             ),
                           ),
                         ),
@@ -231,6 +270,7 @@ class _ReceiptListScreenState extends ConsumerState<ReceiptListScreen> {
                             paymentMode: _query.paymentMode,
                             fromDate: _query.fromDate,
                             toDate: _query.toDate,
+                            dashboardMetric: _query.dashboardMetric,
                           ),
                         ),
                       ),
@@ -239,9 +279,7 @@ class _ReceiptListScreenState extends ConsumerState<ReceiptListScreen> {
                       width: 150,
                       child: DropdownButtonFormField<String?>(
                         initialValue: _query.paymentMode,
-                        decoration: const InputDecoration(
-                          labelText: 'Payment',
-                        ),
+                        decoration: const InputDecoration(labelText: 'Payment'),
                         items: const [
                           DropdownMenuItem<String?>(
                             value: null,
@@ -265,6 +303,7 @@ class _ReceiptListScreenState extends ConsumerState<ReceiptListScreen> {
                             paymentMode: value,
                             fromDate: _query.fromDate,
                             toDate: _query.toDate,
+                            dashboardMetric: _query.dashboardMetric,
                           ),
                         ),
                       ),
@@ -279,7 +318,8 @@ class _ReceiptListScreenState extends ConsumerState<ReceiptListScreen> {
                             : 'Date range',
                       ),
                     ),
-                    if (_query.fromDate != null)
+                    if (_query.fromDate != null ||
+                        _query.dashboardMetric != null)
                       IconButton(
                         tooltip: 'Clear filters',
                         onPressed: () {
@@ -347,21 +387,19 @@ class _ReceiptListScreenState extends ConsumerState<ReceiptListScreen> {
                                 children: [
                                   Text(
                                     NumberFormat.currency(
-                                      locale: Localizations.localeOf(
-                                        context,
-                                      ).toLanguageTag(),
+                                      locale: Localizations.localeOf(context)
+                                          .toLanguageTag(),
                                       symbol: '₹',
                                     ).format(item.totalAmount),
-                                    style: Theme.of(
-                                      context,
-                                    ).textTheme.titleSmall,
+                                    style: Theme.of(context)
+                                        .textTheme
+                                        .titleSmall,
                                   ),
                                   Text(item.status),
                                 ],
                               ),
-                              onTap: () => context.push(
-                                '/receipts/${item.receiptId}',
-                              ),
+                              onTap: () =>
+                                  context.push('/receipts/${item.receiptId}'),
                             ),
                           );
                         },
@@ -386,7 +424,8 @@ class _ReceiptListScreenState extends ConsumerState<ReceiptListScreen> {
                           ),
                           IconButton(
                             tooltip: 'Next page',
-                            onPressed: result.page * result.pageSize >=
+                            onPressed:
+                                result.page * result.pageSize >=
                                     result.totalCount
                                 ? null
                                 : () => _updateQuery(
@@ -408,6 +447,17 @@ class _ReceiptListScreenState extends ConsumerState<ReceiptListScreen> {
   }
 }
 
+String _dashboardMetricLabel(AppLocalizations strings, String metric) =>
+    switch (metric) {
+      'today' => strings.todayCollection,
+      'month' => strings.monthCollection,
+      'cash' => strings.cashCollection,
+      'online' => strings.onlineCollection,
+      'paid' => strings.totalReceipts,
+      'pending' => strings.pendingReceipts,
+      _ => strings.receipts,
+    };
+
 extension on ReceiptQuery {
   ReceiptQuery withPage(int page) => ReceiptQuery(
     search: search,
@@ -417,6 +467,7 @@ extension on ReceiptQuery {
     paymentMode: paymentMode,
     fromDate: fromDate,
     toDate: toDate,
+    dashboardMetric: dashboardMetric,
     page: page,
     pageSize: pageSize,
   );

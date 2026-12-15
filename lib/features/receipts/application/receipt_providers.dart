@@ -18,6 +18,7 @@ final receiptListProvider = FutureProvider.autoDispose
         paymentMode: query.paymentMode,
         fromDate: query.fromDate,
         toDate: query.toDate,
+        dashboardMetric: query.dashboardMetric,
         page: query.page,
         pageSize: query.pageSize,
       );
@@ -38,6 +39,7 @@ class ReceiptQuery {
     this.paymentMode,
     this.fromDate,
     this.toDate,
+    this.dashboardMetric,
     this.page = 1,
     this.pageSize = 20,
   });
@@ -49,6 +51,7 @@ class ReceiptQuery {
   final String? paymentMode;
   final DateTime? fromDate;
   final DateTime? toDate;
+  final String? dashboardMetric;
   final int page;
   final int pageSize;
 
@@ -62,6 +65,7 @@ class ReceiptQuery {
       other.paymentMode == paymentMode &&
       other.fromDate == fromDate &&
       other.toDate == toDate &&
+      other.dashboardMetric == dashboardMetric &&
       other.page == page &&
       other.pageSize == pageSize;
 
@@ -74,6 +78,7 @@ class ReceiptQuery {
     paymentMode,
     fromDate,
     toDate,
+    dashboardMetric,
     page,
     pageSize,
   );

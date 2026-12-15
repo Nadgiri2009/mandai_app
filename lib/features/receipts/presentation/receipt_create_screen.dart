@@ -89,7 +89,7 @@ class _ReceiptCreateScreenState extends ConsumerState<ReceiptCreateScreen> {
     if (!_formKey.currentState!.validate()) return null;
     if (_marketId == null ||
         !markets.any((market) => market.marketId == _marketId)) {
-      setState(() => _errorMessage = 'Select an authorized market.');
+      setState(() => _errorMessage = 'Select an Market Name.');
       return null;
     }
     final type = _selectedType(types);
@@ -444,7 +444,7 @@ class _ReceiptCreateScreenState extends ConsumerState<ReceiptCreateScreen> {
           error: (error, stackTrace) => _LoadError(
             message: error is ApiException
                 ? error.message
-                : 'Could not load authorized markets.',
+                : 'Could not load Market Names.',
             retry: () => ref.invalidate(marketListProvider),
           ),
           data: (marketPage) => receiptTypeState.when(
@@ -513,7 +513,7 @@ class _ReceiptCreateScreenState extends ConsumerState<ReceiptCreateScreen> {
                           initialValue: _marketId,
                           isExpanded: true,
                           decoration: const InputDecoration(
-                            labelText: 'Authorized market *',
+                            labelText: 'Market Name *',
                           ),
                           items: visibleMarkets
                               .map(

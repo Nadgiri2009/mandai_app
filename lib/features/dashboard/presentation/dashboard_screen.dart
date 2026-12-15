@@ -1,5 +1,6 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:go_router/go_router.dart';
 import 'package:intl/intl.dart';
 
 import '../../../app/providers.dart';
@@ -130,11 +131,22 @@ class _DashboardContent extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final strings = AppLocalizations.of(context)!;
+    final scheme = Theme.of(context).colorScheme;
     final currency = NumberFormat.currency(
       locale: Localizations.localeOf(context).toLanguageTag(),
       symbol: '₹',
       decimalDigits: 2,
     );
+    final cardColors = [
+      Color.lerp(scheme.surface, scheme.primary, 0.14)!,
+      Color.lerp(scheme.surface, scheme.secondary, 0.14)!,
+      Color.lerp(scheme.surface, scheme.tertiary, 0.14)!,
+      Color.lerp(scheme.surface, scheme.error, 0.12)!,
+      Color.lerp(scheme.surface, scheme.primaryContainer, 0.34)!,
+      Color.lerp(scheme.surface, scheme.secondaryContainer, 0.34)!,
+    ];
+    void showMetricReceipts(String metric) =>
+        context.go('/receipts?metric=$metric');
 
     return LayoutBuilder(
       builder: (context, constraints) {
@@ -161,36 +173,48 @@ class _DashboardContent extends StatelessWidget {
                         title: strings.todayCollection,
                         value: currency.format(summary.todayTotal),
                         icon: Icons.today_outlined,
+                        color: cardColors[0],
+                        onTap: () => showMetricReceipts('today'),
                       ),
                       _MetricCard(
                         width: cardWidth,
                         title: strings.monthCollection,
                         value: currency.format(summary.monthTotal),
                         icon: Icons.calendar_month_outlined,
+                        color: cardColors[1],
+                        onTap: () => showMetricReceipts('month'),
                       ),
                       _MetricCard(
                         width: cardWidth,
                         title: strings.cashCollection,
                         value: currency.format(summary.cashTotal),
                         icon: Icons.payments_outlined,
+                        color: cardColors[2],
+                        onTap: () => showMetricReceipts('cash'),
                       ),
                       _MetricCard(
                         width: cardWidth,
                         title: strings.onlineCollection,
                         value: currency.format(summary.onlineTotal),
                         icon: Icons.phone_android_outlined,
+                        color: cardColors[3],
+                        onTap: () => showMetricReceipts('online'),
                       ),
                       _MetricCard(
                         width: cardWidth,
                         title: strings.totalReceipts,
                         value: summary.paidReceiptCount.toString(),
                         icon: Icons.receipt_long_outlined,
+                        color: cardColors[4],
+                        onTap: () => showMetricReceipts('paid'),
                       ),
                       _MetricCard(
                         width: cardWidth,
                         title: strings.pendingReceipts,
                         value: summary.pendingReceiptCount.toString(),
                         icon: Icons.pending_actions_outlined,
+                        color: cardColors[5],
+                        onTap: () => showMetricReceipts('pending'),
                       ),
                     ],
                   );
@@ -222,33 +246,55 @@ class _MetricCard extends StatelessWidget {
     required this.title,
     required this.value,
     required this.icon,
+    required this.color,
+    required this.onTap,
   });
 
   final double width;
   final String title;
   final String value;
   final IconData icon;
+  final Color color;
+  final VoidCallback onTap;
 
   @override
   Widget build(BuildContext context) {
     return SizedBox(
       width: width,
       child: Card(
-        child: Padding(
-          padding: const EdgeInsets.all(18),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Icon(icon, color: Theme.of(context).colorScheme.primary),
-              const SizedBox(height: 12),
-              Text(title, style: Theme.of(context).textTheme.bodyMedium),
-              const SizedBox(height: 6),
-              Text(
-                value,
-                style: Theme.of(context).textTheme.titleLarge
-                    ?.copyWith(fontWeight: FontWeight.w700),
+        color: color,
+        clipBehavior: Clip.antiAlias,
+        child: InkWell(
+          onTap: onTap,
+          child: Padding(
+            padding: const EdgeInsets.all(18),
+            child: Semantics(
+              button: true,
+              label: '$title: $value. View matching receipts.',
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Row(
+                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                    children: [
+                      Icon(icon, color: Theme.of(context).colorScheme.primary),
+                      Icon(
+                        Icons.chevron_right,
+                        color: Theme.of(context).colorScheme.onSurfaceVariant,
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 12),
+                  Text(title, style: Theme.of(context).textTheme.bodyMedium),
+                  const SizedBox(height: 6),
+                  Text(
+                    value,
+                    style: Theme.of(context).textTheme.titleLarge
+                        ?.copyWith(fontWeight: FontWeight.w700),
+                  ),
+                ],
               ),
-            ],
+            ),
           ),
         ),
       ),
