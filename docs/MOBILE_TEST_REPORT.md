@@ -6,36 +6,56 @@
 
 | Check | Result |
 |---|---|
-| `flutter analyze` | Passed after the final receipt UI changes; no issues found. |
-| `flutter test` | Passed: 8 tests, including OTA/Gale type switching and Pheri amount-section tests. PDF tests emitted the existing notice that built-in Helvetica fonts do not support Unicode. |
-| `dotnet test api\Mandai.Api.Tests\Mandai.Api.Tests.csproj --no-restore -p:BaseOutputPath=bin\verify\` | Passed: 23 tests. This also compiled the API and test project. The separate output directory was used because the already-running API process had its normal build output locked. |
-| `dotnet build api\Mandai.slnx --no-restore -p:BaseOutputPath=bin\verify\` | Passed: 0 warnings, 0 errors. |
-| `flutter build apk --debug --dart-define=API_BASE_URL=http://localhost:5045` | Passed. Debug APK: `build\app\outputs\flutter-apk\app-debug.apk` (263.9 MiB). |
-| Initial `dotnet test ... --no-restore` | Failed before running tests because the active `Mandai.Api` process locked `Mandai.Api.exe`. It was not stopped; the isolated-output test run passed. |
+| `flutter analyze` | Passed; no issues found. |
+| `flutter test` | Passed: 18 tests. PDF tests emitted the existing notice that built-in Helvetica fonts do not support Unicode. |
+| `dotnet test api\Mandai.slnx --no-restore -p:BaseOutputPath=<temporary>\` | Passed: 37 tests; API and test project compiled using isolated output. |
+| `dotnet build api\Mandai.slnx --no-restore -p:BaseOutputPath=<temporary>\` | Passed: 0 warnings, 0 errors. |
+| `flutter build apk --debug --dart-define=API_BASE_URL=http://localhost:5045` | Passed. Debug APK: `build\app\outputs\flutter-apk\app-debug.apk`. |
 
 ## Behavior covered
 
-- Selecting OTA displays the OTA amount, CGST, SGST and total.
-- Switching to Gale updates the visible amount label.
+- Admin manual entry when OTA/Gale base configuration is missing, employee
+  read-only/blocking behavior, and single configuration messaging.
+- Market/type changes clear the prior amount and quote; manual amount edits
+  refresh server quotes and GST breakdown.
+- Responsive New Receipt form at 320, 360, 390, 430, 600, 768 and 1024
+  logical-pixel widths.
+- Empty/zero/negative amount handling and a UI double-tap guard.
+- Selecting OTA displays the OTA amount, CGST, SGST, fee and total; switching
+  to Gale updates the visible amount label.
 - Pheri displays its own main amount and fixed tax lines without an OTA/Gale
   fee.
-- API pricing unit tests cover OTA/Gale 9% tax rounding and fee inclusion,
-  Pheri legacy defaults, fixed-base restrictions, admin override reason and
-  SQL decimal amount precision.
+- Idempotency key validation, payload hashing and completed-response
+  serialization/replay are covered by API unit tests.
+- API pricing unit tests cover OTA/Gale 9% tax rounding, fee inclusion,
+  Admin-only manual pricing, fixed-base precedence, RateCard fallback,
+  Pheri legacy defaults and SQL decimal amount precision.
 - Request serialization carries Pheri particulars and the requested base
   amount.
 
 ## Not run / not proven
 
-- The API authorization checks were not exercised as HTTP integration tests
-  using separate authorized and unauthorized database-backed users.
-- No cash receipt, Razorpay test payment, ACL SMS, database migration or
-  payment reconciliation was executed.
+- No development/test SQL Server integration was run. The current live
+  Parvana fee and DAV College/Gale fixed/rate-card records were not queried;
+  the API reads the fee from `OtaGaleParvanaConfiguration` row 1 at quote and
+  create time, and the RateCard SQL applies the UTC effective-date rules.
+- The API role checks were not exercised as HTTP integration tests with
+  separate database-backed administrator and employee accounts.
+- No development/test SQL Server integration was run for duplicate concurrent
+  HTTP requests. API idempotency behavior was unit-tested at the key/hash and
+  response-serialization layer; database locking and replay require integration
+  verification after migration deployment.
+- The additive migration
+  `database/migrations/20261215_receipt_request_idempotency.sql` was created
+  but not executed, per approval. Deploy it before the updated API; without it,
+  the receipt-creation endpoints cannot access their idempotency table.
+- No cash receipt, Razorpay test payment, ACL SMS or payment reconciliation
+  was executed.
 - No Android emulator/physical device was connected; the APK build succeeded,
   but installation/device behavior was not verified.
 - iOS build/device validation requires macOS and Xcode and was not available.
-- The API uses the existing SQL Server configuration. No production schema or
-  data was modified during this audit.
+- No production or development database schema/data was modified during this
+  work.
 
 ## Local development and earlier verified checks
 

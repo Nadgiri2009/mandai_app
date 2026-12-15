@@ -16,6 +16,8 @@ namespace Mandai.Api.Controllers;
 public sealed class ApiController(
     SqlDatabase db,
     AccessService access,
+    IOtaGalePricingService otaGalePricing,
+    IRequestIdempotencyService requestIdempotency,
     IConfiguration configuration,
     IHttpClientFactory clients) : ControllerBase
 {
@@ -133,25 +135,38 @@ public sealed class ApiController(
         ReceiptPrice price;
         if (typeName is "ota" or "gale")
         {
-            var baseAmount = request.BaseAmount ?? type.Base ?? await db.ScalarAsync<decimal>(
-                @"SELECT TOP (1) Rate FROM dbo.RateCard
-                  WHERE MarketId=@Market AND ReceiptTypeId=@Type
-                    AND EffectiveFrom<=CAST(SYSUTCDATETIME() AS DATE)
-                    AND (EffectiveTo IS NULL OR EffectiveTo>=CAST(SYSUTCDATETIME() AS DATE))
-                  ORDER BY EffectiveFrom DESC",
-                command =>
+            var canEnterBaseAmount = await access.IsPricingAdministratorAsync(uid, cancellationToken);
+            var configuration = await otaGalePricing.GetConfigurationAsync(
+                request.MarketId, request.ReceiptTypeId, type.Base, cancellationToken);
+            var pricing = ReceiptPricing.ResolveOtaGale(
+                type.Base, configuration.RateCardBaseAmount, configuration.ParvanaFeeAmount,
+                request.BaseAmount, canEnterBaseAmount);
+            if (pricing.Failure == OtaGalePricingFailure.BaseAmountRequired)
+            {
+                return Ok(new ReceiptQuoteDto(request.MarketId, request.ReceiptTypeId,
+                    ReceiptPricing.FinancialYear(DateTime.Now).Label, null, null, null,
+                    pricing.ParvanaFeeAmount!.Value, null)
                 {
-                    command.Parameters.Add("@Market", SqlDbType.Int).Value = request.MarketId;
-                    command.Parameters.Add("@Type", SqlDbType.Int).Value = request.ReceiptTypeId;
-                }, cancellationToken: cancellationToken);
-            if (baseAmount is null or <= 0m)
+                    CanEnterBaseAmount = pricing.CanEnterBaseAmount,
+                    RequiresManualAmount = pricing.RequiresManualAmount
+                });
+            }
+            if (pricing.Failure == OtaGalePricingFailure.RateNotConfigured)
                 return UnprocessableEntity(new ApiError("rate_not_configured",
                     "No active fixed amount or rate card exists for this market and receipt type."));
-            var fee = await db.ScalarAsync<decimal>(
-                "SELECT ParvanaFeeAmount FROM dbo.OtaGaleParvanaConfiguration WHERE ConfigurationId=1",
-                cancellationToken: cancellationToken);
-            if (fee is null) return UnprocessableEntity(new ApiError("fee_not_configured", "OTA/Gale fee is not configured."));
-            price = ReceiptPricing.CalculateOtaGale(baseAmount.Value, fee.Value);
+            if (pricing.Failure == OtaGalePricingFailure.ManualAmountNotAllowed)
+                return StatusCode(StatusCodes.Status403Forbidden,
+                    new ApiError("manual_pricing_forbidden", "Your role cannot enter a manual OTA/Gale amount."));
+            if (pricing.Failure == OtaGalePricingFailure.FeeNotConfigured)
+                return UnprocessableEntity(new ApiError("fee_not_configured", "OTA/Gale fee is not configured."));
+            price = pricing.Price!;
+            return Ok(new ReceiptQuoteDto(request.MarketId, request.ReceiptTypeId,
+                ReceiptPricing.FinancialYear(DateTime.Now).Label, price.BaseAmount, price.CgstAmount,
+                price.SgstAmount, price.ParvanaFeeAmount, price.TotalAmount)
+            {
+                CanEnterBaseAmount = pricing.CanEnterBaseAmount,
+                RequiresManualAmount = pricing.RequiresManualAmount
+            });
         }
         else if (isPheri)
         {
@@ -589,8 +604,14 @@ public sealed class ApiController(
     }
 
     [HttpPost("receipts")]
-    public async Task<IActionResult> CreateReceipt(CreateReceiptRequest request, CancellationToken cancellationToken)
+    public async Task<IActionResult> CreateReceipt(
+        CreateReceiptRequest request,
+        [FromHeader(Name = "Idempotency-Key")] string? idempotencyKey,
+        CancellationToken cancellationToken)
     {
+        if (!RequestIdempotencyService.IsValidKey(idempotencyKey))
+            return BadRequest(new ApiError("idempotency_key_required",
+                "A valid Idempotency-Key header is required."));
         if (string.IsNullOrWhiteSpace(request.CustomerName) ||
             request.CustomerName.Trim().Length > 150 ||
             OtpService.NormalizeMobile(request.CustomerMobile).Length != 10 ||
@@ -633,29 +654,35 @@ public sealed class ApiController(
             cancellationToken: cancellationToken);
         if (marketExists != 1) return BadRequest(new ApiError("market_inactive", "Select an active market."));
 
+        var requestHash = RequestIdempotencyService.ComputeRequestHash(request);
+        var existingRequest = await requestIdempotency.FindAsync(
+            userId, RequestIdempotencyService.CashReceiptOperation, idempotencyKey!,
+            null, null, false, cancellationToken);
+        var replay = ReplayCashReceipt(existingRequest, requestHash);
+        if (replay is not null) return replay;
+
         ReceiptPrice price;
         string? baseAmountOverrideReason = null;
         if (normalizedType is "ota" or "gale")
         {
-            var baseAmount = request.BaseAmount ?? type.Base ?? await db.ScalarAsync<decimal>(
-                @"SELECT TOP (1) Rate FROM dbo.RateCard
-                  WHERE MarketId=@Market AND ReceiptTypeId=@Type
-                    AND EffectiveFrom<=CAST(SYSUTCDATETIME() AS DATE)
-                    AND (EffectiveTo IS NULL OR EffectiveTo>=CAST(SYSUTCDATETIME() AS DATE))
-                  ORDER BY EffectiveFrom DESC",
-                command =>
-                {
-                    command.Parameters.Add("@Market", SqlDbType.Int).Value = request.MarketId;
-                    command.Parameters.Add("@Type", SqlDbType.Int).Value = request.ReceiptTypeId;
-                }, cancellationToken: cancellationToken);
-            if (baseAmount is null or <= 0m)
+            var canEnterBaseAmount = await access.IsPricingAdministratorAsync(userId, cancellationToken);
+            var configuration = await otaGalePricing.GetConfigurationAsync(
+                request.MarketId, request.ReceiptTypeId, type.Base, cancellationToken);
+            var pricing = ReceiptPricing.ResolveOtaGale(
+                type.Base, configuration.RateCardBaseAmount, configuration.ParvanaFeeAmount,
+                request.BaseAmount, canEnterBaseAmount);
+            if (pricing.Failure == OtaGalePricingFailure.RateNotConfigured)
                 return UnprocessableEntity(new ApiError("rate_not_configured",
                     "No active fixed amount or rate card exists for this market and receipt type."));
-            var fee = await db.ScalarAsync<decimal>(
-                "SELECT ParvanaFeeAmount FROM dbo.OtaGaleParvanaConfiguration WHERE ConfigurationId=1",
-                cancellationToken: cancellationToken);
-            if (fee is null) return UnprocessableEntity(new ApiError("fee_not_configured", "OTA/Gale fee is not configured."));
-            price = ReceiptPricing.CalculateOtaGale(baseAmount.Value, fee.Value);
+            if (pricing.Failure == OtaGalePricingFailure.BaseAmountRequired)
+                return UnprocessableEntity(new ApiError("manual_amount_required",
+                    "Enter a positive base amount to continue."));
+            if (pricing.Failure == OtaGalePricingFailure.ManualAmountNotAllowed)
+                return StatusCode(StatusCodes.Status403Forbidden,
+                    new ApiError("manual_pricing_forbidden", "Your role cannot enter a manual OTA/Gale amount."));
+            if (pricing.Failure == OtaGalePricingFailure.FeeNotConfigured)
+                return UnprocessableEntity(new ApiError("fee_not_configured", "OTA/Gale fee is not configured."));
+            price = pricing.Price!;
         }
         else if (isPheri)
         {
@@ -678,9 +705,40 @@ public sealed class ApiController(
             return Forbid();
         }
 
-        var created = await CreatePaidReceiptAsync(request, userId, type.Name, type.AccountHead, price,
-            isPheri, "Cash", null, null, cancellationToken, baseAmountOverrideReason);
-        return CreatedAtAction(nameof(Receipt), new { id = created.ReceiptId }, created);
+        await using var connection = await db.OpenAsync(cancellationToken);
+        await using var transaction = (SqlTransaction)await connection.BeginTransactionAsync(
+            IsolationLevel.Serializable, cancellationToken);
+        try
+        {
+            existingRequest = await requestIdempotency.FindAsync(
+                userId, RequestIdempotencyService.CashReceiptOperation, idempotencyKey!,
+                connection, transaction, true, cancellationToken);
+            replay = ReplayCashReceipt(existingRequest, requestHash);
+            if (replay is not null)
+            {
+                await transaction.RollbackAsync(cancellationToken);
+                return replay;
+            }
+
+            await requestIdempotency.InsertAsync(
+                userId, RequestIdempotencyService.CashReceiptOperation, idempotencyKey!,
+                requestHash, connection, transaction, cancellationToken);
+            var created = await CreatePaidReceiptAsync(
+                request, userId, type.Name, type.AccountHead, price, isPheri,
+                "Cash", null, null, cancellationToken, connection, transaction,
+                baseAmountOverrideReason);
+            await requestIdempotency.CompleteAsync(
+                userId, RequestIdempotencyService.CashReceiptOperation, idempotencyKey!,
+                requestHash, RequestIdempotencyService.SerializeResponse(created),
+                connection, transaction, cancellationToken);
+            await transaction.CommitAsync(cancellationToken);
+            return CreatedAtAction(nameof(Receipt), new { id = created.ReceiptId }, created);
+        }
+        catch
+        {
+            await transaction.RollbackAsync(cancellationToken);
+            throw;
+        }
     }
 
     [HttpPost("receipts/{id:long}/void")]
@@ -909,6 +967,21 @@ public sealed class ApiController(
             command => command.Parameters.Add("@UserId", SqlDbType.Int).Value = user.Id,
             cancellationToken: cancellationToken);
         return new AuthenticatedUserDto(user.Id, user.Serial, user.Name, user.Mobile, user.Role, permissions, markets);
+    }
+
+    private IActionResult? ReplayCashReceipt(IdempotencyRecord? existing, byte[] requestHash)
+    {
+        if (existing is null) return null;
+        if (!RequestIdempotencyService.MatchesRequestHash(existing, requestHash))
+            return Conflict(new ApiError("idempotency_key_reused",
+                "This Idempotency-Key was already used with a different receipt request."));
+        if (existing.Status != "Completed" || existing.ResponseJson is null)
+            return Conflict(new ApiError("idempotency_request_in_progress",
+                "The earlier receipt request is still processing."));
+
+        var created = RequestIdempotencyService.DeserializeResponse<ReceiptCreatedDto>(
+            existing.ResponseJson);
+        return CreatedAtAction(nameof(Receipt), new { id = created.ReceiptId }, created);
     }
 
     internal async Task<ReceiptCreatedDto> CreatePaidReceiptAsync(CreateReceiptRequest request, int userId,

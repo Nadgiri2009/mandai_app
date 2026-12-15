@@ -10,6 +10,15 @@ public sealed class AccessService(SqlDatabase db, IConfiguration configuration)
 
     public static string Role(ClaimsPrincipal user) => user.FindFirstValue(ClaimTypes.Role) ?? "";
 
+    public async Task<bool> IsPricingAdministratorAsync(int userId, CancellationToken cancellationToken) =>
+        await db.ScalarAsync<int>(
+            @"SELECT COUNT(*) FROM dbo.Users u
+              INNER JOIN dbo.Roles r ON r.RoleId=u.RoleId
+              WHERE u.UserId=@UserId AND u.IsActive=1 AND r.IsActive=1
+                AND r.RoleName IN ('SuperAdmin','Admin')",
+            command => command.Parameters.Add("@UserId", System.Data.SqlDbType.Int).Value = userId,
+            cancellationToken: cancellationToken) == 1;
+
     public async Task<bool> IsPheriAuthorizedAsync(int userId, CancellationToken cancellationToken)
     {
         var expectedMobile = configuration["Access:PheriMobileNumber"];

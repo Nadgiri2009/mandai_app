@@ -18,13 +18,21 @@ namespace Mandai.Api.Controllers;
 public sealed class PaymentsController(
     SqlDatabase db,
     AccessService access,
+    IOtaGalePricingService otaGalePricing,
+    IRequestIdempotencyService requestIdempotency,
     IConfiguration configuration,
     IHttpClientFactory clients) : ControllerBase
 {
     [HttpPost("orders")]
     [ProducesResponseType(typeof(PaymentOrderDto), StatusCodes.Status201Created)]
-    public async Task<IActionResult> CreateOrder(CreateReceiptRequest draft, CancellationToken cancellationToken)
+    public async Task<IActionResult> CreateOrder(
+        CreateReceiptRequest draft,
+        [FromHeader(Name = "Idempotency-Key")] string? idempotencyKey,
+        CancellationToken cancellationToken)
     {
+        if (!RequestIdempotencyService.IsValidKey(idempotencyKey))
+            return BadRequest(new ApiError("idempotency_key_required",
+                "A valid Idempotency-Key header is required."));
         var keyId = configuration["Razorpay:KeyId"];
         var keySecret = configuration["Razorpay:KeySecret"];
         if (string.IsNullOrWhiteSpace(keyId) || string.IsNullOrWhiteSpace(keySecret))
@@ -72,29 +80,35 @@ public sealed class PaymentsController(
             cancellationToken: cancellationToken);
         if (marketActive != 1) return BadRequest(new ApiError("market_inactive", "Select an active market."));
 
+        var requestHash = RequestIdempotencyService.ComputeRequestHash(draft);
+        var existingRequest = await requestIdempotency.FindAsync(
+            userId, RequestIdempotencyService.PaymentOrderOperation, idempotencyKey!,
+            null, null, false, cancellationToken);
+        var replay = ReplayPaymentOrder(existingRequest, requestHash);
+        if (replay is not null) return replay;
+
         ReceiptPrice price;
         string? baseAmountOverrideReason = null;
         if (typeKey is "ota" or "gale")
         {
-            var baseAmount = draft.BaseAmount ?? type.Base ?? await db.ScalarAsync<decimal>(
-                @"SELECT TOP (1) Rate FROM dbo.RateCard
-                  WHERE MarketId=@Market AND ReceiptTypeId=@Type
-                    AND EffectiveFrom<=CAST(SYSUTCDATETIME() AS DATE)
-                    AND (EffectiveTo IS NULL OR EffectiveTo>=CAST(SYSUTCDATETIME() AS DATE))
-                  ORDER BY EffectiveFrom DESC",
-                command =>
-                {
-                    command.Parameters.Add("@Market", SqlDbType.Int).Value = draft.MarketId;
-                    command.Parameters.Add("@Type", SqlDbType.Int).Value = draft.ReceiptTypeId;
-                }, cancellationToken: cancellationToken);
-            if (baseAmount is null or <= 0m)
+            var canEnterBaseAmount = await access.IsPricingAdministratorAsync(userId, cancellationToken);
+            var pricingConfiguration = await otaGalePricing.GetConfigurationAsync(
+                draft.MarketId, draft.ReceiptTypeId, type.Base, cancellationToken);
+            var pricing = ReceiptPricing.ResolveOtaGale(
+                type.Base, pricingConfiguration.RateCardBaseAmount, pricingConfiguration.ParvanaFeeAmount,
+                draft.BaseAmount, canEnterBaseAmount);
+            if (pricing.Failure == OtaGalePricingFailure.RateNotConfigured)
                 return UnprocessableEntity(new ApiError("rate_not_configured",
                     "No active amount is configured for this market and receipt type."));
-            var fee = await db.ScalarAsync<decimal>(
-                "SELECT ParvanaFeeAmount FROM dbo.OtaGaleParvanaConfiguration WHERE ConfigurationId=1",
-                cancellationToken: cancellationToken);
-            if (fee is null) return UnprocessableEntity(new ApiError("fee_not_configured", "OTA/Gale fee is not configured."));
-            price = ReceiptPricing.CalculateOtaGale(baseAmount.Value, fee.Value);
+            if (pricing.Failure == OtaGalePricingFailure.BaseAmountRequired)
+                return UnprocessableEntity(new ApiError("manual_amount_required",
+                    "Enter a positive base amount to continue."));
+            if (pricing.Failure == OtaGalePricingFailure.ManualAmountNotAllowed)
+                return StatusCode(StatusCodes.Status403Forbidden,
+                    new ApiError("manual_pricing_forbidden", "Your role cannot enter a manual OTA/Gale amount."));
+            if (pricing.Failure == OtaGalePricingFailure.FeeNotConfigured)
+                return UnprocessableEntity(new ApiError("fee_not_configured", "OTA/Gale fee is not configured."));
+            price = pricing.Price!;
         }
         else if (isPheri)
         {
@@ -119,6 +133,27 @@ public sealed class PaymentsController(
 
         var amountPaise = decimal.ToInt32(decimal.Round(price.TotalAmount * 100m, 0, MidpointRounding.AwayFromZero));
         if (amountPaise <= 0) return UnprocessableEntity(new ApiError("invalid_amount", "The calculated amount is invalid."));
+
+        await using (var claimConnection = await db.OpenAsync(cancellationToken))
+        await using (var claimTransaction = (SqlTransaction)await claimConnection.BeginTransactionAsync(
+                         IsolationLevel.Serializable, cancellationToken))
+        {
+            existingRequest = await requestIdempotency.FindAsync(
+                userId, RequestIdempotencyService.PaymentOrderOperation, idempotencyKey!,
+                claimConnection, claimTransaction, true, cancellationToken);
+            replay = ReplayPaymentOrder(existingRequest, requestHash);
+            if (replay is not null)
+            {
+                await claimTransaction.RollbackAsync(cancellationToken);
+                return replay;
+            }
+
+            await requestIdempotency.InsertAsync(
+                userId, RequestIdempotencyService.PaymentOrderOperation, idempotencyKey!,
+                requestHash, claimConnection, claimTransaction, cancellationToken);
+            await claimTransaction.CommitAsync(cancellationToken);
+        }
+
         var orderReceiptRef = "M" + Guid.NewGuid().ToString("N")[..18];
         using var providerRequest = new HttpRequestMessage(HttpMethod.Post, "https://api.razorpay.com/v1/orders");
         providerRequest.Headers.Authorization = BasicAuth(keyId, keySecret);
@@ -142,16 +177,33 @@ public sealed class PaymentsController(
         var orderId = orderIdNode.GetString()!;
         var draftJson = JsonSerializer.Serialize(new PendingPaymentDraft(draft, type.Name,
             type.AccountHead, isPheri, price, baseAmountOverrideReason));
-        await db.ExecuteAsync(
-            @"INSERT INTO dbo.PendingReceiptPayments(OrderId,UserId,ReceiptDataJson,Status)
-              VALUES(@OrderId,@UserId,@Data,'Pending')",
-            command =>
-            {
-                command.Parameters.Add("@OrderId", SqlDbType.VarChar, 100).Value = orderId;
-                command.Parameters.Add("@UserId", SqlDbType.Int).Value = userId;
-                command.Parameters.Add("@Data", SqlDbType.NVarChar, -1).Value = draftJson;
-            }, cancellationToken: cancellationToken);
-        return Created("", new PaymentOrderDto(orderId, amountPaise, "INR", keyId));
+        var paymentOrder = new PaymentOrderDto(orderId, amountPaise, "INR", keyId);
+        await using var persistenceConnection = await db.OpenAsync(cancellationToken);
+        await using var persistenceTransaction = (SqlTransaction)await persistenceConnection
+            .BeginTransactionAsync(IsolationLevel.Serializable, cancellationToken);
+        try
+        {
+            await db.ExecuteAsync(
+                @"INSERT INTO dbo.PendingReceiptPayments(OrderId,UserId,ReceiptDataJson,Status)
+                  VALUES(@OrderId,@UserId,@Data,'Pending')",
+                command =>
+                {
+                    command.Parameters.Add("@OrderId", SqlDbType.VarChar, 100).Value = orderId;
+                    command.Parameters.Add("@UserId", SqlDbType.Int).Value = userId;
+                    command.Parameters.Add("@Data", SqlDbType.NVarChar, -1).Value = draftJson;
+                }, persistenceConnection, persistenceTransaction, cancellationToken);
+            await requestIdempotency.CompleteAsync(
+                userId, RequestIdempotencyService.PaymentOrderOperation, idempotencyKey!,
+                requestHash, RequestIdempotencyService.SerializeResponse(paymentOrder),
+                persistenceConnection, persistenceTransaction, cancellationToken);
+            await persistenceTransaction.CommitAsync(cancellationToken);
+        }
+        catch
+        {
+            await persistenceTransaction.RollbackAsync(cancellationToken);
+            throw;
+        }
+        return Created("", paymentOrder);
     }
 
     [HttpPost("verify")]
@@ -256,7 +308,7 @@ public sealed class PaymentsController(
                 return Conflict(new ApiError("order_already_processed", "This order cannot be processed again."));
             }
 
-            var creator = new ApiController(db, access, configuration, clients)
+            var creator = new ApiController(db, access, otaGalePricing, requestIdempotency, configuration, clients)
             {
                 ControllerContext = new ControllerContext { HttpContext = HttpContext }
             };
@@ -285,6 +337,21 @@ public sealed class PaymentsController(
                 await transaction.RollbackAsync(CancellationToken.None);
             throw;
         }
+    }
+
+    private IActionResult? ReplayPaymentOrder(IdempotencyRecord? existing, byte[] requestHash)
+    {
+        if (existing is null) return null;
+        if (!RequestIdempotencyService.MatchesRequestHash(existing, requestHash))
+            return Conflict(new ApiError("idempotency_key_reused",
+                "This Idempotency-Key was already used with a different payment request."));
+        if (existing.Status != "Completed" || existing.ResponseJson is null)
+            return Conflict(new ApiError("idempotency_request_in_progress",
+                "The earlier payment order request is still processing."));
+
+        var paymentOrder = RequestIdempotencyService.DeserializeResponse<PaymentOrderDto>(
+            existing.ResponseJson);
+        return Created("", paymentOrder);
     }
 
     private static AuthenticationHeaderValue BasicAuth(string keyId, string secret) =>

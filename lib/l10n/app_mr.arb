@@ -27,6 +27,30 @@
   "marathi": "मराठी",
   "logout": "साइन आउट",
   "retry": "पुन्हा प्रयत्न करा",
+  "receiptOtaAmount": "ओटीए रक्कम",
+  "receiptGaleAmount": "गेल रक्कम",
+  "receiptPheriMainAmount": "मुख्य फेरी परवाना",
+  "receiptBaseAmount": "मूळ रक्कम",
+  "receiptCgst": "सीजीएसटी",
+  "receiptSgst": "एसजीएसटी",
+  "receiptParvanaFee": "परवाना शुल्क",
+  "receiptTotalAmount": "एकूण रक्कम",
+  "receiptManualAmountInfo": "या बाजारासाठी आणि पावती प्रकारासाठी निश्चित रक्कम किंवा सक्रिय दरपत्रक उपलब्ध नाही. मूळ रक्कम स्वतः भरा.",
+  "receiptRateNotConfigured": "या बाजारासाठी आणि पावती प्रकारासाठी सक्रिय निश्चित रक्कम किंवा दरपत्रक उपलब्ध नाही.",
+  "receiptManualPricingForbidden": "तुमच्या भूमिकेला ओटीए/गेल रक्कम स्वतः भरण्याची परवानगी नाही.",
+  "receiptGettingAmount": "निश्चित रक्कम मिळवत आहे…",
+  "receiptRefreshAmount": "रक्कम पुन्हा मिळवा",
+  "receiptPositiveAmountRequired": "धनात्मक रक्कम भरा.",
+  "receiptPheriDetailsPrompt": "निश्चित रक्कम मिळवण्यासाठी फेरीची माहिती पूर्ण करा.",
+  "receiptServerCalculatedAmount": "सर्व्हरने मोजलेली रक्कम",
+  "receiptFinancialYear": "आर्थिक वर्ष: {year}",
+  "@receiptFinancialYear": {
+    "placeholders": {
+      "year": {
+        "type": "String"
+      }
+    }
+  },
   "noData": "नोंदी सापडल्या नाहीत.",
   "apiNotConfigured": "मंडई API पत्ता कॉन्फिगर केलेला नाही.",
   "accessDenied": "ही माहिती पाहण्याची परवानगी नाही."

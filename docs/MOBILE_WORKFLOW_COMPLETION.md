@@ -9,8 +9,17 @@ rebuilding the app.
 
 - OTA/Gale quote fields load in the form immediately after market and type
   selection. The server supplies base, CGST, SGST, configured fee and total.
-- Server quote refreshes when the base amount changes and when the user
-  explicitly refreshes. Stale data is cleared on market/type changes.
+- Manual OTA/Gale base entry is limited to current active Admin/SuperAdmin
+  roles verified by the API against SQL Server. With no fixed amount or active
+  rate card, administrators receive an editable empty field and one
+  informational message; employees remain read-only and cannot continue.
+- The API uses fixed-base-first, then latest active market/type RateCard
+  pricing and retrieves the current fee from configuration row 1. Cash and
+  Razorpay creation independently validate the user-submitted base amount and
+  calculate 9% CGST plus 9% SGST and the live fee server-side.
+- Server quotes refresh when the base amount changes and when the user
+  explicitly refreshes. Stale amounts and breakdowns clear on market/type
+  changes; the responsive form is scrollable and keyboard-safe.
 - OTA/Gale identification is restored as a required field, matching the
   verified source. New OTA/Gale receipts use the entered property number
   instead of a generated placeholder.
@@ -43,6 +52,13 @@ is no direct database connection from Flutter.
   needs an integration test and should not undo payment.
 - There is no payment reconciliation worker or verified business rule for
   pending/cancelled payment recovery.
+- Cash receipt and Razorpay order endpoints now enforce durable idempotency
+  using a required per-user/per-operation request key and payload hash. The
+  additive migration
+  `database/migrations/20261215_receipt_request_idempotency.sql` has been
+  created but not executed; it must be applied before deploying the API
+  changes. An unresolved Razorpay order claim intentionally conflicts on
+  retries to avoid creating a second provider order.
 - Dedicated Bluetooth thermal printing is absent. Current print uses the
   platform printing flow.
 - Marathi localization is partial; several screens still contain hardcoded
@@ -56,12 +72,27 @@ is no direct database connection from Flutter.
 - `lib/features/receipts/presentation/receipt_create_screen.dart`
 - `lib/features/receipts/presentation/receipt_amount_section.dart`
 - `lib/features/receipts/data/receipt_repository.dart`
+- `lib/core/network/api_exception.dart`
+- `lib/l10n/app_en.arb`
+- `lib/l10n/app_mr.arb`
+- `lib/l10n/generated/app_localizations.dart`
+- `lib/l10n/generated/app_localizations_en.dart`
+- `lib/l10n/generated/app_localizations_mr.dart`
 - `api/Mandai.Api/Controllers/ApiController.cs`
 - `api/Mandai.Api/Controllers/PaymentsController.cs`
 - `api/Mandai.Api/Models/Contracts.cs`
+- `api/Mandai.Api/Program.cs`
+- `api/Mandai.Api/Services/AccessService.cs`
+- `api/Mandai.Api/Services/OtaGalePricingService.cs`
 - `api/Mandai.Api/Services/ReceiptPricing.cs`
 - `api/Mandai.Api.Tests/ReceiptPricingTests.cs`
 - `test/features/receipts/receipt_amount_section_test.dart`
+- `test/features/receipts/receipt_create_screen_test.dart`
+- `docs/OTA_GALE_PRICING_GAP_REPORT.md`
+- `docs/OTA_GALE_IMPLEMENTATION.md`
+- `docs/ORIGINAL_VS_MOBILE_GAP_ANALYSIS.md`
+- `docs/MOBILE_WORKFLOW_COMPLETION.md`
+- `docs/MOBILE_TEST_REPORT.md`
 
 No reference-repository files, production schema, or provider credentials were
 changed. See [the comparison](ORIGINAL_VS_MOBILE_GAP_ANALYSIS.md),

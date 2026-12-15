@@ -91,6 +91,63 @@ class AppLocalizationsMr extends AppLocalizations {
   String get retry => 'पुन्हा प्रयत्न करा';
 
   @override
+  String get receiptOtaAmount => 'ओटीए रक्कम';
+
+  @override
+  String get receiptGaleAmount => 'गेल रक्कम';
+
+  @override
+  String get receiptPheriMainAmount => 'मुख्य फेरी परवाना';
+
+  @override
+  String get receiptBaseAmount => 'मूळ रक्कम';
+
+  @override
+  String get receiptCgst => 'सीजीएसटी';
+
+  @override
+  String get receiptSgst => 'एसजीएसटी';
+
+  @override
+  String get receiptParvanaFee => 'परवाना शुल्क';
+
+  @override
+  String get receiptTotalAmount => 'एकूण रक्कम';
+
+  @override
+  String get receiptManualAmountInfo =>
+      'या बाजारासाठी आणि पावती प्रकारासाठी निश्चित रक्कम किंवा सक्रिय दरपत्रक उपलब्ध नाही. मूळ रक्कम स्वतः भरा.';
+
+  @override
+  String get receiptRateNotConfigured =>
+      'या बाजारासाठी आणि पावती प्रकारासाठी सक्रिय निश्चित रक्कम किंवा दरपत्रक उपलब्ध नाही.';
+
+  @override
+  String get receiptManualPricingForbidden =>
+      'तुमच्या भूमिकेला ओटीए/गेल रक्कम स्वतः भरण्याची परवानगी नाही.';
+
+  @override
+  String get receiptGettingAmount => 'निश्चित रक्कम मिळवत आहे…';
+
+  @override
+  String get receiptRefreshAmount => 'रक्कम पुन्हा मिळवा';
+
+  @override
+  String get receiptPositiveAmountRequired => 'धनात्मक रक्कम भरा.';
+
+  @override
+  String get receiptPheriDetailsPrompt =>
+      'निश्चित रक्कम मिळवण्यासाठी फेरीची माहिती पूर्ण करा.';
+
+  @override
+  String get receiptServerCalculatedAmount => 'सर्व्हरने मोजलेली रक्कम';
+
+  @override
+  String receiptFinancialYear(String year) {
+    return 'आर्थिक वर्ष: $year';
+  }
+
+  @override
   String get noData => 'नोंदी सापडल्या नाहीत.';
 
   @override

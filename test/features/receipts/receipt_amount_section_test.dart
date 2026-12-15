@@ -1,18 +1,39 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
 
+import 'package:mandai/l10n/generated/app_localizations.dart';
 import 'package:mandai/features/receipts/data/receipt_repository.dart';
 import 'package:mandai/features/receipts/data/receipt_type_repository.dart';
 import 'package:mandai/features/receipts/presentation/receipt_amount_section.dart';
 
 void main() {
+  test('manual quote response retains server permission and live fee', () {
+    final quote = ReceiptQuote.fromJson({
+      'marketId': 1,
+      'receiptTypeId': 2,
+      'financialYear': '2026-27',
+      'baseAmount': null,
+      'cgstAmount': null,
+      'sgstAmount': null,
+      'parvanaFeeAmount': 12.34,
+      'totalAmount': null,
+      'canEnterBaseAmount': true,
+      'requiresManualAmount': true,
+    });
+
+    expect(quote.hasCompleteBreakdown, isFalse);
+    expect(quote.canEnterBaseAmount, isTrue);
+    expect(quote.requiresManualAmount, isTrue);
+    expect(quote.parvanaFeeAmount, 12.34);
+  });
+
   testWidgets('receipt type selection updates the visible amount section', (
     tester,
   ) async {
     final controller = TextEditingController();
     addTearDown(controller.dispose);
     await tester.pumpWidget(
-      MaterialApp(home: _ReceiptAmountHarness(controller: controller)),
+      _testApp(home: _ReceiptAmountHarness(controller: controller)),
     );
 
     expect(find.text('OTA amount *'), findsOneWidget);
@@ -34,7 +55,7 @@ void main() {
     final controller = TextEditingController();
     addTearDown(controller.dispose);
     await tester.pumpWidget(
-      MaterialApp(
+      _testApp(
         home: _ReceiptAmountHarness(
           controller: controller,
           initialType: const ReceiptType(
@@ -50,7 +71,74 @@ void main() {
     expect(find.text('Parvana fee'), findsNothing);
     expect(find.text('₹450.00'), findsNWidgets(2));
   });
+
+  testWidgets(
+    'manual OTA/Gale state allows admins and shows one info message',
+    (tester) async {
+      final controller = TextEditingController();
+      addTearDown(controller.dispose);
+      await tester.pumpWidget(
+        _testApp(
+          home: _ManualAmountHarness(
+            controller: controller,
+            canEnterBaseAmount: true,
+          ),
+        ),
+      );
+
+      final amountField = tester.widget<EditableText>(
+        find.descendant(
+          of: find.byKey(const Key('receipt-base-amount')),
+          matching: find.byType(EditableText),
+        ),
+      );
+      expect(amountField.readOnly, isFalse);
+      expect(
+        find.textContaining('No fixed amount or active rate card'),
+        findsOneWidget,
+      );
+      expect(find.text('Parvana fee'), findsOneWidget);
+      expect(find.text('Total amount'), findsNothing);
+    },
+  );
+
+  testWidgets('missing OTA/Gale configuration is read-only for employees', (
+    tester,
+  ) async {
+    final controller = TextEditingController();
+    addTearDown(controller.dispose);
+    await tester.pumpWidget(
+      _testApp(
+        home: _ManualAmountHarness(
+          controller: controller,
+          canEnterBaseAmount: false,
+          errorMessage: 'No active fixed amount or rate card exists for this market and receipt type.',
+        ),
+      ),
+    );
+
+    final amountField = tester.widget<EditableText>(
+      find.descendant(
+        of: find.byKey(const Key('receipt-base-amount')),
+        matching: find.byType(EditableText),
+      ),
+    );
+    expect(amountField.readOnly, isTrue);
+    expect(
+      find.text(
+        'No active fixed amount or rate card exists for this market and receipt type.',
+      ),
+      findsOneWidget,
+    );
+    expect(find.byIcon(Icons.refresh), findsOneWidget);
+  });
 }
+
+MaterialApp _testApp({required Widget home}) => MaterialApp(
+  localizationsDelegates: AppLocalizations.localizationsDelegates,
+  supportedLocales: AppLocalizations.supportedLocales,
+  home: home,
+);
 
 class _ReceiptAmountHarness extends StatefulWidget {
   const _ReceiptAmountHarness({
@@ -108,6 +196,46 @@ class _ReceiptAmountHarnessState extends State<_ReceiptAmountHarness> {
           isLoading: false,
           errorMessage: null,
           baseAmountEditable: true,
+          canEnterBaseAmount: true,
+          requiresManualAmount: false,
+          configuredParvanaFeeAmount: 5,
+          onAmountChanged: (_) {},
+          onRetry: () {},
+        ),
+      ],
+    ),
+  );
+}
+
+class _ManualAmountHarness extends StatelessWidget {
+  const _ManualAmountHarness({
+    required this.controller,
+    required this.canEnterBaseAmount,
+    this.errorMessage,
+  });
+
+  final TextEditingController controller;
+  final bool canEnterBaseAmount;
+  final String? errorMessage;
+
+  @override
+  Widget build(BuildContext context) => Scaffold(
+    body: ListView(
+      children: [
+        ReceiptAmountSection(
+          type: const ReceiptType(
+            receiptTypeId: 2,
+            typeName: 'Gale',
+            fixedBaseAmount: null,
+          ),
+          controller: controller,
+          quote: null,
+          isLoading: false,
+          errorMessage: errorMessage,
+          baseAmountEditable: canEnterBaseAmount,
+          canEnterBaseAmount: canEnterBaseAmount,
+          requiresManualAmount: canEnterBaseAmount,
+          configuredParvanaFeeAmount: canEnterBaseAmount ? 12.34 : null,
           onAmountChanged: (_) {},
           onRetry: () {},
         ),

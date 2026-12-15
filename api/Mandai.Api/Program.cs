@@ -31,6 +31,8 @@ builder.Services.AddSingleton<SqlDatabase>();
 builder.Services.AddSingleton<TokenService>();
 builder.Services.AddSingleton<OtpService>();
 builder.Services.AddSingleton<AccessService>();
+builder.Services.AddScoped<IOtaGalePricingService, OtaGalePricingService>();
+builder.Services.AddScoped<IRequestIdempotencyService, RequestIdempotencyService>();
 
 var jwtKey = builder.Configuration["Jwt:SigningKey"];
 if (string.IsNullOrWhiteSpace(jwtKey) || Encoding.UTF8.GetByteCount(jwtKey) < 32)

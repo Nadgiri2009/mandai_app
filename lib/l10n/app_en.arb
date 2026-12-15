@@ -27,6 +27,30 @@
   "marathi": "मराठी",
   "logout": "Sign out",
   "retry": "Retry",
+  "receiptOtaAmount": "OTA amount",
+  "receiptGaleAmount": "Gale amount",
+  "receiptPheriMainAmount": "Main Pheri Parvana",
+  "receiptBaseAmount": "Base amount",
+  "receiptCgst": "CGST",
+  "receiptSgst": "SGST",
+  "receiptParvanaFee": "Parvana fee",
+  "receiptTotalAmount": "Total amount",
+  "receiptManualAmountInfo": "No fixed amount or active rate card is configured. Enter the base amount manually.",
+  "receiptRateNotConfigured": "No active fixed amount or rate card exists for this market and receipt type.",
+  "receiptManualPricingForbidden": "Your role cannot enter a manual OTA/Gale amount.",
+  "receiptGettingAmount": "Getting the configured amount…",
+  "receiptRefreshAmount": "Refresh amount",
+  "receiptPositiveAmountRequired": "Enter a positive amount.",
+  "receiptPheriDetailsPrompt": "Complete the Pheri details to load the configured amount.",
+  "receiptServerCalculatedAmount": "Server-calculated amount",
+  "receiptFinancialYear": "Financial year: {year}",
+  "@receiptFinancialYear": {
+    "placeholders": {
+      "year": {
+        "type": "String"
+      }
+    }
+  },
   "noData": "No records found.",
   "apiNotConfigured": "The Mandai API address has not been configured.",
   "accessDenied": "You do not have permission to view this information."

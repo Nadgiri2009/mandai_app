@@ -52,22 +52,34 @@ class ReceiptQuote {
     required this.parvanaFeeAmount,
     required this.totalAmount,
     required this.financialYear,
+    this.canEnterBaseAmount = false,
+    this.requiresManualAmount = false,
   });
 
-  final double baseAmount;
-  final double cgstAmount;
-  final double sgstAmount;
+  final double? baseAmount;
+  final double? cgstAmount;
+  final double? sgstAmount;
   final double parvanaFeeAmount;
-  final double totalAmount;
+  final double? totalAmount;
   final String financialYear;
+  final bool canEnterBaseAmount;
+  final bool requiresManualAmount;
+
+  bool get hasCompleteBreakdown =>
+      baseAmount != null &&
+      cgstAmount != null &&
+      sgstAmount != null &&
+      totalAmount != null;
 
   factory ReceiptQuote.fromJson(Map<String, dynamic> json) => ReceiptQuote(
-    baseAmount: _requiredDouble(json, 'baseAmount'),
-    cgstAmount: _requiredDouble(json, 'cgstAmount'),
-    sgstAmount: _requiredDouble(json, 'sgstAmount'),
+    baseAmount: _optionalDouble(json, 'baseAmount'),
+    cgstAmount: _optionalDouble(json, 'cgstAmount'),
+    sgstAmount: _optionalDouble(json, 'sgstAmount'),
     parvanaFeeAmount: _requiredDouble(json, 'parvanaFeeAmount'),
-    totalAmount: _requiredDouble(json, 'totalAmount'),
+    totalAmount: _optionalDouble(json, 'totalAmount'),
     financialYear: _requiredString(json, 'financialYear'),
+    canEnterBaseAmount: json['canEnterBaseAmount'] == true,
+    requiresManualAmount: json['requiresManualAmount'] == true,
   );
 }
 
@@ -227,10 +239,14 @@ class ReceiptRepository {
     return ReceiptQuote.fromJson(data);
   }
 
-  Future<ReceiptCreated> createCash(ReceiptDraft draft) async {
+  Future<ReceiptCreated> createCash(
+    ReceiptDraft draft, {
+    required String idempotencyKey,
+  }) async {
     final response = await _apiClient.post<Map<String, dynamic>>(
       '/api/v1/receipts',
       data: draft.toJson(),
+      options: Options(headers: {'Idempotency-Key': idempotencyKey}),
     );
     final data = response.data;
     if (data == null) {
@@ -328,6 +344,13 @@ double _requiredDouble(Map<String, dynamic> json, String key) {
   final value = json[key];
   if (value is num) return value.toDouble();
   throw FormatException('The receipt response is missing $key.');
+}
+
+double? _optionalDouble(Map<String, dynamic> json, String key) {
+  final value = json[key];
+  if (value == null) return null;
+  if (value is num) return value.toDouble();
+  throw FormatException('The receipt response has an invalid $key.');
 }
 
 String _requiredString(Map<String, dynamic> json, String key) {

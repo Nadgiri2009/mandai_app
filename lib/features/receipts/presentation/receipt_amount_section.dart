@@ -1,6 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 
+import '../../../l10n/generated/app_localizations.dart';
 import '../data/receipt_repository.dart';
 import '../data/receipt_type_repository.dart';
 
@@ -12,6 +13,9 @@ class ReceiptAmountSection extends StatelessWidget {
     required this.isLoading,
     required this.errorMessage,
     required this.baseAmountEditable,
+    required this.canEnterBaseAmount,
+    required this.requiresManualAmount,
+    required this.configuredParvanaFeeAmount,
     required this.onAmountChanged,
     required this.onRetry,
     super.key,
@@ -23,16 +27,25 @@ class ReceiptAmountSection extends StatelessWidget {
   final bool isLoading;
   final String? errorMessage;
   final bool baseAmountEditable;
+  final bool canEnterBaseAmount;
+  final bool requiresManualAmount;
+  final double? configuredParvanaFeeAmount;
   final ValueChanged<String> onAmountChanged;
   final VoidCallback onRetry;
 
   @override
   Widget build(BuildContext context) {
+    final l10n = AppLocalizations.of(context)!;
     final title = type.isPheriParvana
-        ? 'Main Pheri Parvana'
+        ? l10n.receiptPheriMainAmount
         : type.typeName.trim().toLowerCase() == 'ota'
-        ? 'OTA amount'
-        : 'Gale amount';
+        ? l10n.receiptOtaAmount
+        : l10n.receiptGaleAmount;
+    final completeQuote =
+        quote?.baseAmount != null &&
+        quote?.cgstAmount != null &&
+        quote?.sgstAmount != null &&
+        quote?.totalAmount != null;
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -43,11 +56,15 @@ class ReceiptAmountSection extends StatelessWidget {
           readOnly: !baseAmountEditable,
           keyboardType: const TextInputType.numberWithOptions(decimal: true),
           inputFormatters: [const _CurrencyAmountFormatter()],
-          decoration: InputDecoration(labelText: '$title *', prefixText: '₹ '),
+          autovalidateMode: AutovalidateMode.onUserInteraction,
+          decoration: InputDecoration(
+            labelText: '$title *',
+            prefixText: '₹ ',
+          ),
           validator: (value) {
             final amount = double.tryParse(value?.trim() ?? '');
             if (amount == null || amount <= 0 || amount > 9999999999.99) {
-              return 'Enter a positive amount.';
+              return l10n.receiptPositiveAmountRequired;
             }
             return null;
           },
@@ -55,45 +72,51 @@ class ReceiptAmountSection extends StatelessWidget {
         ),
         const SizedBox(height: 8),
         if (isLoading)
-          const Padding(
-            padding: EdgeInsets.symmetric(vertical: 8),
+          Padding(
+            padding: const EdgeInsets.symmetric(vertical: 8),
             child: Row(
               children: [
-                SizedBox(
+                const SizedBox(
                   width: 18,
                   height: 18,
                   child: CircularProgressIndicator(strokeWidth: 2),
                 ),
-                SizedBox(width: 10),
-                Expanded(child: Text('Getting the configured amount…')),
+                const SizedBox(width: 10),
+                Expanded(child: Text(l10n.receiptGettingAmount)),
               ],
             ),
           )
-        else if (errorMessage != null)
-          Row(
-            children: [
-              Expanded(
-                child: Text(
-                  errorMessage!,
-                  style: TextStyle(color: Theme.of(context).colorScheme.error),
-                ),
-              ),
-              TextButton.icon(
-                onPressed: onRetry,
-                icon: const Icon(Icons.refresh),
-                label: const Text('Retry'),
-              ),
-            ],
-          )
-        else if (quote != null) ...[
-          _AmountLine(label: 'CGST', amount: quote!.cgstAmount),
-          _AmountLine(label: 'SGST', amount: quote!.sgstAmount),
-          if (!type.isPheriParvana && quote!.parvanaFeeAmount != 0)
-            _AmountLine(label: 'Parvana fee', amount: quote!.parvanaFeeAmount),
+        else if (errorMessage != null) ...[
+          Text(
+            errorMessage!,
+            style: TextStyle(color: Theme.of(context).colorScheme.error),
+          ),
+          Align(
+            alignment: AlignmentDirectional.centerEnd,
+            child: TextButton.icon(
+              onPressed: onRetry,
+              icon: const Icon(Icons.refresh),
+              label: Text(l10n.retry),
+            ),
+          ),
+        ] else if (completeQuote) ...[
+          _AmountLine(
+            label: type.isPheriParvana
+                ? l10n.receiptPheriMainAmount
+                : l10n.receiptBaseAmount,
+            amount: quote!.baseAmount!,
+          ),
+          _AmountLine(label: l10n.receiptCgst, amount: quote!.cgstAmount!),
+          _AmountLine(label: l10n.receiptSgst, amount: quote!.sgstAmount!),
+          if (!type.isPheriParvana)
+            _AmountLine(
+              label: l10n.receiptParvanaFee,
+              amount: quote!.parvanaFeeAmount,
+            ),
           const Divider(height: 20),
           _AmountLine(
-            label: 'Total amount',
-            amount: quote!.totalAmount,
+            label: l10n.receiptTotalAmount,
+            amount: quote!.totalAmount!,
             isTotal: true,
           ),
           Align(
@@ -101,20 +124,39 @@ class ReceiptAmountSection extends StatelessWidget {
             child: TextButton.icon(
               onPressed: isLoading ? null : onRetry,
               icon: const Icon(Icons.refresh),
-              label: const Text('Refresh amount'),
+              label: Text(l10n.receiptRefreshAmount),
             ),
           ),
+        ] else if (type.isOtaGale &&
+            canEnterBaseAmount &&
+            requiresManualAmount) ...[
+          Text(
+            l10n.receiptManualAmountInfo,
+            style: TextStyle(color: Theme.of(context).colorScheme.secondary),
+          ),
+          if (configuredParvanaFeeAmount != null)
+            _AmountLine(
+              label: l10n.receiptParvanaFee,
+              amount: configuredParvanaFeeAmount!,
+            ),
         ] else if (type.isPheriParvana)
           const Padding(
             padding: EdgeInsets.symmetric(vertical: 8),
-            child: Text(
-              'Complete the Pheri details to load the configured amount.',
-            ),
+            child: _PheriDetailsPrompt(),
           ),
         const SizedBox(height: 12),
       ],
     );
   }
+}
+
+class _PheriDetailsPrompt extends StatelessWidget {
+  const _PheriDetailsPrompt();
+
+  @override
+  Widget build(BuildContext context) => Text(
+    AppLocalizations.of(context)!.receiptPheriDetailsPrompt,
+  );
 }
 
 class _CurrencyAmountFormatter extends TextInputFormatter {

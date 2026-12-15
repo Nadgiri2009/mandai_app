@@ -61,5 +61,9 @@ public sealed record AuditLogDto(long AuditLogId, DateTime Timestamp, string? Us
 public sealed record PagedResponse<T>(IReadOnlyList<T> Items, int TotalCount, int Page, int PageSize);
 public sealed record ApiError(string Code, string Message);
 public sealed record ReceiptQuoteDto(int MarketId, int ReceiptTypeId, string FinancialYear,
-    decimal BaseAmount, decimal CgstAmount, decimal SgstAmount, decimal ParvanaFeeAmount, decimal TotalAmount);
+    decimal? BaseAmount, decimal? CgstAmount, decimal? SgstAmount, decimal ParvanaFeeAmount, decimal? TotalAmount)
+{
+    public bool CanEnterBaseAmount { get; init; }
+    public bool RequiresManualAmount { get; init; }
+}
 public sealed record PaymentOrderDto(string OrderId, int AmountInPaise, string Currency, string KeyId);

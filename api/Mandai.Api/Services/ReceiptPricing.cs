@@ -3,6 +3,23 @@ namespace Mandai.Api.Services;
 public sealed record ReceiptPrice(decimal BaseAmount, decimal CgstAmount, decimal SgstAmount,
     decimal ParvanaFeeAmount, decimal TotalAmount);
 
+public enum OtaGalePricingFailure
+{
+    None,
+    RateNotConfigured,
+    BaseAmountRequired,
+    ManualAmountNotAllowed,
+    FeeNotConfigured
+}
+
+public sealed record OtaGalePricingResult(
+    ReceiptPrice? Price,
+    decimal? ConfiguredBaseAmount,
+    decimal? ParvanaFeeAmount,
+    bool CanEnterBaseAmount,
+    bool RequiresManualAmount,
+    OtaGalePricingFailure Failure);
+
 public enum PheriPricingFailure
 {
     None,
@@ -26,6 +43,56 @@ public static class ReceiptPricing
         var sgst = Math.Round(baseAmount * 9m / 100m, 2, MidpointRounding.ToEven);
         return new ReceiptPrice(baseAmount, cgst, sgst, parvanaFee,
             baseAmount + cgst + sgst + parvanaFee);
+    }
+
+    public static OtaGalePricingResult ResolveOtaGale(
+        decimal? fixedBaseAmount,
+        decimal? activeRateCardAmount,
+        decimal? parvanaFee,
+        decimal? requestedBaseAmount,
+        bool canEnterBaseAmount)
+    {
+        var configuredBaseAmount = fixedBaseAmount ?? activeRateCardAmount;
+        var requiresManualAmount = configuredBaseAmount is null or <= 0m;
+        if (parvanaFee is null or < 0m)
+        {
+            return new OtaGalePricingResult(null, configuredBaseAmount, parvanaFee,
+                canEnterBaseAmount, requiresManualAmount, OtaGalePricingFailure.FeeNotConfigured);
+        }
+
+        if (requestedBaseAmount.HasValue &&
+            !canEnterBaseAmount &&
+            (requiresManualAmount || requestedBaseAmount.Value != configuredBaseAmount))
+        {
+            return new OtaGalePricingResult(null, configuredBaseAmount, parvanaFee,
+                false, requiresManualAmount, requiresManualAmount
+                    ? OtaGalePricingFailure.RateNotConfigured
+                    : OtaGalePricingFailure.ManualAmountNotAllowed);
+        }
+
+        var baseAmount = requestedBaseAmount ??
+            (requiresManualAmount ? null : configuredBaseAmount);
+        if (baseAmount is null)
+        {
+            return new OtaGalePricingResult(null, configuredBaseAmount, parvanaFee,
+                canEnterBaseAmount, requiresManualAmount, canEnterBaseAmount
+                    ? OtaGalePricingFailure.BaseAmountRequired
+                    : OtaGalePricingFailure.RateNotConfigured);
+        }
+
+        if (!IsValidBaseAmount(baseAmount))
+        {
+            return new OtaGalePricingResult(null, configuredBaseAmount, parvanaFee,
+                canEnterBaseAmount, requiresManualAmount, OtaGalePricingFailure.BaseAmountRequired);
+        }
+
+        return new OtaGalePricingResult(
+            CalculateOtaGale(baseAmount.Value, parvanaFee.Value),
+            configuredBaseAmount,
+            parvanaFee,
+            canEnterBaseAmount,
+            requiresManualAmount,
+            OtaGalePricingFailure.None);
     }
 
     public static ReceiptPrice CalculatePheri(decimal baseAmount, decimal cgst, decimal sgst) =>

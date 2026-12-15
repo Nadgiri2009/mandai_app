@@ -41,6 +41,82 @@ public sealed class ReceiptPricingTests
     }
 
     [Fact]
+    public void OtaGalePricing_AdminWithoutConfiguredRateCanEnterManualAmount()
+    {
+        var result = ReceiptPricing.ResolveOtaGale(null, null, 12.34m, null, true);
+
+        Assert.Equal(OtaGalePricingFailure.BaseAmountRequired, result.Failure);
+        Assert.Null(result.Price);
+        Assert.True(result.CanEnterBaseAmount);
+        Assert.True(result.RequiresManualAmount);
+        Assert.Equal(12.34m, result.ParvanaFeeAmount);
+    }
+
+    [Fact]
+    public void OtaGalePricing_AdminManualAmountUsesLiveFeeAndServerTaxRates()
+    {
+        var result = ReceiptPricing.ResolveOtaGale(null, null, 12.34m, 100m, true);
+
+        Assert.Equal(OtaGalePricingFailure.None, result.Failure);
+        Assert.Equal(new ReceiptPrice(100m, 9m, 9m, 12.34m, 130.34m), result.Price);
+        Assert.True(result.RequiresManualAmount);
+    }
+
+    [Fact]
+    public void OtaGalePricing_EmployeeWithoutConfiguredRateCannotEnterManualAmount()
+    {
+        var result = ReceiptPricing.ResolveOtaGale(null, null, 12.34m, null, false);
+
+        Assert.Equal(OtaGalePricingFailure.RateNotConfigured, result.Failure);
+        Assert.Null(result.Price);
+        Assert.False(result.CanEnterBaseAmount);
+    }
+
+    [Fact]
+    public void OtaGalePricing_FixedAmountPrecedesRateCard()
+    {
+        var result = ReceiptPricing.ResolveOtaGale(125m, 250m, 0m, null, false);
+
+        Assert.Equal(OtaGalePricingFailure.None, result.Failure);
+        Assert.Equal(125m, result.Price?.BaseAmount);
+        Assert.Equal(0m, result.Price?.ParvanaFeeAmount);
+    }
+
+    [Fact]
+    public void OtaGalePricing_EmployeeCannotOverrideConfiguredRate()
+    {
+        var result = ReceiptPricing.ResolveOtaGale(null, 250m, 10m, 100m, false);
+
+        Assert.Equal(OtaGalePricingFailure.ManualAmountNotAllowed, result.Failure);
+        Assert.Null(result.Price);
+    }
+
+    [Fact]
+    public void OtaGalePricing_UsesRateCardWhenFixedAmountIsNull()
+    {
+        var result = ReceiptPricing.ResolveOtaGale(null, 250m, 10m, null, false);
+
+        Assert.Equal(OtaGalePricingFailure.None, result.Failure);
+        Assert.Equal(250m, result.Price?.BaseAmount);
+    }
+
+    [Fact]
+    public void OtaGaleManualQuote_SerializesFeeAndManualEntryStateWithoutAmounts()
+    {
+        var quote = new ReceiptQuoteDto(1, 2, "2026-27", null, null, null, 12.34m, null)
+        {
+            CanEnterBaseAmount = true,
+            RequiresManualAmount = true
+        };
+        var json = JsonSerializer.Serialize(quote, new JsonSerializerOptions(JsonSerializerDefaults.Web));
+
+        Assert.Contains("\"baseAmount\":null", json);
+        Assert.Contains("\"parvanaFeeAmount\":12.34", json);
+        Assert.Contains("\"canEnterBaseAmount\":true", json);
+        Assert.Contains("\"requiresManualAmount\":true", json);
+    }
+
+    [Fact]
     public void PheriPrice_UsesLegacyDefaultsWhenFixedBaseIsNotConfigured()
     {
         var result = ReceiptPricing.CalculatePheri(null, null, null, null, false);

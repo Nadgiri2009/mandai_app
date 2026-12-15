@@ -257,6 +257,108 @@ abstract class AppLocalizations {
   /// **'Retry'**
   String get retry;
 
+  /// No description provided for @receiptOtaAmount.
+  ///
+  /// In en, this message translates to:
+  /// **'OTA amount'**
+  String get receiptOtaAmount;
+
+  /// No description provided for @receiptGaleAmount.
+  ///
+  /// In en, this message translates to:
+  /// **'Gale amount'**
+  String get receiptGaleAmount;
+
+  /// No description provided for @receiptPheriMainAmount.
+  ///
+  /// In en, this message translates to:
+  /// **'Main Pheri Parvana'**
+  String get receiptPheriMainAmount;
+
+  /// No description provided for @receiptBaseAmount.
+  ///
+  /// In en, this message translates to:
+  /// **'Base amount'**
+  String get receiptBaseAmount;
+
+  /// No description provided for @receiptCgst.
+  ///
+  /// In en, this message translates to:
+  /// **'CGST'**
+  String get receiptCgst;
+
+  /// No description provided for @receiptSgst.
+  ///
+  /// In en, this message translates to:
+  /// **'SGST'**
+  String get receiptSgst;
+
+  /// No description provided for @receiptParvanaFee.
+  ///
+  /// In en, this message translates to:
+  /// **'Parvana fee'**
+  String get receiptParvanaFee;
+
+  /// No description provided for @receiptTotalAmount.
+  ///
+  /// In en, this message translates to:
+  /// **'Total amount'**
+  String get receiptTotalAmount;
+
+  /// No description provided for @receiptManualAmountInfo.
+  ///
+  /// In en, this message translates to:
+  /// **'No fixed amount or active rate card is configured. Enter the base amount manually.'**
+  String get receiptManualAmountInfo;
+
+  /// No description provided for @receiptRateNotConfigured.
+  ///
+  /// In en, this message translates to:
+  /// **'No active fixed amount or rate card exists for this market and receipt type.'**
+  String get receiptRateNotConfigured;
+
+  /// No description provided for @receiptManualPricingForbidden.
+  ///
+  /// In en, this message translates to:
+  /// **'Your role cannot enter a manual OTA/Gale amount.'**
+  String get receiptManualPricingForbidden;
+
+  /// No description provided for @receiptGettingAmount.
+  ///
+  /// In en, this message translates to:
+  /// **'Getting the configured amount…'**
+  String get receiptGettingAmount;
+
+  /// No description provided for @receiptRefreshAmount.
+  ///
+  /// In en, this message translates to:
+  /// **'Refresh amount'**
+  String get receiptRefreshAmount;
+
+  /// No description provided for @receiptPositiveAmountRequired.
+  ///
+  /// In en, this message translates to:
+  /// **'Enter a positive amount.'**
+  String get receiptPositiveAmountRequired;
+
+  /// No description provided for @receiptPheriDetailsPrompt.
+  ///
+  /// In en, this message translates to:
+  /// **'Complete the Pheri details to load the configured amount.'**
+  String get receiptPheriDetailsPrompt;
+
+  /// No description provided for @receiptServerCalculatedAmount.
+  ///
+  /// In en, this message translates to:
+  /// **'Server-calculated amount'**
+  String get receiptServerCalculatedAmount;
+
+  /// No description provided for @receiptFinancialYear.
+  ///
+  /// In en, this message translates to:
+  /// **'Financial year: {year}'**
+  String receiptFinancialYear(String year);
+
   /// No description provided for @noData.
   ///
   /// In en, this message translates to:

@@ -91,6 +91,63 @@ class AppLocalizationsEn extends AppLocalizations {
   String get retry => 'Retry';
 
   @override
+  String get receiptOtaAmount => 'OTA amount';
+
+  @override
+  String get receiptGaleAmount => 'Gale amount';
+
+  @override
+  String get receiptPheriMainAmount => 'Main Pheri Parvana';
+
+  @override
+  String get receiptBaseAmount => 'Base amount';
+
+  @override
+  String get receiptCgst => 'CGST';
+
+  @override
+  String get receiptSgst => 'SGST';
+
+  @override
+  String get receiptParvanaFee => 'Parvana fee';
+
+  @override
+  String get receiptTotalAmount => 'Total amount';
+
+  @override
+  String get receiptManualAmountInfo =>
+      'No fixed amount or active rate card is configured. Enter the base amount manually.';
+
+  @override
+  String get receiptRateNotConfigured =>
+      'No active fixed amount or rate card exists for this market and receipt type.';
+
+  @override
+  String get receiptManualPricingForbidden =>
+      'Your role cannot enter a manual OTA/Gale amount.';
+
+  @override
+  String get receiptGettingAmount => 'Getting the configured amount…';
+
+  @override
+  String get receiptRefreshAmount => 'Refresh amount';
+
+  @override
+  String get receiptPositiveAmountRequired => 'Enter a positive amount.';
+
+  @override
+  String get receiptPheriDetailsPrompt =>
+      'Complete the Pheri details to load the configured amount.';
+
+  @override
+  String get receiptServerCalculatedAmount => 'Server-calculated amount';
+
+  @override
+  String receiptFinancialYear(String year) {
+    return 'Financial year: $year';
+  }
+
+  @override
   String get noData => 'No records found.';
 
   @override
