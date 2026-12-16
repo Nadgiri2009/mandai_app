@@ -108,17 +108,48 @@ class CustomerRepository {
   }) async {
     final response = await _apiClient.get<Map<String, dynamic>>(
       '/api/v1/customers',
-      queryParameters: {
-        'search': query,
-        'page': page,
-        'pageSize': pageSize,
-      },
+      queryParameters: {'search': query, 'page': page, 'pageSize': pageSize},
     );
     final data = response.data;
     if (data == null) {
       throw const FormatException('The customer response was empty.');
     }
     return PagedResult.fromJson(data, Customer.fromJson);
+  }
+
+  Future<PagedResult<Customer>> searchForManagement(
+    String query, {
+    int page = 1,
+    int pageSize = 50,
+  }) async {
+    final parameters = <String, dynamic>{'page': page, 'pageSize': pageSize};
+    if (query.trim().isNotEmpty) parameters['query'] = query.trim();
+    final response = await _apiClient.get<Map<String, dynamic>>(
+      '/api/v1/masters/customers',
+      queryParameters: parameters,
+    );
+    final data = response.data;
+    if (data == null) {
+      throw const FormatException(
+        'The customer management response was empty.',
+      );
+    }
+    return PagedResult.fromJson(data, Customer.fromJson);
+  }
+
+  Future<void> create(Map<String, dynamic> values) async {
+    await _apiClient.post<dynamic>('/api/v1/masters/customers', data: values);
+  }
+
+  Future<void> update(int customerId, Map<String, dynamic> values) async {
+    await _apiClient.put<dynamic>(
+      '/api/v1/masters/customers/$customerId',
+      data: values,
+    );
+  }
+
+  Future<void> delete(int customerId) async {
+    await _apiClient.delete<dynamic>('/api/v1/masters/customers/$customerId');
   }
 
   Future<CustomerDetails> details(int customerId) async {
@@ -142,12 +173,16 @@ List<T> _requiredList<T>(
   if (raw is! List) {
     throw FormatException('The customer response is missing $key.');
   }
-  return raw.map((item) {
-    if (item is! Map<String, dynamic>) {
-      throw FormatException('The customer response has an invalid $key item.');
-    }
-    return parse(item);
-  }).toList(growable: false);
+  return raw
+      .map((item) {
+        if (item is! Map<String, dynamic>) {
+          throw FormatException(
+            'The customer response has an invalid $key item.',
+          );
+        }
+        return parse(item);
+      })
+      .toList(growable: false);
 }
 
 int _requiredInt(Map<String, dynamic> json, String key) {

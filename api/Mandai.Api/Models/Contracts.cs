@@ -1,3 +1,5 @@
+using System.ComponentModel.DataAnnotations;
+
 namespace Mandai.Api.Models;
 
 public sealed record RequestOtpRequest(string MobileNumber);
@@ -11,9 +13,113 @@ public sealed record TokenResponse(string AccessToken, string RefreshToken, Auth
 public sealed record PermissionDto(string Code, string Name);
 public sealed record MarketDto(int MarketId, string MarketCode, string MarketName, string? MarketNameMr,
     string? Address, string? Ward, bool IsActive);
+/// <summary>Payload for creating a market master record.</summary>
+public sealed record CreateMarketRequest
+{
+    [Required, StringLength(10, MinimumLength = 1)]
+    public required string MarketCode { get; init; }
+
+    [Required, StringLength(150, MinimumLength = 1)]
+    public required string MarketName { get; init; }
+
+    [StringLength(150)]
+    public string? MarketNameMr { get; init; }
+
+    [StringLength(300)]
+    public string? Address { get; init; }
+
+    [StringLength(50)]
+    public string? Ward { get; init; }
+}
+/// <summary>Payload for updating a market master record.</summary>
+public sealed record UpdateMarketRequest
+{
+    [Required, StringLength(10, MinimumLength = 1)]
+    public required string MarketCode { get; init; }
+
+    [Required, StringLength(150, MinimumLength = 1)]
+    public required string MarketName { get; init; }
+
+    [StringLength(150)]
+    public string? MarketNameMr { get; init; }
+
+    [StringLength(300)]
+    public string? Address { get; init; }
+
+    [StringLength(50)]
+    public string? Ward { get; init; }
+}
+/// <summary>Employee list item used by administrator search and editing.</summary>
+public sealed record EmployeeManagementDto(int UserId, int EmployeeSerialNo, string FullName,
+    string MobileNumber, string? Email, int RoleId, string RoleName, bool IsActive);
+/// <summary>One employee's current or historical market assignment.</summary>
+public sealed record EmployeeMarketAssignmentDto(int MarketId, string MarketName,
+    bool IsPrimary, bool IsActive, DateOnly AssignedFrom, DateOnly? AssignedTo);
+/// <summary>One market to assign to an employee.</summary>
+public sealed record EmployeeMarketAssignmentInput(int MarketId, bool IsPrimary);
+/// <summary>Complete replacement set for an employee's active market assignments.</summary>
+public sealed record UpdateEmployeeMarketAssignmentsRequest
+{
+    [Required, MaxLength(100)]
+    public required List<EmployeeMarketAssignmentInput> Assignments { get; init; }
+}
+/// <summary>Payload for creating an employee account.</summary>
+public sealed record CreateEmployeeRequest
+{
+    [Required, RegularExpression("^[0-9]{10}$")]
+    public required string MobileNumber { get; init; }
+
+    [Required, StringLength(150, MinimumLength = 1)]
+    public required string FullName { get; init; }
+
+    [StringLength(150)]
+    public string? Email { get; init; }
+
+    [Range(1, int.MaxValue)]
+    public required int RoleId { get; init; }
+}
+/// <summary>Payload for updating an employee account.</summary>
+public sealed record UpdateEmployeeRequest
+{
+    [Required, RegularExpression("^[0-9]{10}$")]
+    public required string MobileNumber { get; init; }
+
+    [Required, StringLength(150, MinimumLength = 1)]
+    public required string FullName { get; init; }
+
+    [StringLength(150)]
+    public string? Email { get; init; }
+
+    [Range(1, int.MaxValue)]
+    public required int RoleId { get; init; }
+}
 public sealed record ReceiptTypeDto(int ReceiptTypeId, string TypeName, decimal? FixedBaseAmount,
     decimal? FixedCgstAmount, decimal? FixedSgstAmount);
 public sealed record CustomerDto(int CustomerId, string FullName, string MobileNumber, string? Email);
+/// <summary>Payload for creating a customer without altering receipt history.</summary>
+public sealed record CreateCustomerRequest
+{
+    [Required, RegularExpression("^[0-9]{10}$")]
+    public required string MobileNumber { get; init; }
+
+    [Required, StringLength(150, MinimumLength = 1)]
+    public required string FullName { get; init; }
+
+    [EmailAddress, StringLength(150)]
+    public string? Email { get; init; }
+}
+/// <summary>Payload for updating a customer's contact details.</summary>
+public sealed record UpdateCustomerRequest
+{
+    [Required, RegularExpression("^[0-9]{10}$")]
+    public required string MobileNumber { get; init; }
+
+    [Required, StringLength(150, MinimumLength = 1)]
+    public required string FullName { get; init; }
+
+    [EmailAddress, StringLength(150)]
+    public string? Email { get; init; }
+}
 public sealed record ReceiptListDto(long ReceiptId, string ReceiptNumber, DateTime IssueDate,
     string CustomerName, string MarketName, string TypeName, string EmployeeName,
     decimal TotalAmount, string PaymentMode, string Status);

@@ -10,6 +10,9 @@ public sealed class AccessService(SqlDatabase db, IConfiguration configuration)
 
     public static string Role(ClaimsPrincipal user) => user.FindFirstValue(ClaimTypes.Role) ?? "";
 
+    public static bool RequiresMarketAssignment(string role) =>
+        role is "Market Officer";
+
     public async Task<bool> IsPricingAdministratorAsync(int userId, CancellationToken cancellationToken) =>
         await db.ScalarAsync<int>(
             @"SELECT COUNT(*) FROM dbo.Users u
@@ -73,7 +76,7 @@ public sealed class AccessService(SqlDatabase db, IConfiguration configuration)
     public async Task<bool> CanAccessMarketAsync(ClaimsPrincipal user, int marketId,
         CancellationToken cancellationToken)
     {
-        if (Role(user) != "Market Officer")
+        if (!RequiresMarketAssignment(Role(user)))
         {
             return true;
         }

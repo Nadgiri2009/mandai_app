@@ -45,7 +45,7 @@ class SplashScreen extends StatelessWidget {
                           'Mandai Management',
                           style: Theme.of(context).textTheme.titleMedium
                               ?.copyWith(
-                                color: AppTheme.brandBlue,
+                                color: AppTheme.brandPurple,
                                 fontWeight: FontWeight.w700,
                                 letterSpacing: 0.2,
                               ),

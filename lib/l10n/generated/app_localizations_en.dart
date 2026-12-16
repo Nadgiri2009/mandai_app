@@ -40,7 +40,208 @@ class AppLocalizationsEn extends AppLocalizations {
   String get customers => 'Customers';
 
   @override
+  String get manageCustomers => 'Manage customers';
+
+  @override
+  String get manageCustomersSubtitle =>
+      'Create, edit and manage customer records';
+
+  @override
+  String get customerSearchHint => 'Name, mobile or email';
+
+  @override
+  String get searchCustomers => 'Search';
+
+  @override
+  String get addCustomer => 'Add customer';
+
+  @override
+  String get editCustomer => 'Edit customer';
+
+  @override
+  String get customerActions => 'Customer actions';
+
+  @override
+  String get deleteUnreferencedCustomer => 'Delete if unreferenced';
+
+  @override
+  String get customerDeleteConfirmation =>
+      'Customers linked to properties or receipts cannot be deleted.';
+
+  @override
+  String get customerNameRequired => 'Enter a customer name.';
+
+  @override
+  String get customerMobileInvalid => 'Enter a valid 10-digit mobile number.';
+
+  @override
+  String get customerEmailInvalid => 'Enter a valid email address.';
+
+  @override
+  String get customerSaved => 'Customer saved.';
+
+  @override
+  String get customerDeleted => 'Customer deleted.';
+
+  @override
+  String get customerLoadFailed => 'Could not load customers.';
+
+  @override
   String get markets => 'Markets';
+
+  @override
+  String get manageMarkets => 'Manage markets';
+
+  @override
+  String get manageMarketsSubtitle => 'Create, edit and deactivate markets';
+
+  @override
+  String get manageEmployees => 'Manage employees';
+
+  @override
+  String get manageEmployeesSubtitle =>
+      'Search, add, edit and deactivate employee accounts';
+
+  @override
+  String get manageEmployeeMarkets => 'Manage market assignments';
+
+  @override
+  String get employeeMarketsSaved => 'Employee market assignments saved.';
+
+  @override
+  String get employeePrimaryMarket => 'Primary market';
+
+  @override
+  String get employeePrimaryMarketHint =>
+      'Choose one selected market as primary.';
+
+  @override
+  String get employeeSelectPrimaryMarket => 'Select one primary market.';
+
+  @override
+  String get employeeNoMarkets => 'No active markets are available.';
+
+  @override
+  String get employees => 'Employees';
+
+  @override
+  String get addEmployee => 'Add employee';
+
+  @override
+  String get editEmployee => 'Edit employee';
+
+  @override
+  String get employeeName => 'Full name';
+
+  @override
+  String get employeeMobile => 'Mobile number';
+
+  @override
+  String get employeeEmail => 'Email (optional)';
+
+  @override
+  String get employeeRole => 'Role';
+
+  @override
+  String get employeeActions => 'Employee actions';
+
+  @override
+  String get employeeSearchHint => 'Search name, mobile, email, ID or role';
+
+  @override
+  String get searchEmployees => 'Search';
+
+  @override
+  String get employeeLoadFailed => 'Could not load employees.';
+
+  @override
+  String get employeeNameRequired => 'Enter the employee\'s full name.';
+
+  @override
+  String get employeeMobileRequired => 'Enter a mobile number.';
+
+  @override
+  String get employeeMobileInvalid => 'Enter a 10-digit mobile number.';
+
+  @override
+  String get employeeRoleRequired => 'Select a role.';
+
+  @override
+  String get noActiveEmployeeRoles => 'No active roles are available.';
+
+  @override
+  String get employeeSaved => 'Employee details saved.';
+
+  @override
+  String get employeeDeactivateConfirmation =>
+      'Deactivate this employee? Existing receipts and audit history will be preserved.';
+
+  @override
+  String get employeeDeactivated => 'Employee deactivated.';
+
+  @override
+  String get employeeActivated => 'Employee reactivated.';
+
+  @override
+  String get activate => 'Activate';
+
+  @override
+  String get previousPage => 'Previous page';
+
+  @override
+  String get nextPage => 'Next page';
+
+  @override
+  String get marketLoadFailed => 'Could not load markets.';
+
+  @override
+  String get createMarket => 'Add market';
+
+  @override
+  String get editMarket => 'Edit market';
+
+  @override
+  String get marketCode => 'Market code';
+
+  @override
+  String get marketName => 'Market name';
+
+  @override
+  String get marketNameMarathi => 'Market name (Marathi)';
+
+  @override
+  String get address => 'Address';
+
+  @override
+  String get ward => 'Ward';
+
+  @override
+  String get save => 'Save';
+
+  @override
+  String get cancel => 'Cancel';
+
+  @override
+  String get deactivate => 'Deactivate';
+
+  @override
+  String get deactivateMarketConfirmation =>
+      'Deactivate this market? Existing receipts and history will be preserved.';
+
+  @override
+  String get marketSaved => 'Market saved.';
+
+  @override
+  String get marketDeactivated => 'Market deactivated.';
+
+  @override
+  String get marketCodeRequired => 'Enter a market code.';
+
+  @override
+  String get marketNameRequired => 'Enter a market name.';
+
+  @override
+  String get inactive => 'Inactive';
 
   @override
   String get reports => 'Reports';
@@ -116,7 +317,15 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get receiptManualAmountInfo =>
-      'No fixed amount or active rate card is configured. Enter the base amount manually.';
+      'Enter the base amount. CGST, SGST and the total are shown separately.';
+
+  @override
+  String get receiptManualEstimateInfo =>
+      'Preview only; the server confirms the final amounts before payment.';
+
+  @override
+  String get receiptManualQuoteUnavailable =>
+      'The server could not confirm this amount. Retry before continuing.';
 
   @override
   String get receiptRateNotConfigured =>

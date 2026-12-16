@@ -40,7 +40,209 @@ class AppLocalizationsMr extends AppLocalizations {
   String get customers => 'ग्राहक';
 
   @override
+  String get manageCustomers => 'ग्राहक व्यवस्थापन';
+
+  @override
+  String get manageCustomersSubtitle =>
+      'ग्राहक नोंदी जोडा, संपादित करा आणि व्यवस्थापित करा';
+
+  @override
+  String get customerSearchHint => 'नाव, मोबाइल किंवा ईमेल';
+
+  @override
+  String get searchCustomers => 'शोधा';
+
+  @override
+  String get addCustomer => 'ग्राहक जोडा';
+
+  @override
+  String get editCustomer => 'ग्राहक संपादित करा';
+
+  @override
+  String get customerActions => 'ग्राहक कृती';
+
+  @override
+  String get deleteUnreferencedCustomer => 'संदर्भ नसल्यास हटवा';
+
+  @override
+  String get customerDeleteConfirmation =>
+      'मालमत्ता किंवा पावत्यांशी जोडलेले ग्राहक हटवता येत नाहीत.';
+
+  @override
+  String get customerNameRequired => 'ग्राहकाचे नाव भरा.';
+
+  @override
+  String get customerMobileInvalid => 'वैध १० अंकी मोबाइल क्रमांक भरा.';
+
+  @override
+  String get customerEmailInvalid => 'वैध ईमेल पत्ता भरा.';
+
+  @override
+  String get customerSaved => 'ग्राहकाची माहिती जतन केली.';
+
+  @override
+  String get customerDeleted => 'ग्राहक हटवला.';
+
+  @override
+  String get customerLoadFailed => 'ग्राहक माहिती लोड करता आली नाही.';
+
+  @override
   String get markets => 'बाजार';
+
+  @override
+  String get manageMarkets => 'बाजार व्यवस्थापन';
+
+  @override
+  String get manageMarketsSubtitle =>
+      'बाजार जोडा, संपादित करा आणि निष्क्रिय करा';
+
+  @override
+  String get manageEmployees => 'कर्मचारी व्यवस्थापन';
+
+  @override
+  String get manageEmployeesSubtitle =>
+      'कर्मचारी शोधा, जोडा, संपादित करा आणि निष्क्रिय करा';
+
+  @override
+  String get manageEmployeeMarkets => 'बाजार नेमणूक व्यवस्थापन';
+
+  @override
+  String get employeeMarketsSaved => 'कर्मचाऱ्याच्या बाजार नेमणुका जतन केल्या.';
+
+  @override
+  String get employeePrimaryMarket => 'प्राथमिक बाजार';
+
+  @override
+  String get employeePrimaryMarketHint =>
+      'निवडलेल्या बाजारांपैकी एक प्राथमिक म्हणून निवडा.';
+
+  @override
+  String get employeeSelectPrimaryMarket => 'एक प्राथमिक बाजार निवडा.';
+
+  @override
+  String get employeeNoMarkets => 'कोणतेही सक्रिय बाजार उपलब्ध नाहीत.';
+
+  @override
+  String get employees => 'कर्मचारी';
+
+  @override
+  String get addEmployee => 'कर्मचारी जोडा';
+
+  @override
+  String get editEmployee => 'कर्मचारी संपादित करा';
+
+  @override
+  String get employeeName => 'पूर्ण नाव';
+
+  @override
+  String get employeeMobile => 'मोबाइल क्रमांक';
+
+  @override
+  String get employeeEmail => 'ईमेल (ऐच्छिक)';
+
+  @override
+  String get employeeRole => 'भूमिका';
+
+  @override
+  String get employeeActions => 'कर्मचारी कृती';
+
+  @override
+  String get employeeSearchHint => 'नाव, मोबाइल, ईमेल, आयडी किंवा भूमिका शोधा';
+
+  @override
+  String get searchEmployees => 'शोधा';
+
+  @override
+  String get employeeLoadFailed => 'कर्मचारी माहिती लोड करता आली नाही.';
+
+  @override
+  String get employeeNameRequired => 'कर्मचाऱ्याचे पूर्ण नाव भरा.';
+
+  @override
+  String get employeeMobileRequired => 'मोबाइल क्रमांक भरा.';
+
+  @override
+  String get employeeMobileInvalid => '१० अंकी मोबाइल क्रमांक भरा.';
+
+  @override
+  String get employeeRoleRequired => 'भूमिका निवडा.';
+
+  @override
+  String get noActiveEmployeeRoles => 'कोणतीही सक्रिय भूमिका उपलब्ध नाही.';
+
+  @override
+  String get employeeSaved => 'कर्मचारी माहिती जतन केली.';
+
+  @override
+  String get employeeDeactivateConfirmation =>
+      'हा कर्मचारी निष्क्रिय करायचा? विद्यमान पावत्या आणि ऑडिट इतिहास जतन केला जाईल.';
+
+  @override
+  String get employeeDeactivated => 'कर्मचारी निष्क्रिय केला.';
+
+  @override
+  String get employeeActivated => 'कर्मचारी पुन्हा सक्रिय केला.';
+
+  @override
+  String get activate => 'सक्रिय करा';
+
+  @override
+  String get previousPage => 'मागील पान';
+
+  @override
+  String get nextPage => 'पुढील पान';
+
+  @override
+  String get marketLoadFailed => 'बाजार लोड करता आले नाहीत.';
+
+  @override
+  String get createMarket => 'बाजार जोडा';
+
+  @override
+  String get editMarket => 'बाजार संपादित करा';
+
+  @override
+  String get marketCode => 'बाजार कोड';
+
+  @override
+  String get marketName => 'बाजाराचे नाव';
+
+  @override
+  String get marketNameMarathi => 'बाजाराचे नाव (मराठी)';
+
+  @override
+  String get address => 'पत्ता';
+
+  @override
+  String get ward => 'प्रभाग';
+
+  @override
+  String get save => 'जतन करा';
+
+  @override
+  String get cancel => 'रद्द करा';
+
+  @override
+  String get deactivate => 'निष्क्रिय करा';
+
+  @override
+  String get deactivateMarketConfirmation =>
+      'हा बाजार निष्क्रिय करायचा? विद्यमान पावत्या आणि इतिहास जतन केला जाईल.';
+
+  @override
+  String get marketSaved => 'बाजार जतन केला.';
+
+  @override
+  String get marketDeactivated => 'बाजार निष्क्रिय केला.';
+
+  @override
+  String get marketCodeRequired => 'बाजार कोड भरा.';
+
+  @override
+  String get marketNameRequired => 'बाजाराचे नाव भरा.';
+
+  @override
+  String get inactive => 'निष्क्रिय';
 
   @override
   String get reports => 'अहवाल';
@@ -116,7 +318,15 @@ class AppLocalizationsMr extends AppLocalizations {
 
   @override
   String get receiptManualAmountInfo =>
-      'या बाजारासाठी आणि पावती प्रकारासाठी निश्चित रक्कम किंवा सक्रिय दरपत्रक उपलब्ध नाही. मूळ रक्कम स्वतः भरा.';
+      'मूळ रक्कम भरा. सीजीएसटी, एसजीएसटी आणि एकूण रक्कम स्वतंत्रपणे दाखवली जाईल.';
+
+  @override
+  String get receiptManualEstimateInfo =>
+      'ही केवळ अंदाजित रक्कम आहे; पेमेंटपूर्वी सर्व्हर अंतिम रक्कम निश्चित करेल.';
+
+  @override
+  String get receiptManualQuoteUnavailable =>
+      'सर्व्हर रक्कम निश्चित करू शकला नाही. पुढे जाण्यापूर्वी पुन्हा प्रयत्न करा.';
 
   @override
   String get receiptRateNotConfigured =>

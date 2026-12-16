@@ -36,9 +36,32 @@ class MarketRepository {
   final ApiClient _apiClient;
 
   Future<List<Market>> list() async {
-    final response = await _apiClient.get<List<dynamic>>(
-      '/api/v1/markets',
+    return _loadMarkets('/api/v1/markets');
+  }
+
+  Future<List<Market>> listForManagement() async {
+    return _loadMarkets('/api/v1/masters/markets');
+  }
+
+  Future<void> create(Map<String, dynamic> values) async {
+    await _apiClient.post<dynamic>('/api/v1/masters/markets', data: values);
+  }
+
+  Future<void> update(int marketId, Map<String, dynamic> values) async {
+    await _apiClient.put<dynamic>(
+      '/api/v1/masters/markets/$marketId',
+      data: values,
     );
+  }
+
+  Future<void> deactivate(int marketId) async {
+    await _apiClient.post<dynamic>(
+      '/api/v1/masters/markets/$marketId/deactivate',
+    );
+  }
+
+  Future<List<Market>> _loadMarkets(String path) async {
+    final response = await _apiClient.get<List<dynamic>>(path);
     final data = response.data;
     if (data == null) {
       throw const FormatException('The market response was empty.');

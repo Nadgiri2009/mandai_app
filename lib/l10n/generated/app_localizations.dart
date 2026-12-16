@@ -155,11 +155,401 @@ abstract class AppLocalizations {
   /// **'Customers'**
   String get customers;
 
+  /// No description provided for @manageCustomers.
+  ///
+  /// In en, this message translates to:
+  /// **'Manage customers'**
+  String get manageCustomers;
+
+  /// No description provided for @manageCustomersSubtitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Create, edit and manage customer records'**
+  String get manageCustomersSubtitle;
+
+  /// No description provided for @customerSearchHint.
+  ///
+  /// In en, this message translates to:
+  /// **'Name, mobile or email'**
+  String get customerSearchHint;
+
+  /// No description provided for @searchCustomers.
+  ///
+  /// In en, this message translates to:
+  /// **'Search'**
+  String get searchCustomers;
+
+  /// No description provided for @addCustomer.
+  ///
+  /// In en, this message translates to:
+  /// **'Add customer'**
+  String get addCustomer;
+
+  /// No description provided for @editCustomer.
+  ///
+  /// In en, this message translates to:
+  /// **'Edit customer'**
+  String get editCustomer;
+
+  /// No description provided for @customerActions.
+  ///
+  /// In en, this message translates to:
+  /// **'Customer actions'**
+  String get customerActions;
+
+  /// No description provided for @deleteUnreferencedCustomer.
+  ///
+  /// In en, this message translates to:
+  /// **'Delete if unreferenced'**
+  String get deleteUnreferencedCustomer;
+
+  /// No description provided for @customerDeleteConfirmation.
+  ///
+  /// In en, this message translates to:
+  /// **'Customers linked to properties or receipts cannot be deleted.'**
+  String get customerDeleteConfirmation;
+
+  /// No description provided for @customerNameRequired.
+  ///
+  /// In en, this message translates to:
+  /// **'Enter a customer name.'**
+  String get customerNameRequired;
+
+  /// No description provided for @customerMobileInvalid.
+  ///
+  /// In en, this message translates to:
+  /// **'Enter a valid 10-digit mobile number.'**
+  String get customerMobileInvalid;
+
+  /// No description provided for @customerEmailInvalid.
+  ///
+  /// In en, this message translates to:
+  /// **'Enter a valid email address.'**
+  String get customerEmailInvalid;
+
+  /// No description provided for @customerSaved.
+  ///
+  /// In en, this message translates to:
+  /// **'Customer saved.'**
+  String get customerSaved;
+
+  /// No description provided for @customerDeleted.
+  ///
+  /// In en, this message translates to:
+  /// **'Customer deleted.'**
+  String get customerDeleted;
+
+  /// No description provided for @customerLoadFailed.
+  ///
+  /// In en, this message translates to:
+  /// **'Could not load customers.'**
+  String get customerLoadFailed;
+
   /// No description provided for @markets.
   ///
   /// In en, this message translates to:
   /// **'Markets'**
   String get markets;
+
+  /// No description provided for @manageMarkets.
+  ///
+  /// In en, this message translates to:
+  /// **'Manage markets'**
+  String get manageMarkets;
+
+  /// No description provided for @manageMarketsSubtitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Create, edit and deactivate markets'**
+  String get manageMarketsSubtitle;
+
+  /// No description provided for @manageEmployees.
+  ///
+  /// In en, this message translates to:
+  /// **'Manage employees'**
+  String get manageEmployees;
+
+  /// No description provided for @manageEmployeesSubtitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Search, add, edit and deactivate employee accounts'**
+  String get manageEmployeesSubtitle;
+
+  /// No description provided for @manageEmployeeMarkets.
+  ///
+  /// In en, this message translates to:
+  /// **'Manage market assignments'**
+  String get manageEmployeeMarkets;
+
+  /// No description provided for @employeeMarketsSaved.
+  ///
+  /// In en, this message translates to:
+  /// **'Employee market assignments saved.'**
+  String get employeeMarketsSaved;
+
+  /// No description provided for @employeePrimaryMarket.
+  ///
+  /// In en, this message translates to:
+  /// **'Primary market'**
+  String get employeePrimaryMarket;
+
+  /// No description provided for @employeePrimaryMarketHint.
+  ///
+  /// In en, this message translates to:
+  /// **'Choose one selected market as primary.'**
+  String get employeePrimaryMarketHint;
+
+  /// No description provided for @employeeSelectPrimaryMarket.
+  ///
+  /// In en, this message translates to:
+  /// **'Select one primary market.'**
+  String get employeeSelectPrimaryMarket;
+
+  /// No description provided for @employeeNoMarkets.
+  ///
+  /// In en, this message translates to:
+  /// **'No active markets are available.'**
+  String get employeeNoMarkets;
+
+  /// No description provided for @employees.
+  ///
+  /// In en, this message translates to:
+  /// **'Employees'**
+  String get employees;
+
+  /// No description provided for @addEmployee.
+  ///
+  /// In en, this message translates to:
+  /// **'Add employee'**
+  String get addEmployee;
+
+  /// No description provided for @editEmployee.
+  ///
+  /// In en, this message translates to:
+  /// **'Edit employee'**
+  String get editEmployee;
+
+  /// No description provided for @employeeName.
+  ///
+  /// In en, this message translates to:
+  /// **'Full name'**
+  String get employeeName;
+
+  /// No description provided for @employeeMobile.
+  ///
+  /// In en, this message translates to:
+  /// **'Mobile number'**
+  String get employeeMobile;
+
+  /// No description provided for @employeeEmail.
+  ///
+  /// In en, this message translates to:
+  /// **'Email (optional)'**
+  String get employeeEmail;
+
+  /// No description provided for @employeeRole.
+  ///
+  /// In en, this message translates to:
+  /// **'Role'**
+  String get employeeRole;
+
+  /// No description provided for @employeeActions.
+  ///
+  /// In en, this message translates to:
+  /// **'Employee actions'**
+  String get employeeActions;
+
+  /// No description provided for @employeeSearchHint.
+  ///
+  /// In en, this message translates to:
+  /// **'Search name, mobile, email, ID or role'**
+  String get employeeSearchHint;
+
+  /// No description provided for @searchEmployees.
+  ///
+  /// In en, this message translates to:
+  /// **'Search'**
+  String get searchEmployees;
+
+  /// No description provided for @employeeLoadFailed.
+  ///
+  /// In en, this message translates to:
+  /// **'Could not load employees.'**
+  String get employeeLoadFailed;
+
+  /// No description provided for @employeeNameRequired.
+  ///
+  /// In en, this message translates to:
+  /// **'Enter the employee\'s full name.'**
+  String get employeeNameRequired;
+
+  /// No description provided for @employeeMobileRequired.
+  ///
+  /// In en, this message translates to:
+  /// **'Enter a mobile number.'**
+  String get employeeMobileRequired;
+
+  /// No description provided for @employeeMobileInvalid.
+  ///
+  /// In en, this message translates to:
+  /// **'Enter a 10-digit mobile number.'**
+  String get employeeMobileInvalid;
+
+  /// No description provided for @employeeRoleRequired.
+  ///
+  /// In en, this message translates to:
+  /// **'Select a role.'**
+  String get employeeRoleRequired;
+
+  /// No description provided for @noActiveEmployeeRoles.
+  ///
+  /// In en, this message translates to:
+  /// **'No active roles are available.'**
+  String get noActiveEmployeeRoles;
+
+  /// No description provided for @employeeSaved.
+  ///
+  /// In en, this message translates to:
+  /// **'Employee details saved.'**
+  String get employeeSaved;
+
+  /// No description provided for @employeeDeactivateConfirmation.
+  ///
+  /// In en, this message translates to:
+  /// **'Deactivate this employee? Existing receipts and audit history will be preserved.'**
+  String get employeeDeactivateConfirmation;
+
+  /// No description provided for @employeeDeactivated.
+  ///
+  /// In en, this message translates to:
+  /// **'Employee deactivated.'**
+  String get employeeDeactivated;
+
+  /// No description provided for @employeeActivated.
+  ///
+  /// In en, this message translates to:
+  /// **'Employee reactivated.'**
+  String get employeeActivated;
+
+  /// No description provided for @activate.
+  ///
+  /// In en, this message translates to:
+  /// **'Activate'**
+  String get activate;
+
+  /// No description provided for @previousPage.
+  ///
+  /// In en, this message translates to:
+  /// **'Previous page'**
+  String get previousPage;
+
+  /// No description provided for @nextPage.
+  ///
+  /// In en, this message translates to:
+  /// **'Next page'**
+  String get nextPage;
+
+  /// No description provided for @marketLoadFailed.
+  ///
+  /// In en, this message translates to:
+  /// **'Could not load markets.'**
+  String get marketLoadFailed;
+
+  /// No description provided for @createMarket.
+  ///
+  /// In en, this message translates to:
+  /// **'Add market'**
+  String get createMarket;
+
+  /// No description provided for @editMarket.
+  ///
+  /// In en, this message translates to:
+  /// **'Edit market'**
+  String get editMarket;
+
+  /// No description provided for @marketCode.
+  ///
+  /// In en, this message translates to:
+  /// **'Market code'**
+  String get marketCode;
+
+  /// No description provided for @marketName.
+  ///
+  /// In en, this message translates to:
+  /// **'Market name'**
+  String get marketName;
+
+  /// No description provided for @marketNameMarathi.
+  ///
+  /// In en, this message translates to:
+  /// **'Market name (Marathi)'**
+  String get marketNameMarathi;
+
+  /// No description provided for @address.
+  ///
+  /// In en, this message translates to:
+  /// **'Address'**
+  String get address;
+
+  /// No description provided for @ward.
+  ///
+  /// In en, this message translates to:
+  /// **'Ward'**
+  String get ward;
+
+  /// No description provided for @save.
+  ///
+  /// In en, this message translates to:
+  /// **'Save'**
+  String get save;
+
+  /// No description provided for @cancel.
+  ///
+  /// In en, this message translates to:
+  /// **'Cancel'**
+  String get cancel;
+
+  /// No description provided for @deactivate.
+  ///
+  /// In en, this message translates to:
+  /// **'Deactivate'**
+  String get deactivate;
+
+  /// No description provided for @deactivateMarketConfirmation.
+  ///
+  /// In en, this message translates to:
+  /// **'Deactivate this market? Existing receipts and history will be preserved.'**
+  String get deactivateMarketConfirmation;
+
+  /// No description provided for @marketSaved.
+  ///
+  /// In en, this message translates to:
+  /// **'Market saved.'**
+  String get marketSaved;
+
+  /// No description provided for @marketDeactivated.
+  ///
+  /// In en, this message translates to:
+  /// **'Market deactivated.'**
+  String get marketDeactivated;
+
+  /// No description provided for @marketCodeRequired.
+  ///
+  /// In en, this message translates to:
+  /// **'Enter a market code.'**
+  String get marketCodeRequired;
+
+  /// No description provided for @marketNameRequired.
+  ///
+  /// In en, this message translates to:
+  /// **'Enter a market name.'**
+  String get marketNameRequired;
+
+  /// No description provided for @inactive.
+  ///
+  /// In en, this message translates to:
+  /// **'Inactive'**
+  String get inactive;
 
   /// No description provided for @reports.
   ///
@@ -308,8 +698,20 @@ abstract class AppLocalizations {
   /// No description provided for @receiptManualAmountInfo.
   ///
   /// In en, this message translates to:
-  /// **'No fixed amount or active rate card is configured. Enter the base amount manually.'**
+  /// **'Enter the base amount. CGST, SGST and the total are shown separately.'**
   String get receiptManualAmountInfo;
+
+  /// No description provided for @receiptManualEstimateInfo.
+  ///
+  /// In en, this message translates to:
+  /// **'Preview only; the server confirms the final amounts before payment.'**
+  String get receiptManualEstimateInfo;
+
+  /// No description provided for @receiptManualQuoteUnavailable.
+  ///
+  /// In en, this message translates to:
+  /// **'The server could not confirm this amount. Retry before continuing.'**
+  String get receiptManualQuoteUnavailable;
 
   /// No description provided for @receiptRateNotConfigured.
   ///

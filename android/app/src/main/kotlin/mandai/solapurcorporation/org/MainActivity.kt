@@ -1,4 +1,4 @@
-package com.example.mandai
+package mandai.solapurcorporation.org
 
 import io.flutter.embedding.android.FlutterActivity
 

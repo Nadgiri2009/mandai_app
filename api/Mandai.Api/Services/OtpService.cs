@@ -23,12 +23,16 @@ public sealed class OtpService(
             if (!IsLoopback(ipAddress))
                 throw new OtpDevelopmentLoopbackException();
         }
+        else if (!string.Equals(configuration["Sms:Mode"], "Live", StringComparison.OrdinalIgnoreCase))
+        {
+            throw new InvalidOperationException("OTP SMS delivery is not enabled.");
+        }
 
-        var sender = configuration["Sms:Sender"];
-        var userId = configuration["Sms:UserId"];
-        var password = configuration["Sms:Password"];
-        var appId = configuration["Sms:AppId"];
-        var dltTemplateId = configuration["Sms:DltTemplateId"];
+        var sender = configuration["Sms:Acl:Sender"];
+        var userId = configuration["Sms:Acl:UserId"];
+        var password = configuration["Sms:Acl:Password"];
+        var appId = configuration["Sms:Acl:AppId"];
+        var dltTemplateId = configuration["Sms:Acl:DltTemplateId"];
         if (!developmentOtpEnabled &&
             new[] { sender, userId, password, appId, dltTemplateId }.Any(string.IsNullOrWhiteSpace))
         {

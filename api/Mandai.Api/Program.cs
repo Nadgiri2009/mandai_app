@@ -2,10 +2,17 @@ using System.Text;
 using Mandai.Api.Models;
 using Mandai.Api.Services;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
+using Microsoft.AspNetCore.Diagnostics.HealthChecks;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.IdentityModel.Tokens;
 
 var builder = WebApplication.CreateBuilder(args);
+if (string.IsNullOrWhiteSpace(builder.Configuration.GetConnectionString("MandaiDb")))
+{
+    throw new InvalidOperationException(
+        "Configure ConnectionStrings__MandaiDb for the current environment.");
+}
+
 builder.Services.AddControllers().ConfigureApiBehaviorOptions(options =>
 {
     options.InvalidModelStateResponseFactory = context =>
@@ -27,6 +34,8 @@ if (builder.Environment.IsDevelopment())
                 .AllowAnyMethod()));
 }
 builder.Services.AddHttpClient();
+builder.Services.AddHealthChecks()
+    .AddCheck<SqlServerHealthCheck>("sql-server");
 builder.Services.AddSingleton<SqlDatabase>();
 builder.Services.AddSingleton<TokenService>();
 builder.Services.AddSingleton<OtpService>();
@@ -70,6 +79,12 @@ if (app.Environment.IsDevelopment())
 }
 app.UseAuthentication();
 app.UseAuthorization();
+app.MapGet("/health/live", () => TypedResults.Ok(new { status = "Healthy" }))
+    .AllowAnonymous()
+    .WithName("Liveness")
+    .WithSummary("Confirms the API process is responsive.");
+app.MapHealthChecks("/health/ready", new HealthCheckOptions())
+    .AllowAnonymous();
 app.MapOpenApi();
 app.MapControllers();
 app.Run();

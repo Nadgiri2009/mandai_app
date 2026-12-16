@@ -22,3 +22,10 @@ final customerDetailsProvider = FutureProvider.autoDispose
       (ref, customerId) =>
           ref.watch(customerRepositoryProvider).details(customerId),
     );
+
+final customerManagementProvider = FutureProvider.autoDispose
+    .family<PagedResult<Customer>, ({String query, int page})>((ref, request) {
+      return ref
+          .watch(customerRepositoryProvider)
+          .searchForManagement(request.query, page: request.page);
+    });

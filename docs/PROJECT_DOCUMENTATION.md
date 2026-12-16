@@ -1,0 +1,676 @@
+# Mandai Mobile Project Documentation
+
+This is the single maintained Markdown document for this project. Keep future
+analysis, workflow notes, progress, test results, and build records under a
+date heading (`YYYY-MM-DD`). Do not create additional Markdown documentation
+files in `docs`.
+
+## 2026-12-15 — Project Analysis, Implementation, and Verification
+
+### Project Overview and Requirements
+
+The project is an incremental Flutter Android/iOS client and ASP.NET Core API
+for the existing Mandai system. The Web Forms source repository
+(`https://github.com/Nadgiri2009/mandai_1.git`, locally inspected at
+`C:\Users\16507\Downloads\mandai aspx`) is authoritative for legacy business
+behavior and remains read-only. The target workspace is `mandai_app`.
+
+Core constraints and decisions:
+
+- Do not modify the reference checkout, production SQL schema, or production
+  data. Do not commit or push without approval.
+- SQL Server remains the system of record. Flutter never connects directly to
+  SQL Server; API persistence uses parameterized ADO.NET.
+- Do not invent prices, receipt/property identifiers, role grants, or customer
+  records. Keep credentials and provider secrets out of Flutter and source
+  control.
+- Preserve financial, audit, customer, property, employee, and assignment
+  history. Use non-destructive deactivation/soft deletion where supported;
+  reject deletion where the schema has no safe deactivation mechanism.
+- Use the current installed toolchains. Observed versions: Flutter 3.50.3,
+  Dart 3.14.3, .NET SDK 11.0.101; API target framework is `net10.0`.
+- Responsive design targets phones/tablets and portrait/landscape, English and
+  Marathi. No official logo is fabricated.
+
+### Analysis and Findings
+
+#### Source review and evidence limits
+
+Read-only review covered the principal source workflows and database schema:
+
+- `Login.aspx` / `Login.aspx.cs`, `Security.cs`
+- `Dashboard.aspx` / `Dashboard.aspx.cs`
+- `NewReceipt.aspx` / `NewReceipt.aspx.cs`
+- `Receipts.aspx` / `Receipts.aspx.cs`
+- `ReceiptDetail.aspx` / `ReceiptDetail.aspx.cs`
+- `ReceiptPdf.aspx.cs`, `ReceiptPdfGenerator.cs`
+- `Customers.aspx.cs`
+- `Masters.aspx` / `Masters.aspx.cs`
+- `AuditLogs.aspx` / `AuditLogs.aspx.cs`
+- `Reports.aspx.cs`, `AuditLogger.cs`, `ReceiptSmsService.cs`,
+  `Integrations.cs`, `Database.cs`
+- Primary markup/styles and `database/schema.sql`
+
+Designer-generated files, binary assets, deployment secrets, and every
+presentation/deployment file were not exhaustively reviewed. This is not a
+claim that every reference file or every workflow has been fully audited.
+Unknown rules remain explicitly marked as unverified. The reference worktree
+was clean and was not modified.
+
+#### Connected database snapshot (read-only)
+
+- Requested SQL Server: `localhost\SQLEXPRESS02`; connected instance reported
+  as `LENOVO\SQLEXPRESS02`.
+- Database: `MandaiSystemDb`; connection uses Windows integrated
+  authentication.
+- Read-only inspection found 10 active markets.
+- Current active roles and active permission counts: Admin (0), Auditor (0),
+  Employee (0), Market Officer (10), Market Supervisor (0), SuperAdmin (15).
+  These are observations, not constants. The API has a specific Admin
+  `Master.*` permission exception.
+- Designated administrator was observed active as SuperAdmin with 15 active
+  permissions and no active market assignments.
+- No effective OTA/Gale fixed amount or RateCard was found for active markets.
+  Configured OTA/Gale Parvana fee: ₹10.00.
+- Pheri Parvana configured base: ₹4,100.00; CGST and SGST: ₹450.00 each.
+- `Receipts.PropertyId` and `PropertyDetails.OtaGaleNo` are non-null. A UI-only
+  removal of the Gale identifier would break the current receipt/property
+  relationship; no synthetic property identifier is generated.
+- `AuditLogs` includes before/after JSON but no `MarketId`; historical market
+  attribution cannot be safely inferred for every row.
+- No data, schema, or migration was changed.
+
+The reference schema defines `EmployeeMarketAssignment` with `Id`, `UserId`,
+`MarketId`, `AssignedFrom`, and nullable `AssignedTo`. The connected target
+database was separately inspected read-only and has additional `IsPrimary`,
+`IsActive`, `CreatedAt`, and `UpdatedAt` columns. The assignment editor uses
+the connected database's existing columns; do not assume the reference schema
+and deployed database are identical.
+
+### Business Workflows, Fields, and Validations
+
+#### Authentication and session
+
+1. User enters a registered mobile and requests a one-time password.
+2. Mobile digits are normalized; optional leading country code `91` is
+   removed; exactly 10 digits are required.
+3. OTP has six digits, expires after five minutes, and allows at most three
+   attempts. Rate limits observed in the source: 60-second cooldown, three
+   requests per mobile per 15 minutes, and ten per IP per hour.
+4. Server checks the user is active, consumes successful OTP once, records
+   login history/last login, and issues tokens.
+5. Mobile stores tokens in secure storage, restores/refreshes a session, and
+   clears tokens on logout.
+
+#### Common receipt fields and access
+
+- Employee is derived from the signed-in session and is not user-selectable.
+- Market and receipt type are database-backed, active values.
+- Market Officers are scoped to active, unexpired assignments. Employees may
+  select active markets, but their dashboard and receipt-list data is scoped
+  to receipts they issued. Do not incorrectly require Employee market
+  assignments.
+- Customer name and normalized 10-digit mobile are required. Receipt creation
+  matches or creates a customer by mobile and updates the matched name.
+- OTA/Gale property number is required and resolved by market plus number.
+- Base amount must be positive; payment mode is Cash or Razorpay.
+- Server pricing and authorization are authoritative; preview values from the
+  client do not authorize a receipt.
+
+#### OTA and Gale
+
+Pricing precedence:
+
+1. `ReceiptTypes.FixedBaseAmount`.
+2. Latest currently effective market/type `RateCard`.
+3. Manual base amount only for a currently authorized Admin/SuperAdmin when
+   fixed/rate pricing is unavailable.
+
+For OTA/Gale, CGST and SGST are each 9% of base, rounded to two decimals;
+source uses .NET `Math.Round` behavior (`MidpointRounding.ToEven`). Fee comes
+from `OtaGaleParvanaConfiguration.ConfigurationId = 1`. Total is:
+
+`Base + CGST + SGST + configured Parvana fee`
+
+When no base/rate exists, the Admin/SuperAdmin form keeps the amount empty and
+editable, shows the live fee and separate component preview, and blocks payment
+until the API returns a valid quote. Employees cannot enter a manual amount.
+No arbitrary price is inserted. Market/type changes clear stale pricing and
+property state. The API revalidates the amount for quote, cash creation, and
+Razorpay order creation.
+
+The reference requires the property identifier for Gale as well as OTA, and
+the schema requires `PropertyId`. The previous request to hide the Gale field
+is therefore not implemented for new receipts without a safe approved domain
+and schema rule.
+
+#### Pheri Parvana
+
+Pheri is a separate identity-restricted workflow, not a role grant. The API
+checks the configured designated active identity; SuperAdmin status alone
+does not bypass it. Protected configuration keys are
+`Access:PheriMobileNumber` and `Access:PheriFullName`; values do not belong in
+Flutter or documentation.
+
+Fields/rules:
+
+- Applicant name/mobile, address (up to 500 characters), business type (up to
+  150), validity start date, and particulars (up to 300; source form default
+  is “Feri Parvana Fee”).
+- Validity end is derived from the financial-year end (March 31).
+- Receipt detail and permit are persisted in the existing receipt transaction.
+- If no fixed base exists, source defaults are ₹4,100 base and ₹450 each for
+  CGST/SGST. When configured fixed pricing exists, its fixed taxes are
+  required. An authorized Admin override records the source's
+  `"Admin override"` reason.
+- No OTA/Gale Parvana fee applies. The receipt/PDF includes source notice and
+  hours. No separate source-backed renewal workflow was found.
+
+#### Receipts, payments, reports, and audit
+
+- Receipt search/list source filters include employee, date range, text
+  (receipt/customer/market/employee), payment mode, and status. Dates parse as
+  `yyyy-MM-dd`; end date is exclusive next day; sort columns are allow-listed;
+  legacy page size is 10.
+- Cash receipt is finalized server-side after validation and pricing.
+- Razorpay order is created server-side. Client success is not trusted;
+  signature/order/amount must verify before finalization.
+- Receipt list/detail/PDF, authorized void and soft delete, and SMS resend API
+  paths exist. Financial history is retained; no physical financial delete is
+  allowed.
+- Reports use paid receipts, date/market/employee grouping and tax/fee
+  summaries. Exact source SQL equivalence, all filters, and exports still need
+  verification.
+- Audit source has actor snapshots, module/page, entity, description,
+  success/failure, reason, IP/device fields where present, and before/after
+  JSON. Logs are append-only. Source filters include employee/module/action/
+  date/success; the target still lacks market attribution and PDF/Excel
+  export.
+
+#### Customer, market, employee, and master fields
+
+- Customer search source supports name, mobile, email, OTA/Gale number,
+  market, and receipt number, with property/receipt history. Customer schema
+  has `CustomerId`, unique 10-character mobile, required 150-character full
+  name, optional 150-character email, and `CreatedAt`. There is no active
+  flag. Admin create/update is supported; deletion is refused while property
+  or receipt rows reference the customer.
+- Market fields: required code (max 10; uppercased), required English name
+  (max 150), optional Marathi name (150), address (300), ward (50), active
+  status. Mobile uses deactivation to preserve references.
+- Employee fields: 10-digit mobile, required name (150), optional email (150),
+  active role. Employee serial is allocated server-side. The legacy master
+  has no explicit physical delete; mobile offers reversible activation.
+- Employee market assignment editor validates unique positive market IDs,
+  active markets, and exactly one primary when a nonempty set is submitted.
+  Removed links are ended/inactivated, not erased; assignment changes and
+  before/after state are audited transactionally.
+- Receipt type source includes type name and fixed base/CGST/SGST. GST
+  configuration contains market/global scope, CGST/SGST, fee, and effective
+  date; source overlap/end-date behavior is not established. OTA/Gale fee
+  changes use fee history and audit in one transaction; unchanged fee adds no
+  history row.
+
+### Role and Permission Matrix
+
+| Capability | SuperAdmin | Admin | Market Officer | Employee | Auditor / Market Supervisor |
+|---|---|---|---|---|---|
+| Market lookup | Broad | Broad | Active assignments | All active markets | Not verified |
+| Dashboard/receipt scope | Broad, still subject to receipt-type access | Permission-scoped | Assigned market scope | Own receipts for dashboard/list | Not verified |
+| OTA/Gale receipt | Active market and permission | Active market and permission | Assigned active market | Active market, existing receipt permission | No write verified |
+| Manual OTA/Gale base | Allowed only when missing fixed/rate pricing | Same | No | No | No |
+| Pheri | Designated identity only | Same | Same | Same | Same |
+| Market/employee/customer management | Admin master policy | Admin master policy | No | No | No |
+| Employee market assignments | Admin master policy | Admin master policy | No | No | No |
+| Audit read | API allows Admin/SuperAdmin | API allows Admin/SuperAdmin | Not exposed | Not exposed | Not verified |
+
+Flutter navigation visibility is not the security boundary. Every protected
+write and data scope must be enforced server-side. Auditor and Market
+Supervisor behavior remains unverified; do not infer scope or read-only access
+from role names or permission counts.
+
+### Architecture, Design, and API
+
+#### Application architecture
+
+- Flutter/Dart, Material 3, Riverpod, GoRouter, Dio, Flutter Secure Storage,
+  English/Marathi resources, feature-based code under `lib/features`.
+- ASP.NET Core Web API, controller routing, JWT authentication, OpenAPI.
+- Parameterized ADO.NET against SQL Server. No EF Core or direct mobile SQL
+  connection.
+- Android debug target; iOS requires macOS/Xcode. Responsive layout and
+  scrollable forms are present; device matrix/accessibility remains unverified.
+- Source palette: reference gradient `#A34A84` to `#3B0D50`, background
+  `#EDF3F6`. App theme now uses these purple/rose/background colors. Existing
+  approved SMC logo asset is used; no logo was fabricated.
+
+#### API route contract
+
+All routes below are under `/api/v1`; authenticated bearer token required
+unless noted.
+
+| Area | Routes / behavior |
+|---|---|
+| Authentication | `POST /auth/request-otp`, `/auth/verify-otp`, `/auth/refresh`, `/auth/logout` |
+| Identity/lookups | `GET /users/me`, `/permissions`, `/markets`, `/receipt-types` |
+| Dashboard/customer reads | `GET /dashboard`, `/customers`, `/customers/{id}` |
+| Receipt | `POST /receipts/quote`, `GET /receipts`, `POST /receipts`, `GET /receipts/{id}`, `GET /receipts/{id}/pdf`, token-protected `GET /receipt-download?token=...`, `POST /receipts/{id}/void`, `DELETE /receipts/{id}` |
+| SMS | `POST /receipts/{id}/sms/resend` (authorized paid receipt) |
+| Reports/audit | `GET /reports`, `GET /audit-logs` |
+| Payments | `POST /payments/orders`, `/payments/verify` |
+| Market admin | `GET/POST /masters/markets`, `GET/PUT /masters/markets/{marketId}`, `POST /masters/markets/{marketId}/deactivate` |
+| Customer admin | `GET /masters/customers?query=&page=1&pageSize=50`, `GET/PUT/DELETE /masters/customers/{customerId}`, `POST /masters/customers` |
+| Employee admin | `GET /masters/employees`, `/masters/employees/search`, `/masters/employees/{employeeId}`; `POST` create/activate/deactivate; `PUT` update |
+| Employee assignments | `GET/PUT /masters/employees/{employeeId}/markets` |
+| Other masters | Receipt types, GST configurations, business/education types, account heads, and roles are currently read-only. No RateCard editor/API exists. |
+
+Customer creation returns `201` with a resource location; duplicate mobile
+returns conflict. Customer delete returns `409` if properties/receipts refer
+to the customer. Employee create/update validates mobile/name/active role,
+rejects duplicate mobile and audits transactionally. Market mutations validate
+and audit transactionally. Assignment replacement returns the complete
+assignment state and keeps closed rows.
+
+### Database and API Constraints
+
+- Existing tables include Users, Roles, Permissions, RolePermissions, Markets,
+  EmployeeMarketAssignment, Customers, PropertyDetails, ReceiptTypes,
+  RateCard, GSTConfiguration, OtaGaleParvanaConfiguration,
+  OtaGaleParvanaFeeHistory, Receipts, ReceiptDetails, FeriParvanaPermits,
+  AuditLogs, LoginHistory, OtpRequests, and payment records.
+- `Receipts.PropertyId` is non-null and references PropertyDetails.
+  `PropertyDetails.OtaGaleNo` is non-null and unique per market.
+- The database lacks `ReceiptDownloadTokens`, `ReceiptSmsNotifications`, and
+  `MobileApiIdempotencyRequests`. Migrations
+  `database/migrations/20261215_mobile_api_support.sql` and
+  `database/migrations/20261215_receipt_request_idempotency.sql` were initially
+  unapplied. Endpoints that depend on these tables must not be deployed until
+  the migrations are reviewed and applied to an explicitly approved database.
+  Do not apply them to production without database-specific user authorization;
+  the later approved status is recorded under the 2026-12-16 updates.
+- Cash and Razorpay order paths require per-user/per-operation
+  `Idempotency-Key`, request hash and response replay. A repeated key with a
+  changed payload conflicts; active request claims prevent duplicate provider
+  orders.
+- Customer, employee, market, property, receipt, permit, audit and assignment
+  relationships must be preserved. No production schema migration or data
+  write was performed.
+- Current database has no active OTA/Gale rate. Do not seed one. Any overlap
+  rule/effective-date writer needs source/business-owner confirmation.
+- Audit market attribution cannot be reconstructed for historical rows where
+  no reliable market relationship exists. Any future schema work needs
+  explicit approval.
+
+### Gateway and Development Configuration
+
+- `api/Mandai.Api/appsettings.Development.json` points to
+  `localhost\SQLEXPRESS02` / `MandaiSystemDb`, enables
+  `Auth:EnableDevelopmentOtp`, and sets `Sms:Mode` to `LogOnly`.
+- Development OTP is generated by the server, not hardcoded in Flutter, and
+  returned only to loopback callers while hosting environment is Development.
+  Do not expose this development API publicly.
+- OTP and receipt SMS use the ACL integration. OTP settings were aligned to
+  the shared `Sms:Acl:AppId`, `Sms:Acl:UserId`, `Sms:Acl:Password`,
+  `Sms:Acl:Sender`, and `Sms:Acl:DltTemplateId` configuration names.
+  Production/live delivery also requires `Sms:Mode=Live`. Receipt SMS links
+  additionally require an HTTPS `Receipts:PublicBaseUrl` and valid
+  `Receipts:DownloadLinkExpiryDays`.
+- Live SMS was not sent; provider credentials/delivery were not verified.
+  Local mode remains `LogOnly` to avoid unsolicited messages.
+- Razorpay uses `Razorpay:KeyId` and `Razorpay:KeySecret`. Test credentials
+  were not configured/verified; no payment was sent. Configure secrets only in
+  local .NET user-secrets/deployment secret storage, never in Flutter, source,
+  or this document.
+- Local API launch address is `http://127.0.0.1:5045`; OpenAPI responded HTTP
+  200 after the latest build. On a USB-connected Android phone, use
+  `adb reverse tcp:5045 tcp:5045` for local loopback testing.
+
+### Changes and Modifications
+
+- Corrected OTA/Gale manual pricing: quote, cash, and Razorpay paths share
+  server-side fixed-base/RateCard/manual-role resolution; live fee and 9%+9%
+  GST are authoritative. Form now shows separate base, taxes, fee, and total,
+  including a non-authoritative manual preview if no rate exists.
+- Restored required OTA/Gale property number rather than synthesizing a
+  placeholder. Pheri remains a separate authorization/price path.
+- Added Admin/SuperAdmin market create/update/deactivate UI and audited API.
+- Added employee directory/search/create/update/reversible activation via
+  More, with blank query loading the directory.
+- Added customer Admin/SuperAdmin list/create/update and safe deletion via
+  More; blank query returns all customer rows. The schema has no customer
+  active flag, so no unsupported deactivation migration was added.
+- Added employee-market assignment editor/API using the connected database's
+  existing assignment table; removed rows are closed and preserved, primary
+  assignment is validated, and writes are audited transactionally.
+- Changed app theme to the source purple/rose palette and repaired a splash
+  reference to the removed `brandBlue` property.
+- Aligned OTP ACL configuration key names with receipt-SMS ACL configuration.
+- No source-repository files, production schema, or provider credentials were
+  modified.
+
+### Bug Fixes and Resolutions
+
+- OTA/Gale UI previously hid the amount breakdown when no rate was configured
+  and rejected administrator manual entry. API now gives an authorized
+  manual-entry state, the UI shows separate preview rows, and payments remain
+  blocked until server confirmation.
+- Manual prices remain server-authorized/recalculated; employees stay
+  read-only when pricing is not configured.
+- Flutter static analysis caught a splash use of removed `AppTheme.brandBlue`;
+  updated it to `AppTheme.brandPurple`.
+- AppInspector reported `Runtime.evaluate` “Cannot find context with specified
+  id” after Flutter hot restart. Diagnosis: stale Chrome/Dart DevTools
+  execution context, not an app business-logic failure; reconnect/reload the
+  debugging context after hot restart.
+
+### Testing and Verification
+
+Latest verified run:
+
+- `flutter analyze` — passed, no issues.
+- `flutter test` — 27 passed. Covers receipt form/pricing at widths 320, 360,
+  390, 430, 600, 768, and 1024; manual OTA/Gale conditions; market and
+  employee/customer blank search; employee assignment selection; dashboard
+  navigation; PDF data. Existing PDF test emits Helvetica Unicode-support
+  warning; Marathi PDF rendering is not certified.
+- `dotnet test api\Mandai.Api.Tests\Mandai.Api.Tests.csproj --no-restore` —
+  52 passed. Includes pricing/idempotency helpers, access/employee/customer
+  request-contract tests. No SQL-backed CRUD integration tests.
+- `git diff --check` — passed.
+- APK ZIP contains `AndroidManifest.xml`; `apkanalyzer` metadata inspection
+  succeeded; `apksigner verify --verbose` passed with one v2 signer.
+- OpenAPI loaded and listed customer/employee-assignment routes.
+- SQL metadata/configuration access was read-only; no receipt or admin
+  mutation was sent.
+
+Historical intermediate test checkpoints (superseded by the latest counts):
+the receipt correction run recorded 18 Flutter and 37 API tests; a later
+checkpoint recorded 25 Flutter and 47 API tests.
+
+Not verified: authenticated end-to-end app login/OTP, live SMS, Razorpay
+transaction, receipt write, DB CRUD/assignment mutation, reconciliation,
+physical Android install/launch, iOS build, full role-route matrix, and
+complete source-to-report SQL parity.
+
+### Build and Deployment Updates
+
+Previously verified debug APK (before production application-ID update):
+
+- Command: `flutter build apk --debug --dart-define=API_BASE_URL=http://127.0.0.1:5045`
+- File: `build/app/outputs/flutter-apk/app-debug.apk`
+- Size: 276,749,537 bytes (263.9 MiB)
+- SHA-256: `9B36B4E1233B648FE3CBE3E65DD1FC638EC42AAE041916A23BC36329413048CD`
+- Package/version: `com.example.mandai`, `1.0.0` (version code 1)
+- Minimum/target Android SDK: 24 / 36; internet permission present.
+- Debug signing only; one v2 signature verified. Release Gradle config still
+  uses debug signing and must not be treated as release-ready.
+- No Android device was attached; installation/launch/login was not performed.
+- iOS was not built; this Windows host has no macOS/Xcode.
+- Manual install after device connection: copy APK to the phone and open it,
+  or run `adb install -r "build/app/outputs/flutter-apk/app-debug.apk"`.
+
+### Pending Tasks and Known Issues
+
+1. Provision an approved disposable SQL Server database, review/apply only
+   necessary migrations there, and add API integration coverage for login,
+   roles, customer/employee/market/assignment CRUD, audit, receipt creation,
+   pricing, idempotency and concurrent submissions.
+2. Complete Admin master management for RateCard, GST, receipt types,
+   OTA/Gale fee/history and other source-confirmed masters; preserve
+   effective-date/history semantics.
+3. Complete audit filters/exports. Market attribution is not available for
+   every historical log row.
+4. Compare dashboard/report aggregates and source filters/status semantics
+   against reference SQL on deterministic test data; add authorized PDF/Excel
+   exports where required.
+5. Configure and test ACL/Razorpay only with approved test credentials in
+   secure storage. Add initial paid-receipt SMS and delivery history without
+   making SMS delivery a prerequisite for a paid receipt.
+6. Define payment cancellation, pending recovery and reconciliation behavior;
+   no reconciliation worker is implemented.
+7. Complete Marathi copy/font support for PDFs, accessibility review, and
+   phone/tablet/orientation test matrix. Bluetooth thermal printing is not
+   implemented; current printing uses platform print/share.
+8. Test APK on an authorized Android phone and build/test iOS on macOS/Xcode.
+   Confirm production application ID, HTTPS API endpoint and release signing
+   before release.
+9. No source-backed Pheri renewal workflow has been established; do not
+   invent renewal behavior.
+10. A full fresh line-by-line reread of every original source page remains
+    outstanding. Do not mark the system complete until source parity and
+    integration evidence exist.
+
+### Principal Files and Reference Inventory
+
+Reference source files reviewed include:
+`Login.aspx.cs`, `Security.cs`, `Dashboard.aspx.cs`, `NewReceipt.aspx.cs`,
+`Receipts.aspx.cs`, `ReceiptDetail.aspx.cs`, `ReceiptPdf.aspx.cs`,
+`ReceiptPdfGenerator.cs`, `Customers.aspx.cs`, `Masters.aspx.cs`,
+`AuditLogs.aspx.cs`, `Reports.aspx.cs`, `AuditLogger.cs`,
+`ReceiptSmsService.cs`, `Integrations.cs`, `Database.cs`, primary markup,
+`Styles/site.css`, and `database/schema.sql`. The reference checkout remains
+read-only.
+
+Target paths materially represented in the prior status reports:
+
+- Flutter shell/state/theme: `lib/app/providers.dart`,
+  `lib/app/router/app_router.dart`, `lib/app/theme/app_theme.dart`.
+- Feature UI/data: `lib/features/auth`, `dashboard`, `receipts`, `customers`,
+  `employees`, `markets`, `reports`, `audit_logs`, and `profile`.
+- API: `api/Mandai.Api/Controllers/ApiController.cs`,
+  `AuthController.cs`, `MastersController.cs`, `PaymentsController.cs`;
+  `Models/Contracts.cs`; `Services/AccessService.cs`, `OtpService.cs`,
+  `ReceiptPricing.cs`, `OtaGalePricingService.cs`; settings and
+  `Mandai.Api.http`.
+- Tests: Flutter `test/features/receipts`,
+  `test/features/customers/customer_management_screen_test.dart`,
+  `test/features/employees/employee_management_screen_test.dart`,
+  market/profile tests; API tests include pricing, idempotency, access, and
+  employee/customer request contracts.
+
+The status and comparisons above are evidence-based snapshots. For future
+updates, add a new date below and update the latest status rather than creating
+another file.
+
+## 2026-12-16 — Documentation Consolidation
+
+### Changes and Modifications
+
+- Inspected all 25 Markdown files previously present in `docs`.
+- Consolidated the distinct system analysis, business workflows, field rules,
+  architecture, routes, role matrix, database findings, implementation
+  history, tests, build details, and unresolved tasks into this file.
+- Reconciled stale snapshots in favor of the latest verified state
+  (28 Flutter tests, 52 API tests; customer management and employee-market
+  assignment editing exist but lack SQL-backed mutation tests).
+- No application source, API configuration, database file, migration, or
+  existing runtime functionality was changed as part of this documentation
+  consolidation.
+
+### Features and Modules Implemented
+
+- Market administration now presents markets as a compact, single-column list
+  rather than a grid of cards. Each row shows the market name, code, optional
+  ward/address and inactive state; edit and active-market deactivation actions
+  remain accessible through labeled action icons.
+- Added widget coverage that checks list-row content, absence of market cards,
+  and visibility of the edit/deactivate actions.
+
+### Verification
+
+- The original 25 Markdown documents were reviewed and their distinct
+  requirements, findings, routes, fields, validations, test/build evidence,
+  implementation details and remaining blockers were consolidated above.
+- Removed the 25 superseded Markdown reports after consolidating their
+  relevant information. The `docs` directory now contains only
+  `PROJECT_DOCUMENTATION.md`.
+- Market-list widget test:
+  `flutter test test/features/markets/market_management_screen_test.dart` —
+  passed (2 tests).
+- Full Flutter suite: `flutter test` — passed (28 tests). Existing PDF tests
+  still warn that the built-in Helvetica fonts do not support Unicode.
+- `flutter analyze` — passed with no issues.
+- `git diff --check` — passed.
+- The API suite was not rerun for this UI-only change; its latest recorded
+  result remains 52 passing tests.
+
+### Production Readiness Work
+
+#### Changes and Modifications
+
+- Removed the implicit localhost SQL Server connection from base
+  `appsettings.json`; the API now requires `ConnectionStrings__MandaiDb` from
+  environment configuration or a secret provider at startup. The explicit
+  local development connection remains in `appsettings.Development.json`.
+- Added anonymous `/health/live` and `/health/ready` endpoints. Liveness
+  reports process responsiveness; readiness executes a non-mutating `SELECT
+  1` against the configured SQL Server and reports unhealthy on SQL errors.
+- Set Android and iOS app bundle identifiers to the user-approved
+  `mandai.solapurcorporation.org`; updated the Android Kotlin package path.
+- Replaced Android release's debug-key fallback with release signing supplied
+  through secure build environment variables. A release build now fails
+  explicitly if the keystore or signing values are absent.
+- Added `/android/build/` to `.gitignore` so Gradle reports/intermediates do
+  not appear as untracked deliverables.
+- No migration, database write, production secret, or provider transaction
+  was performed.
+- `dotnet test api\Mandai.Api.Tests\Mandai.Api.Tests.csproj --no-restore` —
+  passed all 52 tests and compiled the API.
+- `flutter build apk --debug --dart-define=API_BASE_URL=http://127.0.0.1:5045`
+  — passed with package `mandai.solapurcorporation.org`. APK:
+  `build/app/outputs/flutter-apk/app-debug.apk`, 179,118,082 bytes,
+  SHA-256 `B5482DA0BB8D4BB93D5157C626044492AAA872E881D630C7D0BE8401D851DFC8`.
+  Android package metadata and v2 debug signature verified.
+- A release build without release signing environment variables failed at the
+  new explicit preflight, as intended. A signed release has not been built.
+- Both `appsettings.json` and `appsettings.Development.json` parse as valid
+  JSON; `git diff --check` passed.
+
+#### Pending Deployment Dependencies
+
+- Production deployment must inject the SQL connection, JWT signing key,
+  HTTPS/API endpoint, ACL SMS settings, Razorpay settings, and Pheri identity
+  through the deployment's secret/configuration provider. Do not copy
+  development settings or send credentials in chat.
+- The user selected the Android/iOS application identifier
+  `mandai.solapurcorporation.org`. Android release signing now requires
+  `ANDROID_KEYSTORE_PATH`, `ANDROID_KEYSTORE_PASSWORD`, `ANDROID_KEY_ALIAS`,
+  and `ANDROID_KEY_PASSWORD` from the secure build environment and no longer
+  falls back to the debug key. Supply an absolute keystore path.
+- The user confirmed `MandaiSystemDb` is not disposable. No migration or
+  write may be run against it; an isolated integration-test database is still
+  required.
+- The user reports no RateCard is defined/configured; none has been created or
+  seeded. The original Masters page does not provide RateCard CRUD, so adding
+  such writes requires a confirmed rule for its `UnitType` and effective-date
+  behavior.
+- The production host, SQL Server identity/authentication method, release
+  keystore, and isolated integration-test database remain unprovided. The API
+  deployment target/HTTPS URL is not selected, and macOS/Xcode access is
+  unavailable for iOS validation.
+
+### API Reachability Diagnostics
+
+- The supplied `192.168.31.19:33873` is the Android phone's own Wi-Fi address,
+  not the development computer. The computer's Wi-Fi address is
+  `192.168.31.83`; port `33873` refused the connection.
+- The local API's configured development endpoint is loopback-only at
+  `http://127.0.0.1:5045`. It was not listening when first checked.
+- With the user's approval, started the Development API on loopback port 5045.
+  `/health/live` and `/health/ready` both returned HTTP 200 (`Healthy`); the
+  readiness check confirms the configured SQL connection answered its
+  non-mutating health query. No migration or business-data write was run.
+- A physical Android device was initially visible to ADB, but disconnected
+  before port forwarding could be configured. No ADB reverse mapping was
+  created, and no handset request could be verified.
+- The device package listing showed `com.example.mandai`; the current
+  application identifier is `mandai.solapurcorporation.org`. Updating or
+  installing the current app on the phone was not verified.
+- To connect the physical phone to this local API, reconnect it over USB,
+  confirm `adb devices` lists it, then run `adb reverse tcp:5045 tcp:5045`.
+  The phone build must use
+  `--dart-define=API_BASE_URL=http://127.0.0.1:5045`. The API process must
+  remain running; a LAN URL is unnecessary for this USB-forwarded setup.
+
+### Payment Error Diagnosis
+
+- The expected local User Secrets key names `Razorpay:KeyId` and
+  `Razorpay:KeySecret` are present; their values were not displayed or copied.
+- The payment-order request passed the API's credential-presence check, then
+  failed while querying `dbo.MobileApiIdempotencyRequests`, which is absent
+  from the connected database. The failure occurs before the outbound Razorpay
+  order request; no provider order or payment was attempted.
+- At the time of this diagnosis, the required SQL migrations were unapplied.
+  In addition to the missing idempotency table,
+  `20261215_mobile_api_support.sql` alters
+  `EmployeeMarketAssignment`, creates receipt-support tables, and grants a
+  permission. Apply migrations only to an approved isolated development/test
+  database after reviewing the schema and existing data.
+- No migration, payment retry, or business-data write was performed.
+
+### Approved Database Migrations
+
+- The user explicitly authorized both reviewed migrations on `MandaiSystemDb`.
+  The connection target was verified as `LENOVO\SQLEXPRESS02` /
+  `MandaiSystemDb` before execution.
+- Applied `database/migrations/20261215_mobile_api_support.sql` followed by
+  `database/migrations/20261215_receipt_request_idempotency.sql`. Both
+  completed successfully in their transaction-protected scripts.
+- Read-only verification confirmed `MobileApiIdempotencyRequests`,
+  `ReceiptDownloadTokens`, `ReceiptSmsNotifications`, and
+  `PendingReceiptPayments` exist, along with `Receipt.SmsResend` and three
+  role grants. The `EmployeeMarketAssignment.IsActive`/`IsPrimary` columns
+  and `PendingReceiptPayments` table already existed before migration, so
+  those were not added or backfilled.
+- No payment order was retried and no payment or receipt transaction was
+  created. Razorpay credential presence was observed by the API, but the
+  provider has not validated the credentials.
+
+### Pheri Parvana Receipt Form
+
+#### Analysis and Findings
+
+- The configured Pheri identity matches an active Employee account, but that
+  account has no active market assignments. The API and legacy application
+  restrict markets only for the `Market Officer` role; the Flutter form had
+  incorrectly filtered every non-admin role to assigned markets.
+- The legacy Pheri workflow defaults validity to the financial-year start
+  (April 1) and ends it on March 31. Pheri pricing uses a default base of
+  ₹4,100 and ₹450 each for CGST and SGST when no type-specific values apply.
+- `BusinessTypes` currently has no active rows. The user supplied the four
+  Pheri dropdown values; they are stored as the receipt's existing free-text
+  business type, without inserting master data.
+
+#### Changes and Modifications
+
+- Active markets are now shown to Employee accounts; only Market Officers are
+  filtered by their active market assignments.
+- Selecting Pheri auto-fills the license start/end for the current Indian
+  financial year and keeps those dates read-only. Other receipt types do not
+  show these fields.
+- Pheri's amount defaults to its configured base amount, or ₹4,100 when none
+  is configured. Employee accounts cannot edit it; Admin/SuperAdmin retain
+  override capability. The calculated base, CGST, SGST and total appear in a
+  grouped breakdown card.
+- Replaced the free-text Business/Goods field with the user-approved options:
+  Vegetables, Fruits, Food grains, and Other goods.
+- Added consistent vertical spacing between receipt form fields. Preserved
+  the Pheri amount when changing markets.
+- No Pheri identity secret, business master data, receipt or payment was
+  changed or created.
+
+#### Testing and Verification
+
+- Added widget coverage for an unassigned Employee seeing markets, Pheri
+  financial-year dates, the read-only default amount, all four dropdown
+  options, the tax/total breakdown, field separation, and preserving the price
+  when changing markets.
+- `flutter test test\features\receipts\receipt_create_screen_test.dart test\features\receipts\receipt_amount_section_test.dart`
+  — passed.
+- `flutter test` — all 29 tests passed. Existing PDF test warnings remain:
+  built-in Helvetica fonts do not support Unicode.
+- `flutter analyze` — passed with no issues.
+- `flutter build apk --debug --dart-define=API_BASE_URL=http://127.0.0.1:5045`
+  — passed. The updated debug APK is at
+  `build/app/outputs/flutter-apk/app-debug.apk`; it was not installed because
+  the Android phone was disconnected from ADB.

@@ -8,8 +8,11 @@ import '../../features/audit_logs/presentation/audit_logs_screen.dart';
 import '../../features/auth/presentation/login_screen.dart';
 import '../../features/customers/presentation/customer_search_screen.dart';
 import '../../features/customers/presentation/customer_details_screen.dart';
+import '../../features/customers/presentation/customer_management_screen.dart';
 import '../../features/dashboard/presentation/dashboard_screen.dart';
+import '../../features/employees/presentation/employee_management_screen.dart';
 import '../../features/markets/presentation/market_list_screen.dart';
+import '../../features/markets/presentation/market_management_screen.dart';
 import '../../features/profile/presentation/more_screen.dart';
 import '../../features/profile/presentation/profile_screen.dart';
 import '../../features/reports/presentation/reports_screen.dart';
@@ -51,10 +54,8 @@ final appRouterProvider = Provider<GoRouter>((ref) {
       ),
       GoRoute(path: '/login', builder: (context, state) => const LoginScreen()),
       ShellRoute(
-        builder: (context, state, child) => AppShell(
-          location: state.uri.toString(),
-          child: child,
-        ),
+        builder: (context, state, child) =>
+            AppShell(location: state.uri.toString(), child: child),
         routes: [
           GoRoute(
             path: '/dashboard',
@@ -86,8 +87,20 @@ final appRouterProvider = Provider<GoRouter>((ref) {
             builder: (context, state) => const MarketListScreen(),
           ),
           GoRoute(
+            path: '/markets/manage',
+            builder: (context, state) => const MarketManagementScreen(),
+          ),
+          GoRoute(
+            path: '/employees/manage',
+            builder: (context, state) => const EmployeeManagementScreen(),
+          ),
+          GoRoute(
             path: '/customers',
             builder: (context, state) => const CustomerSearchScreen(),
+          ),
+          GoRoute(
+            path: '/customers/manage',
+            builder: (context, state) => const CustomerManagementScreen(),
           ),
           GoRoute(
             path: '/customers/:customerId',
@@ -135,7 +148,6 @@ class _InvalidRouteScreen extends StatelessWidget {
   const _InvalidRouteScreen();
 
   @override
-  Widget build(BuildContext context) => const Scaffold(
-    body: Center(child: Text('Invalid route.')),
-  );
+  Widget build(BuildContext context) =>
+      const Scaffold(body: Center(child: Text('Invalid route.')));
 }

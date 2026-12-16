@@ -59,7 +59,8 @@ public sealed class ApiController(
     {
         var sql = @"SELECT m.MarketId,m.MarketCode,m.MarketName,m.MarketNameMr,m.Address,m.Ward,m.IsActive
                     FROM dbo.Markets m WHERE m.IsActive=1";
-        if (AccessService.Role(User) == "Market Officer")
+        var requiresAssignment = AccessService.RequiresMarketAssignment(AccessService.Role(User));
+        if (requiresAssignment)
         {
             sql += @" AND EXISTS (SELECT 1 FROM dbo.EmployeeMarketAssignment ema
                       WHERE ema.MarketId=m.MarketId AND ema.UserId=@UserId AND ema.IsActive=1
@@ -71,7 +72,7 @@ public sealed class ApiController(
             NullableString(reader, 3), NullableString(reader, 4), NullableString(reader, 5), reader.GetBoolean(6)),
             command =>
             {
-                if (AccessService.Role(User) == "Market Officer")
+            if (requiresAssignment)
                     command.Parameters.Add("@UserId", SqlDbType.Int).Value = AccessService.UserId(User);
             }, cancellationToken: cancellationToken);
         return Ok(rows);

@@ -36,6 +36,13 @@ void main() {
       expect(amountField.readOnly, isFalse, reason: 'width $width');
       expect(
         find.textContaining('No fixed amount or active rate card'),
+        findsNothing,
+      );
+      expect(
+        find.text(
+          AppLocalizations.of(tester.element(find.byType(ReceiptCreateScreen)))!
+              .receiptManualAmountInfo,
+        ),
         findsOneWidget,
       );
       expect(
@@ -79,6 +86,112 @@ void main() {
     );
     expect(tester.takeException(), isNull);
   });
+
+  testWidgets(
+    'Pheri employee sees markets, financial-year dates, dropdown choices, and breakdown',
+    (tester) async {
+      tester.view.physicalSize = const Size(390, 1400);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+
+      await _mountScreen(
+        tester,
+        role: 'Employee',
+        assignedMarkets: const [],
+        receiptTypes: const [_ota, _gale, _pheri],
+      );
+
+      await tester.tap(find.byKey(const Key('receipt-market-dropdown')));
+      await tester.pumpAndSettle();
+      expect(find.text('DAV College').last, findsOneWidget);
+      expect(find.text('Second Market').last, findsOneWidget);
+      await tester.tap(find.text('DAV College').last);
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.byKey(const Key('receipt-type-dropdown')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Pheri Parvana').last);
+      await tester.pumpAndSettle();
+
+      final fromDate = _financialYearStart(DateTime.now());
+      final toDate = DateTime(fromDate.year + 1, 3, 31);
+      final localizations = MaterialLocalizations.of(
+        tester.element(find.byType(ReceiptCreateScreen)),
+      );
+      String fieldText(Key key) => tester
+          .widget<EditableText>(
+            find.descendant(
+              of: find.byKey(key),
+              matching: find.byType(EditableText),
+            ),
+          )
+          .controller
+          .text;
+
+      expect(fieldText(const Key('receipt-base-amount')), '4100.00');
+      expect(
+        tester
+            .widget<EditableText>(
+              find.descendant(
+                of: find.byKey(const Key('receipt-base-amount')),
+                matching: find.byType(EditableText),
+              ),
+            )
+            .readOnly,
+        isTrue,
+      );
+      expect(
+        fieldText(const Key('receipt-license-valid-from')),
+        localizations.formatMediumDate(fromDate),
+      );
+      expect(
+        fieldText(const Key('receipt-license-valid-to')),
+        localizations.formatMediumDate(toDate),
+      );
+
+      final typeRect = tester.getRect(
+        find.byKey(const Key('receipt-type-dropdown')),
+      );
+      final amountRect = tester.getRect(
+        find.byKey(const Key('receipt-base-amount')),
+      );
+      expect(amountRect.top - typeRect.bottom, greaterThanOrEqualTo(8));
+
+      await tester.tap(find.byKey(const Key('receipt-business-type-dropdown')));
+      await tester.pumpAndSettle();
+      for (final option in [
+        'Vegetables',
+        'Fruits',
+        'Food grains',
+        'Other goods',
+      ]) {
+        expect(find.text(option).last, findsOneWidget);
+      }
+      await tester.tap(find.text('Vegetables').last);
+      await tester.enterText(
+        find.byKey(const Key('receipt-applicant-address')),
+        'Market address',
+      );
+      await tester.pump(const Duration(milliseconds: 400));
+      await tester.pumpAndSettle();
+
+      expect(find.byKey(const Key('receipt-amount-breakdown')), findsOneWidget);
+      expect(find.text('₹4100.00'), findsOneWidget);
+      expect(find.text('₹450.00'), findsNWidgets(2));
+      expect(find.text('₹5000.00'), findsOneWidget);
+
+      await tester.tap(find.byKey(const Key('receipt-market-dropdown')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Second Market').last);
+      await tester.pumpAndSettle();
+      expect(fieldText(const Key('receipt-base-amount')), '4100.00');
+      await tester.pump(const Duration(milliseconds: 400));
+      await tester.pumpAndSettle();
+      expect(find.byKey(const Key('receipt-amount-breakdown')), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    },
+  );
 
   testWidgets('manual amount refreshes the server quote and breakdown', (
     tester,
@@ -162,6 +275,85 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
+  testWidgets(
+    'manual pricing shows separate tax lines if the quote endpoint reports no rate',
+    (tester) async {
+      tester.view.physicalSize = const Size(390, 900);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+
+      final repository = _FakeReceiptRepository(
+        role: 'Admin',
+        failManualQuoteForAdmin: true,
+      );
+      await _mountScreen(tester, role: 'Admin', repository: repository);
+      await _selectMarketAndType(tester);
+      await tester.enterText(
+        find.byKey(const Key('receipt-base-amount')),
+        '100',
+      );
+      await tester.pump(const Duration(milliseconds: 400));
+      await tester.pumpAndSettle();
+
+      final strings = AppLocalizations.of(
+        tester.element(find.byType(ReceiptCreateScreen)),
+      )!;
+      expect(find.text('₹100.00'), findsOneWidget);
+      expect(find.text('₹9.00'), findsNWidgets(2));
+      expect(find.text('₹12.34'), findsOneWidget);
+      expect(find.text('₹130.34'), findsOneWidget);
+      expect(find.text(strings.receiptRateNotConfigured), findsNothing);
+      expect(find.text(strings.receiptManualQuoteUnavailable), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    },
+  );
+
+  testWidgets(
+    'admin can enter an amount when the initial quote has no configured rate',
+    (tester) async {
+      tester.view.physicalSize = const Size(390, 900);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+
+      final repository = _FakeReceiptRepository(
+        role: 'Admin',
+        failInitialQuoteForAdmin: true,
+      );
+      await _mountScreen(tester, role: 'Admin', repository: repository);
+      await _selectMarketAndType(tester);
+
+      final strings = AppLocalizations.of(
+        tester.element(find.byType(ReceiptCreateScreen)),
+      )!;
+      expect(find.text(strings.receiptManualAmountInfo), findsOneWidget);
+      expect(find.text(strings.receiptRateNotConfigured), findsNothing);
+      expect(
+        tester
+            .widget<EditableText>(
+              find.descendant(
+                of: find.byKey(const Key('receipt-base-amount')),
+                matching: find.byType(EditableText),
+              ),
+            )
+            .readOnly,
+        isFalse,
+      );
+
+      await tester.enterText(
+        find.byKey(const Key('receipt-base-amount')),
+        '100',
+      );
+      await tester.pump(const Duration(milliseconds: 400));
+      await tester.pumpAndSettle();
+
+      expect(find.text('₹9.00'), findsNWidgets(2));
+      expect(find.text('₹130.34'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    },
+  );
+
   testWidgets('double-tapping review starts only one quote request', (
     tester,
   ) async {
@@ -185,8 +377,8 @@ void main() {
     await tester.pumpAndSettle();
 
     final quoteCallsBeforeReview = repository.quoteCalls;
-    await tester.tap(find.text('Review and continue'));
-    await tester.tap(find.text('Review and continue'), warnIfMissed: false);
+    await tester.tap(find.text('Make Payment'));
+    await tester.tap(find.text('Make Payment'), warnIfMissed: false);
     await tester.pumpAndSettle();
 
     expect(repository.quoteCalls, quoteCallsBeforeReview + 1);
@@ -242,6 +434,8 @@ Future<void> _mountScreen(
   WidgetTester tester, {
   required String role,
   _FakeReceiptRepository? repository,
+  List<ReceiptType> receiptTypes = const [_ota, _gale],
+  List<AssignedMarket>? assignedMarkets,
 }) async {
   final user = AuthUser(
     userId: 7,
@@ -250,9 +444,15 @@ Future<void> _mountScreen(
     mobileNumber: '9876543210',
     role: role,
     permissions: const {},
-    assignedMarkets: const [
-      AssignedMarket(marketId: 1, marketName: 'DAV College', isPrimary: true),
-    ],
+    assignedMarkets:
+        assignedMarkets ??
+        const [
+          AssignedMarket(
+            marketId: 1,
+            marketName: 'DAV College',
+            isPrimary: true,
+          ),
+        ],
   );
   await tester.pumpWidget(
     ProviderScope(
@@ -260,9 +460,7 @@ Future<void> _mountScreen(
         marketListProvider.overrideWith(
           (ref) async => const [_market, _secondMarket],
         ),
-        receiptTypeListProvider.overrideWith(
-          (ref) async => const [_ota, _gale],
-        ),
+        receiptTypeListProvider.overrideWith((ref) async => receiptTypes),
         authControllerProvider.overrideWith(
           () => _TestAuthController(
             AuthSession(
@@ -330,6 +528,15 @@ const _gale = ReceiptType(
   fixedBaseAmount: null,
 );
 
+const _pheri = ReceiptType(
+  receiptTypeId: 3,
+  typeName: 'Pheri Parvana',
+  fixedBaseAmount: null,
+);
+
+DateTime _financialYearStart(DateTime date) =>
+    DateTime(date.month >= 4 ? date.year : date.year - 1, 4, 1);
+
 class _TestAuthController extends AuthController {
   _TestAuthController(this.session);
 
@@ -340,15 +547,39 @@ class _TestAuthController extends AuthController {
 }
 
 class _FakeReceiptRepository extends Fake implements ReceiptRepository {
-  _FakeReceiptRepository({required this.role});
+  _FakeReceiptRepository({
+    required this.role,
+    this.failInitialQuoteForAdmin = false,
+    this.failManualQuoteForAdmin = false,
+  });
 
   final String role;
+  final bool failInitialQuoteForAdmin;
+  final bool failManualQuoteForAdmin;
   var quoteCalls = 0;
 
   @override
   Future<ReceiptQuote> quote(ReceiptDraft draft) async {
     quoteCalls++;
-    if (role == 'Employee') {
+    if (draft.businessType != null && draft.licenseValidFrom != null) {
+      final amount = draft.baseAmount ?? 4100;
+      return ReceiptQuote(
+        baseAmount: amount,
+        cgstAmount: 450,
+        sgstAmount: 450,
+        parvanaFeeAmount: 0,
+        totalAmount: amount + 900,
+        financialYear: '2026-27',
+      );
+    }
+
+    if ((role == 'Employee' && draft.businessType == null) ||
+        (role == 'Admin' &&
+            failInitialQuoteForAdmin &&
+            draft.baseAmount == null) ||
+        (role == 'Admin' &&
+            failManualQuoteForAdmin &&
+            draft.baseAmount != null)) {
       throw const ApiException(
         'No active fixed amount or rate card exists for this market and receipt type.',
         code: 'rate_not_configured',

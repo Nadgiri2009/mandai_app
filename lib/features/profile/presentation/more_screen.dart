@@ -14,6 +14,9 @@ class MoreScreen extends ConsumerWidget {
     final user = ref.watch(authControllerProvider).asData?.value?.user;
     final role = user?.role;
     final canViewAudit = role == 'SuperAdmin' || role == 'Admin';
+    final canManageMarkets = role == 'SuperAdmin' || role == 'Admin';
+    final canManageEmployees = role == 'SuperAdmin' || role == 'Admin';
+    final canManageCustomers = role == 'SuperAdmin' || role == 'Admin';
     final canViewReports = user?.permissions.contains('Report.View') == true;
 
     return Scaffold(
@@ -21,6 +24,39 @@ class MoreScreen extends ConsumerWidget {
       body: ListView(
         padding: const EdgeInsets.all(12),
         children: [
+          _MoreLink(
+            icon: Icons.storefront_outlined,
+            title: strings.markets,
+            subtitle: 'Browse authorized markets',
+            onTap: () => context.go('/markets'),
+          ),
+          if (canManageMarkets)
+            _MoreLink(
+              icon: Icons.store_mall_directory_outlined,
+              title: strings.manageMarkets,
+              subtitle: strings.manageMarketsSubtitle,
+              onTap: () => context.go('/markets/manage'),
+            ),
+          if (canManageEmployees)
+            _MoreLink(
+              icon: Icons.badge_outlined,
+              title: strings.manageEmployees,
+              subtitle: strings.manageEmployeesSubtitle,
+              onTap: () => context.go('/employees/manage'),
+            ),
+          _MoreLink(
+            icon: Icons.people_outline,
+            title: strings.customers,
+            subtitle: 'Search customers and receipt history',
+            onTap: () => context.go('/customers'),
+          ),
+          if (canManageCustomers)
+            _MoreLink(
+              icon: Icons.manage_accounts_outlined,
+              title: strings.manageCustomers,
+              subtitle: strings.manageCustomersSubtitle,
+              onTap: () => context.go('/customers/manage'),
+            ),
           if (canViewReports)
             _MoreLink(
               icon: Icons.analytics_outlined,

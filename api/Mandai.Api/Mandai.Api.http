@@ -1,5 +1,9 @@
-@Mandai.Api_HostAddress = https://localhost:7000
+@Mandai.Api_HostAddress = http://localhost:5045
 @AccessToken = <access-token>
+@MarketId = 0
+@EmployeeId = 0
+@CustomerId = 0
+@RoleId = 0
 
 ### OpenAPI document
 GET {{Mandai.Api_HostAddress}}/openapi/v1.json
@@ -19,3 +23,160 @@ Authorization: Bearer {{AccessToken}}
 Accept: application/json
 
 ###
+
+### List all markets (Admin/SuperAdmin)
+GET {{Mandai.Api_HostAddress}}/api/v1/masters/markets
+Authorization: Bearer {{AccessToken}}
+Accept: application/json
+
+### Get a market by ID
+GET {{Mandai.Api_HostAddress}}/api/v1/masters/markets/1
+Authorization: Bearer {{AccessToken}}
+Accept: application/json
+
+### Create a market (run only against a disposable database with a unique code)
+POST {{Mandai.Api_HostAddress}}/api/v1/masters/markets
+Authorization: Bearer {{AccessToken}}
+Content-Type: application/json
+
+{
+  "marketCode": "TMP-MKT01",
+  "marketName": "Test Market",
+  "marketNameMr": "चाचणी बाजार",
+  "address": "Development test address",
+  "ward": "Test ward"
+}
+
+### Update a market created in the disposable database above; set MarketId first
+PUT {{Mandai.Api_HostAddress}}/api/v1/masters/markets/{{MarketId}}
+Authorization: Bearer {{AccessToken}}
+Content-Type: application/json
+
+{
+  "marketCode": "TMP-MKT01",
+  "marketName": "Updated Test Market",
+  "marketNameMr": "चाचणी बाजार",
+  "address": "Updated development test address",
+  "ward": "Test ward"
+}
+
+### Deactivate the disposable test market without deleting its history
+POST {{Mandai.Api_HostAddress}}/api/v1/masters/markets/{{MarketId}}/deactivate
+Authorization: Bearer {{AccessToken}}
+
+### Search all employees; omitting query returns the complete directory page
+GET {{Mandai.Api_HostAddress}}/api/v1/masters/employees/search?page=1&pageSize=50
+Authorization: Bearer {{AccessToken}}
+Accept: application/json
+
+### Search the employee directory across all pages
+GET {{Mandai.Api_HostAddress}}/api/v1/masters/employees/search?query=9876&page=1&pageSize=50
+Authorization: Bearer {{AccessToken}}
+Accept: application/json
+
+### Get one employee for editing
+GET {{Mandai.Api_HostAddress}}/api/v1/masters/employees/{{EmployeeId}}
+Authorization: Bearer {{AccessToken}}
+Accept: application/json
+
+### Get a non-existent employee (expect 404)
+GET {{Mandai.Api_HostAddress}}/api/v1/masters/employees/999999999
+Authorization: Bearer {{AccessToken}}
+Accept: application/json
+
+### Create an employee (run only against a disposable database)
+POST {{Mandai.Api_HostAddress}}/api/v1/masters/employees
+Authorization: Bearer {{AccessToken}}
+Content-Type: application/json
+
+{
+  "mobileNumber": "9999912345",
+  "fullName": "Development Test Employee",
+  "email": "employee@example.invalid",
+  "roleId": {{RoleId}}
+}
+
+### Update an employee (run only against a disposable database)
+PUT {{Mandai.Api_HostAddress}}/api/v1/masters/employees/{{EmployeeId}}
+Authorization: Bearer {{AccessToken}}
+Content-Type: application/json
+
+{
+  "mobileNumber": "9999912345",
+  "fullName": "Updated Development Employee",
+  "email": "employee@example.invalid",
+  "roleId": {{RoleId}}
+}
+
+### Deactivate without deleting employee or receipt history (disposable database only)
+POST {{Mandai.Api_HostAddress}}/api/v1/masters/employees/{{EmployeeId}}/deactivate
+Authorization: Bearer {{AccessToken}}
+
+### Reactivate an employee (disposable database only)
+POST {{Mandai.Api_HostAddress}}/api/v1/masters/employees/{{EmployeeId}}/activate
+Authorization: Bearer {{AccessToken}}
+
+### Get current and historical employee market assignments
+GET {{Mandai.Api_HostAddress}}/api/v1/masters/employees/{{EmployeeId}}/markets
+Authorization: Bearer {{AccessToken}}
+Accept: application/json
+
+### Replace active assignments; use only with disposable employee/market records
+PUT {{Mandai.Api_HostAddress}}/api/v1/masters/employees/{{EmployeeId}}/markets
+Authorization: Bearer {{AccessToken}}
+Content-Type: application/json
+
+{
+  "assignments": [
+    {
+      "marketId": {{MarketId}},
+      "isPrimary": true
+    }
+  ]
+}
+
+### Search all customers; omitting query returns the first page
+GET {{Mandai.Api_HostAddress}}/api/v1/masters/customers?page=1&pageSize=50
+Authorization: Bearer {{AccessToken}}
+Accept: application/json
+
+### Search customers by name, mobile or email
+GET {{Mandai.Api_HostAddress}}/api/v1/masters/customers?query=9876&page=1&pageSize=50
+Authorization: Bearer {{AccessToken}}
+Accept: application/json
+
+### Get a customer for editing
+GET {{Mandai.Api_HostAddress}}/api/v1/masters/customers/{{CustomerId}}
+Authorization: Bearer {{AccessToken}}
+Accept: application/json
+
+### Get a non-existent customer (expect 404)
+GET {{Mandai.Api_HostAddress}}/api/v1/masters/customers/999999999
+Authorization: Bearer {{AccessToken}}
+Accept: application/json
+
+### Create a customer (disposable database only)
+POST {{Mandai.Api_HostAddress}}/api/v1/masters/customers
+Authorization: Bearer {{AccessToken}}
+Content-Type: application/json
+
+{
+  "mobileNumber": "9999912346",
+  "fullName": "Development Test Customer",
+  "email": "customer@example.invalid"
+}
+
+### Update a customer created in the disposable database above
+PUT {{Mandai.Api_HostAddress}}/api/v1/masters/customers/{{CustomerId}}
+Authorization: Bearer {{AccessToken}}
+Content-Type: application/json
+
+{
+  "mobileNumber": "9999912346",
+  "fullName": "Updated Development Customer",
+  "email": "customer@example.invalid"
+}
+
+### Delete only an unreferenced disposable customer; linked history returns 409
+DELETE {{Mandai.Api_HostAddress}}/api/v1/masters/customers/{{CustomerId}}
+Authorization: Bearer {{AccessToken}}

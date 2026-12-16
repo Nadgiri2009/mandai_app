@@ -5,3 +5,7 @@ import '../../../app/providers.dart';
 final marketListProvider = FutureProvider.autoDispose(
   (ref) => ref.watch(marketRepositoryProvider).list(),
 );
+
+final marketManagementListProvider = FutureProvider.autoDispose(
+  (ref) => ref.watch(marketRepositoryProvider).listForManagement(),
+);

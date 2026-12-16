@@ -46,6 +46,15 @@ class ReceiptAmountSection extends StatelessWidget {
         quote?.cgstAmount != null &&
         quote?.sgstAmount != null &&
         quote?.totalAmount != null;
+    final manualAmount = double.tryParse(controller.text.trim());
+    final manualEstimate =
+        type.isOtaGale &&
+            canEnterBaseAmount &&
+            requiresManualAmount &&
+            manualAmount != null &&
+            manualAmount > 0
+        ? (baseAmount: manualAmount, taxCents: _taxCents(manualAmount))
+        : null;
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -57,10 +66,7 @@ class ReceiptAmountSection extends StatelessWidget {
           keyboardType: const TextInputType.numberWithOptions(decimal: true),
           inputFormatters: [const _CurrencyAmountFormatter()],
           autovalidateMode: AutovalidateMode.onUserInteraction,
-          decoration: InputDecoration(
-            labelText: '$title *',
-            prefixText: '₹ ',
-          ),
+          decoration: InputDecoration(labelText: '$title *', prefixText: '₹ '),
           validator: (value) {
             final amount = double.tryParse(value?.trim() ?? '');
             if (amount == null || amount <= 0 || amount > 9999999999.99) {
@@ -86,7 +92,109 @@ class ReceiptAmountSection extends StatelessWidget {
               ],
             ),
           )
-        else if (errorMessage != null) ...[
+        else if (completeQuote)
+          Card(
+            key: const Key('receipt-amount-breakdown'),
+            margin: EdgeInsets.zero,
+            child: Padding(
+              padding: const EdgeInsets.all(12),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  _AmountLine(
+                    label: type.isPheriParvana
+                        ? l10n.receiptPheriMainAmount
+                        : l10n.receiptBaseAmount,
+                    amount: quote!.baseAmount!,
+                  ),
+                  _AmountLine(
+                    label: l10n.receiptCgst,
+                    amount: quote!.cgstAmount!,
+                  ),
+                  _AmountLine(
+                    label: l10n.receiptSgst,
+                    amount: quote!.sgstAmount!,
+                  ),
+                  if (!type.isPheriParvana)
+                    _AmountLine(
+                      label: l10n.receiptParvanaFee,
+                      amount: quote!.parvanaFeeAmount,
+                    ),
+                  const Divider(height: 20),
+                  _AmountLine(
+                    label: l10n.receiptTotalAmount,
+                    amount: quote!.totalAmount!,
+                    isTotal: true,
+                  ),
+                  Align(
+                    alignment: Alignment.centerRight,
+                    child: TextButton.icon(
+                      onPressed: isLoading ? null : onRetry,
+                      icon: const Icon(Icons.refresh),
+                      label: Text(l10n.receiptRefreshAmount),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          )
+        else if (type.isOtaGale &&
+            canEnterBaseAmount &&
+            requiresManualAmount) ...[
+          Text(
+            l10n.receiptManualAmountInfo,
+            style: TextStyle(color: Theme.of(context).colorScheme.secondary),
+          ),
+          if (manualEstimate != null) ...[
+            const SizedBox(height: 8),
+            Text(
+              l10n.receiptManualEstimateInfo,
+              style: Theme.of(context).textTheme.bodySmall,
+            ),
+            _AmountLine(
+              label: l10n.receiptBaseAmount,
+              amount: manualEstimate.baseAmount,
+            ),
+            _AmountLine(
+              label: l10n.receiptCgst,
+              amount: manualEstimate.taxCents / 100,
+            ),
+            _AmountLine(
+              label: l10n.receiptSgst,
+              amount: manualEstimate.taxCents / 100,
+            ),
+          ],
+          if (configuredParvanaFeeAmount != null)
+            _AmountLine(
+              label: l10n.receiptParvanaFee,
+              amount: configuredParvanaFeeAmount!,
+            ),
+          if (manualEstimate != null && configuredParvanaFeeAmount != null) ...[
+            const Divider(height: 20),
+            _AmountLine(
+              label: l10n.receiptTotalAmount,
+              amount:
+                  manualEstimate.baseAmount +
+                  (manualEstimate.taxCents * 2 / 100) +
+                  configuredParvanaFeeAmount!,
+              isTotal: true,
+            ),
+          ],
+          if (errorMessage != null) ...[
+            Text(
+              errorMessage!,
+              style: TextStyle(color: Theme.of(context).colorScheme.error),
+            ),
+            Align(
+              alignment: AlignmentDirectional.centerEnd,
+              child: TextButton.icon(
+                onPressed: onRetry,
+                icon: const Icon(Icons.refresh),
+                label: Text(l10n.retry),
+              ),
+            ),
+          ],
+        ] else if (errorMessage != null) ...[
           Text(
             errorMessage!,
             style: TextStyle(color: Theme.of(context).colorScheme.error),
@@ -99,46 +207,6 @@ class ReceiptAmountSection extends StatelessWidget {
               label: Text(l10n.retry),
             ),
           ),
-        ] else if (completeQuote) ...[
-          _AmountLine(
-            label: type.isPheriParvana
-                ? l10n.receiptPheriMainAmount
-                : l10n.receiptBaseAmount,
-            amount: quote!.baseAmount!,
-          ),
-          _AmountLine(label: l10n.receiptCgst, amount: quote!.cgstAmount!),
-          _AmountLine(label: l10n.receiptSgst, amount: quote!.sgstAmount!),
-          if (!type.isPheriParvana)
-            _AmountLine(
-              label: l10n.receiptParvanaFee,
-              amount: quote!.parvanaFeeAmount,
-            ),
-          const Divider(height: 20),
-          _AmountLine(
-            label: l10n.receiptTotalAmount,
-            amount: quote!.totalAmount!,
-            isTotal: true,
-          ),
-          Align(
-            alignment: Alignment.centerRight,
-            child: TextButton.icon(
-              onPressed: isLoading ? null : onRetry,
-              icon: const Icon(Icons.refresh),
-              label: Text(l10n.receiptRefreshAmount),
-            ),
-          ),
-        ] else if (type.isOtaGale &&
-            canEnterBaseAmount &&
-            requiresManualAmount) ...[
-          Text(
-            l10n.receiptManualAmountInfo,
-            style: TextStyle(color: Theme.of(context).colorScheme.secondary),
-          ),
-          if (configuredParvanaFeeAmount != null)
-            _AmountLine(
-              label: l10n.receiptParvanaFee,
-              amount: configuredParvanaFeeAmount!,
-            ),
         ] else if (type.isPheriParvana)
           const Padding(
             padding: EdgeInsets.symmetric(vertical: 8),
@@ -150,13 +218,20 @@ class ReceiptAmountSection extends StatelessWidget {
   }
 }
 
+int _taxCents(double baseAmount) {
+  final numerator = (baseAmount * 100).round() * 9;
+  final wholeCents = numerator ~/ 100;
+  final remainder = numerator % 100;
+  final roundsUp = remainder > 50 || (remainder == 50 && wholeCents.isOdd);
+  return wholeCents + (roundsUp ? 1 : 0);
+}
+
 class _PheriDetailsPrompt extends StatelessWidget {
   const _PheriDetailsPrompt();
 
   @override
-  Widget build(BuildContext context) => Text(
-    AppLocalizations.of(context)!.receiptPheriDetailsPrompt,
-  );
+  Widget build(BuildContext context) =>
+      Text(AppLocalizations.of(context)!.receiptPheriDetailsPrompt);
 }
 
 class _CurrencyAmountFormatter extends TextInputFormatter {

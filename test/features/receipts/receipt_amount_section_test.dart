@@ -94,7 +94,11 @@ void main() {
       );
       expect(amountField.readOnly, isFalse);
       expect(
-        find.textContaining('No fixed amount or active rate card'),
+        find.text(
+          AppLocalizations.of(
+            tester.element(find.byType(ReceiptAmountSection)),
+          )!.receiptManualAmountInfo,
+        ),
         findsOneWidget,
       );
       expect(find.text('Parvana fee'), findsOneWidget);

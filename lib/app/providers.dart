@@ -7,6 +7,7 @@ import '../core/storage/token_storage.dart';
 import '../features/auth/data/auth_repository.dart';
 import '../features/customers/data/customer_repository.dart';
 import '../features/dashboard/data/dashboard_repository.dart';
+import '../features/employees/data/employee_repository.dart';
 import '../features/markets/data/market_repository.dart';
 import '../features/payments/data/payment_repository.dart';
 import '../features/receipts/data/receipt_repository.dart';
@@ -42,6 +43,10 @@ final dashboardRepositoryProvider = Provider<DashboardRepository>(
 
 final marketRepositoryProvider = Provider<MarketRepository>(
   (ref) => MarketRepository(ref.watch(apiClientProvider)),
+);
+
+final employeeRepositoryProvider = Provider<EmployeeRepository>(
+  (ref) => EmployeeRepository(ref.watch(apiClientProvider)),
 );
 
 final customerRepositoryProvider = Provider<CustomerRepository>(
