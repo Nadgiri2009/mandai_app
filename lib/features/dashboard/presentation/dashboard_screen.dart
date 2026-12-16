@@ -47,6 +47,7 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
   Widget build(BuildContext context) {
     final strings = AppLocalizations.of(context)!;
     final dashboard = ref.watch(dashboardProvider(_rangeKey));
+    final user = ref.watch(authControllerProvider).asData?.value?.user;
 
     return Scaffold(
       appBar: AppBar(
@@ -90,6 +91,8 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
         ),
         data: (summary) => _DashboardContent(
           summary: summary,
+          userName: user?.fullName,
+          userRole: user?.role,
           onRefresh: () async {
             ref.invalidate(dashboardProvider(_rangeKey));
           },
@@ -123,9 +126,16 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
 }
 
 class _DashboardContent extends StatelessWidget {
-  const _DashboardContent({required this.summary, required this.onRefresh});
+  const _DashboardContent({
+    required this.summary,
+    required this.userName,
+    required this.userRole,
+    required this.onRefresh,
+  });
 
   final DashboardSummary summary;
+  final String? userName;
+  final String? userRole;
   final Future<void> Function() onRefresh;
 
   @override
@@ -145,6 +155,7 @@ class _DashboardContent extends StatelessWidget {
       Color.lerp(scheme.surface, scheme.primaryContainer, 0.34)!,
       Color.lerp(scheme.surface, scheme.secondaryContainer, 0.34)!,
     ];
+    final name = userName?.trim();
     void showMetricReceipts(String metric) =>
         context.go('/receipts?metric=$metric');
 
@@ -160,6 +171,13 @@ class _DashboardContent extends StatelessWidget {
           child: ListView(
             padding: const EdgeInsets.all(20),
             children: [
+              if (name != null && name.isNotEmpty) ...[
+                _DashboardIdentityHeader(
+                  fullName: name,
+                  role: userRole?.trim() ?? '',
+                ),
+                const SizedBox(height: 16),
+              ],
               LayoutBuilder(
                 builder: (context, boxConstraints) {
                   final cardWidth =
@@ -236,6 +254,64 @@ class _DashboardContent extends StatelessWidget {
           ),
         );
       },
+    );
+  }
+}
+
+class _DashboardIdentityHeader extends StatelessWidget {
+  const _DashboardIdentityHeader({required this.fullName, required this.role});
+
+  final String fullName;
+  final String role;
+
+  @override
+  Widget build(BuildContext context) {
+    final textTheme = Theme.of(context).textTheme;
+    return Card(
+      key: const Key('dashboard-identity-header'),
+      margin: EdgeInsets.zero,
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+        child: Row(
+          children: [
+            CircleAvatar(
+              backgroundColor: Theme.of(context).colorScheme.primaryContainer,
+              child: Icon(
+                Icons.person_outline,
+                color: Theme.of(context).colorScheme.onPrimaryContainer,
+              ),
+            ),
+            const SizedBox(width: 12),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Text(
+                    fullName,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: textTheme.titleMedium?.copyWith(
+                      fontWeight: FontWeight.w700,
+                    ),
+                  ),
+                  if (role.isNotEmpty) ...[
+                    const SizedBox(height: 2),
+                    Text(
+                      role,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: textTheme.bodySmall?.copyWith(
+                        color: Theme.of(context).colorScheme.onSurfaceVariant,
+                      ),
+                    ),
+                  ],
+                ],
+              ),
+            ),
+          ],
+        ),
+      ),
     );
   }
 }

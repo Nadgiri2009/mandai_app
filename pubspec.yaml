@@ -79,7 +79,7 @@ flutter_launcher_icons:
   ios: true
   image_path: assets/brand/smc_logo.png
   adaptive_icon_background: "#FFFFFF"
-  adaptive_icon_foreground: assets/brand/smc_logo.png
+  adaptive_icon_foreground: assets/brand/smc_logo_adaptive.png
   remove_alpha_ios: true
 
   # To add assets to your application, add an assets section, like this:

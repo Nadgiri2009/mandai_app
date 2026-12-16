@@ -715,3 +715,82 @@ another file.
   attached handset, so the launch exception could not be collected from
   logcat. Reconcile the order in Razorpay before any retry; reconnect the
   handset to capture the native launch error if further diagnosis is needed.
+
+### Android Local API Reachability Follow-up
+
+- The API liveness endpoint on the development computer returned HTTP 200 on
+  port 5045 and was listening on loopback. The installed Android build uses
+  `API_BASE_URL=http://127.0.0.1:5045`.
+- The phone was connected to ADB, but `adb reverse --list` had no port
+  mapping. Android's `127.0.0.1` therefore did not reach the computer's API.
+  Restored `adb reverse tcp:5045 tcp:5045`; ADB now reports the mapping.
+- `android/app/src/main/AndroidManifest.xml` includes the INTERNET permission.
+  No payment was attempted. A direct handset HTTP probe did not return a
+  response, so app-to-API behavior still needs confirmation from a normal
+  non-payment app request.
+- The USB reverse mapping is temporary and can disappear when ADB disconnects.
+  Production/mobile use away from this development computer requires a
+  deployed HTTPS API URL and a release build configured with that URL.
+
+### Official SMC Logo Rollout
+
+- Kept the root `SMC.png` as the untouched master logo. Generated an optimized,
+  transparent, high-resolution Flutter logo asset from its visible alpha
+  bounds and a safely inset adaptive-icon foreground from the same source.
+- Updated the Flutter splash/login logo asset, Android native splash and
+  Android/iOS launcher icons. Replaced the remaining Flutter placeholder or
+  stale logo files across iOS launch images, web favicon/PWA icons, macOS app
+  icons, and the Windows ICO.
+- `dart run flutter_launcher_icons` completed successfully.
+- `flutter test` — all 30 tests passed; the existing PDF Helvetica Unicode
+  warnings remain. `flutter analyze` — no issues.
+- `flutter build apk --debug --dart-define=API_BASE_URL=http://127.0.0.1:5045`
+  and `flutter build web --release` both passed. The refreshed APK installed
+  and launched on the attached Android phone. iOS/macOS native builds were not
+  run in this Windows environment.
+- Permanent server reachability remains dependent on deployment: the current
+  phone build points to the development computer's loopback API via temporary
+  ADB reverse. `mandai.solapurcorporation.org` was later selected, but the API
+  is not yet verified at that host.
+
+### Dashboard Signed-In User Header
+
+- The dashboard now reads the authenticated user's `fullName` and `role` from
+  the existing session and displays them in a left-aligned identity header
+  above the metrics. The name is constrained to one line with ellipsis for
+  narrow screens; no API or database changes were needed.
+- Added widget coverage for the signed-in Market Officer name and role,
+  header alignment, and a long name at a 320-pixel viewport.
+- `flutter test test\features\dashboard\dashboard_metric_navigation_test.dart`
+  and `flutter analyze` passed. The updated debug APK built, installed, and
+  launched on the attached Android handset.
+
+### Office IIS API Endpoint Check
+
+- The user selected office IIS and `mandai.solapurcorporation.org` as the
+  intended production API host. DNS resolves the hostname, but HTTPS
+  `/health/live` timed out and `/health/ready` returned HTTP 404. The API is
+  therefore not verified as deployed at the hostname's root.
+- The current development API remains bound to loopback port 5045. The
+  installed debug build still uses the local development URL; it has not been
+  changed to the unverified domain.
+- The user reports IIS is ready and waiting for the application changes. API
+  publication, its virtual-directory path, HTTPS binding/certificate, and
+  server-side SQL/JWT/SMS/Razorpay settings still need to be applied and
+  verified. No credentials were requested or exposed.
+
+### Release APK Preparation
+
+- The user confirmed the intended release API host is
+  `https://mandai.solapurcorporation.org` and that the IIS deployment is
+  awaiting the completed app changes. Current public health checks still show
+  that the API is not published at the domain root.
+- The release-signing environment variables
+  `ANDROID_KEYSTORE_PATH`, `ANDROID_KEYSTORE_PASSWORD`, `ANDROID_KEY_ALIAS`,
+  and `ANDROID_KEY_PASSWORD` were all absent in the build environment. Their
+  values were not requested or displayed. No release APK was built and no
+  signing key was generated or replaced.
+- A debug APK with the logo and dashboard changes was built and installed;
+  it is not a distributable signed release. A production APK remains pending
+  the existing release keystore being securely available to the build process
+  and the API deployment being completed.

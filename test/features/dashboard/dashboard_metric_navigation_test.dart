@@ -2,7 +2,8 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
-
+import 'package:mandai/features/auth/application/auth_controller.dart';
+import 'package:mandai/features/auth/data/auth_models.dart';
 import 'package:mandai/features/dashboard/application/dashboard_providers.dart';
 import 'package:mandai/features/dashboard/data/dashboard_repository.dart';
 import 'package:mandai/features/dashboard/presentation/dashboard_screen.dart';
@@ -36,6 +37,7 @@ void main() {
     await tester.pumpWidget(
       ProviderScope(
         overrides: [
+          authControllerProvider.overrideWith(_DashboardAuthController.new),
           dashboardProvider.overrideWith(
             (ref, dateRange) async => const DashboardSummary(
               todayTotal: 125,
@@ -58,6 +60,15 @@ void main() {
     );
     await tester.pumpAndSettle();
     expect(tester.takeException(), isNull);
+    expect(
+      find.text('Senior Market Officer with a Long Display Name'),
+      findsOneWidget,
+    );
+    expect(find.text('Market Officer'), findsOneWidget);
+    expect(
+      tester.getTopLeft(find.byKey(const Key('dashboard-identity-header'))).dx,
+      20,
+    );
 
     final todayCard = find.ancestor(
       of: find.byIcon(Icons.today_outlined),
@@ -68,4 +79,21 @@ void main() {
 
     expect(find.text('Metric detail: today'), findsOneWidget);
   });
+}
+
+class _DashboardAuthController extends AuthController {
+  @override
+  Future<AuthSession?> build() async => AuthSession(
+    accessToken: 'access',
+    refreshToken: 'refresh',
+    user: const AuthUser(
+      userId: 7,
+      employeeSerialNo: 7,
+      fullName: 'Senior Market Officer with a Long Display Name',
+      mobileNumber: '9000000000',
+      role: 'Market Officer',
+      permissions: {},
+      assignedMarkets: [],
+    ),
+  );
 }
