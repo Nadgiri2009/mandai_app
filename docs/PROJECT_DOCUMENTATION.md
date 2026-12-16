@@ -602,7 +602,7 @@ another file.
   order request; no provider order or payment was attempted.
 - At the time of this diagnosis, the required SQL migrations were unapplied.
   In addition to the missing idempotency table,
-  `20261215_mobile_api_support.sql` alters
+  `2026-12-15_mobile_api_support.sql` alters
   `EmployeeMarketAssignment`, creates receipt-support tables, and grants a
   permission. Apply migrations only to an approved isolated development/test
   database after reviewing the schema and existing data.
