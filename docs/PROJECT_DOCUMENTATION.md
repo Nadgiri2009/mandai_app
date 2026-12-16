@@ -699,3 +699,19 @@ another file.
   reverse mapping was restored, the host liveness endpoint returned HTTP 200,
   and Mandai launched with no startup error in the filtered logs. The Razorpay
   payment flow was not opened again because two orders remain pending.
+
+### Razorpay Checkout Error Follow-up
+
+- The user reported the app warning, “Razorpay checkout could not open. The
+  order is pending; verify its status before trying again.” This is generated
+  by the Flutter error handler around `Razorpay.open()`; the native/plugin
+  exception is separately written to Flutter logs.
+- Read-only SQL of `dbo.PendingReceiptPayments` for the last seven days found
+  six rows, all `Pending`. The newest was created at
+  `2026-12-16 11:28:42 UTC` (16:58:42 IST); `CompletedAt` and `ReceiptId` are
+  null. Mandai has no finalized receipt for these orders. This database state
+  does not independently confirm Razorpay-side payment state.
+- No retry or order creation was performed. At follow-up, `adb devices` had no
+  attached handset, so the launch exception could not be collected from
+  logcat. Reconcile the order in Razorpay before any retry; reconnect the
+  handset to capture the native launch error if further diagnosis is needed.
