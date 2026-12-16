@@ -370,7 +370,7 @@ class _ReceiptCreateScreenState extends ConsumerState<ReceiptCreateScreen> {
             .read(paymentRepositoryProvider)
             .createOrder(draft, idempotencyKey: idempotencyKey);
         if (!mounted) return;
-        _razorpay.open({
+        _openRazorpayCheckout({
           'key': order.keyId,
           'amount': order.amountInPaise,
           'currency': order.currency,
@@ -446,6 +446,16 @@ class _ReceiptCreateScreenState extends ConsumerState<ReceiptCreateScreen> {
     setState(() {
       _busy = false;
       _errorMessage = message;
+    });
+  }
+
+  void _openRazorpayCheckout(Map<String, dynamic> options) {
+    runZonedGuarded<void>(() => _razorpay.open(options), (error, stackTrace) {
+      debugPrint('Razorpay checkout launch failed: $error\n$stackTrace');
+      _setPaymentError(
+        'Razorpay checkout could not open. The order is pending; '
+        'verify its status before trying again.',
+      );
     });
   }
 

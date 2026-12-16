@@ -674,3 +674,28 @@ another file.
   — passed. The updated debug APK is at
   `build/app/outputs/flutter-apk/app-debug.apk`; it was not installed because
   the Android phone was disconnected from ADB.
+
+### Razorpay Checkout Handoff Diagnostics
+
+- Read-only SQL showed two payment-order records created today, both with
+  status `Pending`; the latest was created at approximately 15:28 IST. No
+  receipt/payment verification was recorded for these orders. Do not retry
+  payment until the pending order status is confirmed.
+- This confirms the API created orders; it does not confirm the mobile
+  checkout activity launched. The built Android merged manifest contains
+  `com.razorpay.CheckoutActivity` and resolves Razorpay Checkout SDK 1.6.41.
+- The phone initially did not appear in `adb devices`, so checkout logs were
+  unavailable. It later connected; filtered Android/Razorpay error logs were
+  empty, so the native launch failure remains unconfirmed.
+- Updated the payment screen to catch/log asynchronous Razorpay plugin launch
+  errors, clear the stuck busy state, and tell the user that an order remains
+  pending and must be checked before retrying.
+- Added a widget test that simulates a plugin launch error and verifies the
+  busy state clears with the pending-order warning.
+- `flutter test` — all 30 tests passed.
+- `flutter analyze` — passed with no issues.
+- Rebuilt `build/app/outputs/flutter-apk/app-debug.apk` with the local API
+  base URL and installed it on the connected handset. The local API USB
+  reverse mapping was restored, the host liveness endpoint returned HTTP 200,
+  and Mandai launched with no startup error in the filtered logs. The Razorpay
+  payment flow was not opened again because two orders remain pending.

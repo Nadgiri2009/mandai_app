@@ -1,4 +1,5 @@
 import 'package:material_ui/material_ui.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -10,6 +11,7 @@ import 'package:mandai/features/markets/data/market_repository.dart';
 import 'package:mandai/features/receipts/application/receipt_providers.dart';
 import 'package:mandai/features/receipts/data/receipt_repository.dart';
 import 'package:mandai/features/receipts/data/receipt_type_repository.dart';
+import 'package:mandai/features/payments/data/payment_repository.dart';
 import 'package:mandai/features/receipts/presentation/receipt_create_screen.dart';
 import 'package:mandai/l10n/generated/app_localizations.dart';
 import 'package:mandai/core/network/api_exception.dart';
@@ -54,6 +56,71 @@ void main() {
       await tester.pumpWidget(const SizedBox.shrink());
     }
   });
+
+  testWidgets(
+    'checkout launch errors clear busy state and warn about pending order',
+    (tester) async {
+      tester.view.physicalSize = const Size(390, 1000);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+
+      const channel = MethodChannel('razorpay_flutter');
+      tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(channel, (
+        call,
+      ) async {
+        if (call.method == 'open') {
+          throw PlatformException(
+            code: 'checkout_unavailable',
+            message: 'Test checkout launch failure',
+          );
+        }
+        return null;
+      });
+      addTearDown(
+        () => tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+          channel,
+          null,
+        ),
+      );
+
+      await _mountScreen(
+        tester,
+        role: 'Admin',
+        paymentRepository: _FakePaymentRepository(),
+      );
+      await _selectMarketAndType(tester);
+      await tester.enterText(
+        find.byKey(const Key('receipt-base-amount')),
+        '100',
+      );
+      await tester.pump(const Duration(milliseconds: 400));
+      await tester.pumpAndSettle();
+      await tester.enterText(
+        find.byKey(const Key('receipt-property-number')),
+        'GALE-1',
+      );
+      await tester.enterText(find.byType(TextFormField).at(2), 'Test Customer');
+      await tester.enterText(find.byType(TextFormField).at(3), '9876543210');
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.text('Make Payment'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Pay online'));
+      await tester.pump();
+      await tester.pumpAndSettle();
+
+      expect(
+        find.text(
+          'Razorpay checkout could not open. The order is pending; '
+          'verify its status before trying again.',
+        ),
+        findsOneWidget,
+      );
+      expect(find.text('Make Payment'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    },
+  );
 
   testWidgets('employee without pricing stays read-only and cannot continue', (
     tester,
@@ -434,6 +501,7 @@ Future<void> _mountScreen(
   WidgetTester tester, {
   required String role,
   _FakeReceiptRepository? repository,
+  PaymentRepository? paymentRepository,
   List<ReceiptType> receiptTypes = const [_ota, _gale],
   List<AssignedMarket>? assignedMarkets,
 }) async {
@@ -473,6 +541,8 @@ Future<void> _mountScreen(
         receiptRepositoryProvider.overrideWithValue(
           repository ?? _FakeReceiptRepository(role: role),
         ),
+        if (paymentRepository != null)
+          paymentRepositoryProvider.overrideWithValue(paymentRepository),
       ],
       child: MaterialApp(
         localizationsDelegates: AppLocalizations.localizationsDelegates,
@@ -612,4 +682,17 @@ class _FakeReceiptRepository extends Fake implements ReceiptRepository {
       requiresManualAmount: true,
     );
   }
+}
+
+class _FakePaymentRepository extends Fake implements PaymentRepository {
+  @override
+  Future<PaymentOrder> createOrder(
+    ReceiptDraft draft, {
+    required String idempotencyKey,
+  }) async => const PaymentOrder(
+    orderId: 'order_test',
+    amountInPaise: 13034,
+    currency: 'INR',
+    keyId: 'rzp_test_key',
+  );
 }
