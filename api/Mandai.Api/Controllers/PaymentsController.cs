@@ -91,7 +91,8 @@ public sealed class PaymentsController(
         string? baseAmountOverrideReason = null;
         if (typeKey is "ota" or "gale")
         {
-            var canEnterBaseAmount = await access.IsPricingAdministratorAsync(userId, cancellationToken);
+            var canEnterBaseAmount = await access.CanManuallyPriceOtaGaleAsync(
+                userId, AccessService.Role(User), cancellationToken);
             var pricingConfiguration = await otaGalePricing.GetConfigurationAsync(
                 draft.MarketId, draft.ReceiptTypeId, type.Base, cancellationToken);
             var pricing = ReceiptPricing.ResolveOtaGale(

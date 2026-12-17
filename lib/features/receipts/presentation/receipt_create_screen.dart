@@ -461,7 +461,7 @@ class _ReceiptCreateScreenState extends ConsumerState<ReceiptCreateScreen> {
 
   bool get _userCanManuallyPrice {
     final role = ref.read(authControllerProvider).asData?.value?.user.role;
-    return role == 'Admin' || role == 'SuperAdmin';
+    return role == 'Admin' || role == 'SuperAdmin' || role == 'Market Officer';
   }
 
   @override

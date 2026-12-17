@@ -13,14 +13,31 @@ public sealed class AccessService(SqlDatabase db, IConfiguration configuration)
     public static bool RequiresMarketAssignment(string role) =>
         role is "Market Officer";
 
-    public async Task<bool> IsPricingAdministratorAsync(int userId, CancellationToken cancellationToken) =>
-        await db.ScalarAsync<int>(
+    public static bool MayManuallyPriceOtaGale(string role) =>
+        role is "SuperAdmin" or "Admin" or "Market Officer";
+
+    public async Task<bool> CanManuallyPriceOtaGaleAsync(
+        int userId,
+        string role,
+        CancellationToken cancellationToken)
+    {
+        if (!MayManuallyPriceOtaGale(role))
+        {
+            return false;
+        }
+
+        return await db.ScalarAsync<int>(
             @"SELECT COUNT(*) FROM dbo.Users u
               INNER JOIN dbo.Roles r ON r.RoleId=u.RoleId
               WHERE u.UserId=@UserId AND u.IsActive=1 AND r.IsActive=1
-                AND r.RoleName IN ('SuperAdmin','Admin')",
-            command => command.Parameters.Add("@UserId", System.Data.SqlDbType.Int).Value = userId,
+                AND r.RoleName=@RoleName",
+            command =>
+            {
+                command.Parameters.Add("@UserId", System.Data.SqlDbType.Int).Value = userId;
+                command.Parameters.Add("@RoleName", System.Data.SqlDbType.NVarChar, 50).Value = role;
+            },
             cancellationToken: cancellationToken) == 1;
+    }
 
     public async Task<bool> IsPheriAuthorizedAsync(int userId, CancellationToken cancellationToken)
     {

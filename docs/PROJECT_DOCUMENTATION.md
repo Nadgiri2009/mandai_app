@@ -123,8 +123,10 @@ Pricing precedence:
 
 1. `ReceiptTypes.FixedBaseAmount`.
 2. Latest currently effective market/type `RateCard`.
-3. Manual base amount only for a currently authorized Admin/SuperAdmin when
-   fixed/rate pricing is unavailable.
+3. Admin, SuperAdmin, and Market Officer may enter a manual base amount. The
+   server still validates the active account and assigned market, and computes
+   the applicable taxes and fee. This also permits an authorized manual amount
+   when a fixed amount or RateCard exists.
 
 For OTA/Gale, CGST and SGST are each 9% of base, rounded to two decimals;
 source uses .NET `Math.Round` behavior (`MidpointRounding.ToEven`). Fee comes
@@ -132,9 +134,10 @@ from `OtaGaleParvanaConfiguration.ConfigurationId = 1`. Total is:
 
 `Base + CGST + SGST + configured Parvana fee`
 
-When no base/rate exists, the Admin/SuperAdmin form keeps the amount empty and
+When no base/rate exists, the authorized form keeps the amount empty and
 editable, shows the live fee and separate component preview, and blocks payment
-until the API returns a valid quote. Employees cannot enter a manual amount.
+until the API returns a valid quote. Manual OTA/Gale pricing is available to
+Admin, SuperAdmin, and Market Officer; other roles cannot enter a manual amount.
 No arbitrary price is inserted. Market/type changes clear stale pricing and
 property state. The API revalidates the amount for quote, cash creation, and
 Razorpay order creation.
@@ -218,7 +221,7 @@ Fields/rules:
 | Market lookup | Broad | Broad | Active assignments | All active markets | Not verified |
 | Dashboard/receipt scope | Broad, still subject to receipt-type access | Permission-scoped | Assigned market scope | Own receipts for dashboard/list | Not verified |
 | OTA/Gale receipt | Active market and permission | Active market and permission | Assigned active market | Active market, existing receipt permission | No write verified |
-| Manual OTA/Gale base | Allowed only when missing fixed/rate pricing | Same | No | No | No |
+| Manual OTA/Gale base | Allowed | Same | Allowed within assigned market | No | No |
 | Pheri | Designated identity only | Same | Same | Same | Same |
 | Market/employee/customer management | Admin master policy | Admin master policy | No | No | No |
 | Employee market assignments | Admin master policy | Admin master policy | No | No | No |
@@ -323,7 +326,10 @@ assignment state and keeps closed rows.
   or this document.
 - Local API launch address is `http://127.0.0.1:5045`; OpenAPI responded HTTP
   200 after the latest build. On a USB-connected Android phone, use
-  `adb reverse tcp:5045 tcp:5045` for local loopback testing.
+  `adb reverse tcp:5045 tcp:5045` for local loopback testing. Android debug
+  builds now default to `http://127.0.0.1:5045` so that reverse mapping works
+  on physical devices; Android emulators must set
+  `--dart-define=API_BASE_URL=http://10.0.2.2:5045`.
 
 ### Changes and Modifications
 
@@ -331,6 +337,9 @@ assignment state and keeps closed rows.
   server-side fixed-base/RateCard/manual-role resolution; live fee and 9%+9%
   GST are authoritative. Form now shows separate base, taxes, fee, and total,
   including a non-authoritative manual preview if no rate exists.
+- Authorized Market Officers can now manually enter OTA/Gale base amounts when
+  creating receipts. The API validates the active role and market for quote,
+  cash, and Razorpay flows; Pheri Parvana pricing and access are unchanged.
 - Restored required OTA/Gale property number rather than synthesizing a
   placeholder. Pheri remains a separate authorization/price path.
 - Added Admin/SuperAdmin market create/update/deactivate UI and audited API.
@@ -354,8 +363,9 @@ assignment state and keeps closed rows.
   and rejected administrator manual entry. API now gives an authorized
   manual-entry state, the UI shows separate preview rows, and payments remain
   blocked until server confirmation.
-- Manual prices remain server-authorized/recalculated; employees stay
-  read-only when pricing is not configured.
+- Manual prices remain server-authorized/recalculated; roles outside the
+  authorized Admin/SuperAdmin/Market Officer set stay read-only when pricing
+  is not configured. Market Officers remain limited to assigned markets.
 - Flutter static analysis caught a splash use of removed `AppTheme.brandBlue`;
   updated it to `AppTheme.brandPurple`.
 - AppInspector reported `Runtime.evaluate` “Cannot find context with specified
@@ -836,8 +846,10 @@ another file.
   expect a text message. The code expires after five minutes, with a 60-second
   resend cooldown and a limit of three requests per 15 minutes.
 - If the app shows a connection error, verify the API process and ADB reverse
-  mapping. If it shows a server-side error, use that exact message to diagnose
-  the request; do not expose OTPs or gateway credentials in logs or chat.
+  mapping. Physical Android debug builds use `127.0.0.1` with that reverse
+  mapping; emulator builds need `--dart-define=API_BASE_URL=http://10.0.2.2:5045`.
+  If it shows a server-side error, use that exact message to diagnose the
+  request; do not expose OTPs or gateway credentials in logs or chat.
 
 ### Production Deployment Guide
 
@@ -848,3 +860,46 @@ another file.
 - The guide records that the selected root-domain API health checks and
   release signing are still prerequisites; it does not claim that the IIS
   deployment or store publication has been performed.
+
+## 2026-12-17 — Development OTP Physical Android Routing
+
+- Root cause: Android debug builds defaulted to the emulator-only host
+  `10.0.2.2`, even when run on a USB-connected physical phone. `adb reverse`
+  forwards the phone's loopback address, so that mismatch caused connection
+  timeouts before the OTP request reached the API.
+- Android debug builds now default to `127.0.0.1:5045`; use
+  `adb reverse tcp:5045 tcp:5045` while the phone is connected. The emulator
+  remains supported with
+  `--dart-define=API_BASE_URL=http://10.0.2.2:5045`.
+- The Development API is healthy at `/health/ready` and keeps development OTP
+  responses restricted to loopback callers. With `Auth:EnableDevelopmentOtp`
+  enabled, the generated code is shown in the app after a successful request;
+  `Sms:Mode=LogOnly` does not send an SMS. Production still requires the live
+  SMS provider and HTTPS.
+- No development OTP was requested or displayed during this diagnosis. No OTP
+  values or provider credentials were read or exposed. The workspace currently
+  has no Android device connected, so install/verification on the handset is
+  pending its reconnection.
+
+## 2026-12-17 — Market Officer OTA/Gale Amount Entry
+
+### Findings and Changes
+
+- Read-only database inspection confirmed the affected Market Officer has an
+  active assignment to DAV College. OTA and Gale have no fixed base amount and
+  no currently effective RateCard; the configured Parvana fee is ₹10.
+- The amount was read-only because the form and API previously reserved manual
+  OTA/Gale pricing for Admin/SuperAdmin. No rate was invented or written.
+- Per the user's approval, Market Officers may now manually enter OTA/Gale
+  amounts for their assigned markets. Quote, cash-receipt, and Razorpay-order
+  endpoints validate the user's active database role and still calculate taxes
+  and fees on the server.
+- Pheri Parvana's fixed amount and designated-user access policy are unchanged.
+  No database schema or production data was modified.
+
+### Verification
+
+- `flutter test test\features\receipts\receipt_create_screen_test.dart test\features\receipts\receipt_amount_section_test.dart` — passed; 15 tests, including the new Market Officer entry case and the existing Employee read-only case.
+- `flutter analyze` — passed with no issues.
+- `dotnet test api\Mandai.Api.Tests\Mandai.Api.Tests.csproj --artifacts-path <isolated temp path>` — passed; 58 tests. The default test output was locked by the already-running Development API, so the successful run used isolated build artifacts without stopping that process.
+- `git diff --check` — passed.

@@ -16,4 +16,18 @@ public sealed class AccessServiceTests
     {
         Assert.Equal(expected, AccessService.RequiresMarketAssignment(role));
     }
+
+    [Theory]
+    [InlineData("Market Officer", true)]
+    [InlineData("Admin", true)]
+    [InlineData("SuperAdmin", true)]
+    [InlineData("Employee", false)]
+    [InlineData("Auditor", false)]
+    [InlineData("Market Supervisor", false)]
+    public void MayManuallyPriceOtaGale_ReturnsConfiguredRolePolicy(
+        string role,
+        bool expected)
+    {
+        Assert.Equal(expected, AccessService.MayManuallyPriceOtaGale(role));
+    }
 }

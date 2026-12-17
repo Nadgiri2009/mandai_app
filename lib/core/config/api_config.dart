@@ -8,7 +8,7 @@ class ApiConfig {
     if (value.isNotEmpty) return value;
     if (!kDebugMode) return null;
     return switch (defaultTargetPlatform) {
-      TargetPlatform.android => 'http://10.0.2.2:5045',
+      TargetPlatform.android => 'http://127.0.0.1:5045',
       _ => 'http://localhost:5045',
     };
   }
@@ -22,5 +22,6 @@ class ApiConfig {
   }
 
   String get configurationHint =>
-      'For local development set API_BASE_URL=http://localhost:5045; deployed APIs must use HTTPS.';
+      'For a USB-connected Android device run adb reverse tcp:5045 tcp:5045. '
+      'Android emulators use API_BASE_URL=http://10.0.2.2:5045; deployed APIs must use HTTPS.';
 }

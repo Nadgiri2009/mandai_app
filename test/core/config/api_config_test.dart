@@ -13,11 +13,11 @@ void main() {
     expect(config.isConfigured, isTrue);
   });
 
-  test('uses the Android emulator host for the debug API', () {
+  test('uses the loopback host for a USB-connected Android debug device', () {
     debugDefaultTargetPlatformOverride = TargetPlatform.android;
     addTearDown(() => debugDefaultTargetPlatformOverride = null);
 
-    expect(const ApiConfig().baseUrl, 'http://10.0.2.2:5045');
+    expect(const ApiConfig().baseUrl, 'http://127.0.0.1:5045');
     expect(const ApiConfig().isConfigured, isTrue);
   });
 }

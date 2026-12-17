@@ -154,6 +154,40 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
+  testWidgets('Market Officer can enter an unconfigured OTA/Gale amount', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(390, 900);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+
+    await _mountScreen(tester, role: 'Market Officer');
+    await _selectMarketAndType(tester);
+
+    final amountField = tester.widget<EditableText>(
+      find.descendant(
+        of: find.byKey(const Key('receipt-base-amount')),
+        matching: find.byType(EditableText),
+      ),
+    );
+    expect(amountField.readOnly, isFalse);
+    expect(
+      find.text(
+        AppLocalizations.of(tester.element(find.byType(ReceiptCreateScreen)))!
+            .receiptManualAmountInfo,
+      ),
+      findsOneWidget,
+    );
+
+    await tester.enterText(find.byKey(const Key('receipt-base-amount')), '100');
+    await tester.pump(const Duration(milliseconds: 400));
+    await tester.pumpAndSettle();
+
+    expect(find.text('₹130.34'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
   testWidgets(
     'Pheri employee sees markets, financial-year dates, dropdown choices, and breakdown',
     (tester) async {

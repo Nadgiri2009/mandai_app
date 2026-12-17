@@ -136,7 +136,8 @@ public sealed class ApiController(
         ReceiptPrice price;
         if (typeName is "ota" or "gale")
         {
-            var canEnterBaseAmount = await access.IsPricingAdministratorAsync(uid, cancellationToken);
+            var canEnterBaseAmount = await access.CanManuallyPriceOtaGaleAsync(
+                uid, AccessService.Role(User), cancellationToken);
             var configuration = await otaGalePricing.GetConfigurationAsync(
                 request.MarketId, request.ReceiptTypeId, type.Base, cancellationToken);
             var pricing = ReceiptPricing.ResolveOtaGale(
@@ -719,7 +720,8 @@ public sealed class ApiController(
         string? baseAmountOverrideReason = null;
         if (normalizedType is "ota" or "gale")
         {
-            var canEnterBaseAmount = await access.IsPricingAdministratorAsync(userId, cancellationToken);
+            var canEnterBaseAmount = await access.CanManuallyPriceOtaGaleAsync(
+                userId, AccessService.Role(User), cancellationToken);
             var configuration = await otaGalePricing.GetConfigurationAsync(
                 request.MarketId, request.ReceiptTypeId, type.Base, cancellationToken);
             var pricing = ReceiptPricing.ResolveOtaGale(
