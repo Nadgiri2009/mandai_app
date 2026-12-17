@@ -794,3 +794,47 @@ another file.
   it is not a distributable signed release. A production APK remains pending
   the existing release keystore being securely available to the build process
   and the API deployment being completed.
+
+## 2026-12-17 — Development OTP Troubleshooting
+
+### Findings
+
+- The local API was not running when OTP connectivity was first checked. It
+  has now been started with the Development launch profile on port 5045.
+- The handset is connected to ADB and `adb reverse tcp:5045 tcp:5045` is
+  configured. The app package is installed and in the foreground.
+- `/health/live` and `/health/ready` on the local API both returned HTTP 200;
+  SQL readiness is healthy.
+- Effective non-secret settings are `Auth:EnableDevelopmentOtp=true` and
+  `Sms:Mode=LogOnly`. Development OTPs are not sent by SMS in this mode. The
+  API returns the code in its response, and the login screen displays it in
+  the status message after Request OTP succeeds.
+- No OTP was requested or created during diagnosis. There were no recent OTP
+  request rows for the known development employee at the time checked.
+- No credentials or OTP values were displayed.
+
+### Request Timeout Follow-up
+
+- The user reported the login screen's request-timeout error. At follow-up,
+  the Development API remained healthy on port 5045, SQL readiness returned
+  healthy, the Android handset was connected, and the ADB reverse mapping was
+  present.
+- Read-only SQL showed no OTP request rows dated today, so the reported
+  attempt had not reached OTP persistence in the API. Android logs contained
+  no connection error detail to identify a lower-level socket failure.
+- The debug APK allows cleartext traffic for the local development API, while
+  release builds remain HTTPS-only. No API credentials, OTP values, or
+  payment operations were exposed or used. A fresh request from the Mandai
+  login screen is required to confirm the restored route end-to-end.
+
+### How to Test on the Connected Device
+
+- Keep the Development API process running and the phone connected by USB so
+  ADB reverse remains active.
+- In Mandai, enter the registered mobile number and tap **Request OTP**. Read
+  the development code from the message shown on the login screen; do not
+  expect a text message. The code expires after five minutes, with a 60-second
+  resend cooldown and a limit of three requests per 15 minutes.
+- If the app shows a connection error, verify the API process and ADB reverse
+  mapping. If it shows a server-side error, use that exact message to diagnose
+  the request; do not expose OTPs or gateway credentials in logs or chat.
