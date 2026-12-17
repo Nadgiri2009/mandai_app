@@ -320,10 +320,11 @@ assignment state and keeps closed rows.
   `Receipts:DownloadLinkExpiryDays`.
 - Live SMS was not sent; provider credentials/delivery were not verified.
   Local mode remains `LogOnly` to avoid unsolicited messages.
-- Razorpay uses `Razorpay:KeyId` and `Razorpay:KeySecret`. Test credentials
-  were not configured/verified; no payment was sent. Configure secrets only in
-  local .NET user-secrets/deployment secret storage, never in Flutter, source,
-  or this document.
+- Razorpay uses `Razorpay:KeyId` and `Razorpay:KeySecret`. The local API
+  user-secrets store currently contains a Test Mode key pair; the provider
+  accepted order creation and a read-only status check. No payment attempt or
+  capture occurred. The API returns only the key ID to Flutter; keep the secret
+  server-side and out of source control and documentation.
 - Local API launch address is `http://127.0.0.1:5045`; OpenAPI responded HTTP
   200 after the latest build. On a USB-connected Android phone, use
   `adb reverse tcp:5045 tcp:5045` for local loopback testing. Android debug
@@ -882,6 +883,17 @@ another file.
 - The app still needs a fresh **Request OTP** tap to create and display a
   development code. No OTP value or provider credential was read or exposed;
   `Sms:Mode=LogOnly` means no SMS is sent.
+
+## 2026-12-17 — Razorpay Test Credential Binding
+
+- Confirmed `Razorpay:KeyId` and `Razorpay:KeySecret` are present in local .NET
+  user-secrets and the key ID is a Test Mode key. Values were not displayed.
+- The API already binds these settings in `PaymentsController`: the secret is
+  used only server-side for provider order creation and payment verification;
+  Flutter receives the key ID with the order response.
+- A read-only Razorpay query confirmed the newest order is `created`, with zero
+  attempts and zero paid. No test payment was attempted. Native checkout launch
+  on the Android device still needs its SDK error diagnosed in Logcat.
 
 ## 2026-12-17 — Market Officer OTA/Gale Amount Entry
 

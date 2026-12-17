@@ -38,8 +38,20 @@ unchanged.
 dotnet user-secrets set "Auth:EnableDevelopmentOtp" "true" --project api\Mandai.Api
 ```
 
-Set `Razorpay:KeyId` and `Razorpay:KeySecret` to enable orders and verification.
-Without them, payment endpoints return 503. Configure
+For local testing, generate a **Test Mode** key pair in the Razorpay Dashboard,
+then store it only in the API project's .NET user-secrets store:
+
+```powershell
+dotnet user-secrets set "Razorpay:KeyId" "rzp_test_<key_id>" --project api\Mandai.Api
+dotnet user-secrets set "Razorpay:KeySecret" "<test_key_secret>" --project api\Mandai.Api
+dotnet run --project api\Mandai.Api --launch-profile http
+```
+
+Replace the placeholders locally; never send the key secret in chat or commit
+it. The API reads `Razorpay:KeyId` and `Razorpay:KeySecret`; it returns only
+the key ID to Flutter when creating an order. The secret is used server-side
+for order creation and signature/payment verification. Without both settings,
+payment endpoints return 503. Configure
 `Access:PheriMobileNumber` and `Access:PheriFullName` with the designated active
 account's identity to enable Pheri Parvana. Both settings default empty, which
 denies that access; no personal identity is embedded in the API or Flutter app.
