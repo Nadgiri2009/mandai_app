@@ -876,10 +876,12 @@ another file.
   enabled, the generated code is shown in the app after a successful request;
   `Sms:Mode=LogOnly` does not send an SMS. Production still requires the live
   SMS provider and HTTPS.
-- No development OTP was requested or displayed during this diagnosis. No OTP
-  values or provider credentials were read or exposed. The workspace currently
-  has no Android device connected, so install/verification on the handset is
-  pending its reconnection.
+- Before fixing the route, no OTP requests had reached the database in the
+  preceding two hours. The Android phone is now connected, the ADB reverse rule
+  is active, and a phone-side TCP check to the forwarded API port succeeded.
+- The app still needs a fresh **Request OTP** tap to create and display a
+  development code. No OTP value or provider credential was read or exposed;
+  `Sms:Mode=LogOnly` means no SMS is sent.
 
 ## 2026-12-17 — Market Officer OTA/Gale Amount Entry
 
