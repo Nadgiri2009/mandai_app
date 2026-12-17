@@ -838,3 +838,13 @@ another file.
 - If the app shows a connection error, verify the API process and ADB reverse
   mapping. If it shows a server-side error, use that exact message to diagnose
   the request; do not expose OTPs or gateway credentials in logs or chat.
+
+### Production Deployment Guide
+
+- Created the standalone IIS, SQL Server, API-secret, Android Play Store,
+  iOS/TestFlight, device-validation, and release-troubleshooting guide at
+  `docs/PRODUCTION_DEPLOYMENT_GUIDE.md`, based on the current .NET 10 API,
+  Flutter/Dart constraints, Android package ID, and release-signing guard.
+- The guide records that the selected root-domain API health checks and
+  release signing are still prerequisites; it does not claim that the IIS
+  deployment or store publication has been performed.
