@@ -1,5 +1,4 @@
-import 'dart:typed_data';
-
+import 'package:flutter/services.dart';
 import 'package:intl/intl.dart';
 import 'package:pdf/pdf.dart';
 import 'package:pdf/widgets.dart' as pw;
@@ -97,7 +96,14 @@ class ReceiptPdfGenerator {
         );
     }
 
-    final pageHeight = _estimatedPageHeight(lines);
+    final logoData = await rootBundle.load('assets/brand/smc_logo.png');
+    final logo = pw.MemoryImage(
+      logoData.buffer.asUint8List(
+        logoData.offsetInBytes,
+        logoData.lengthInBytes,
+      ),
+    );
+    final pageHeight = _estimatedPageHeight(lines) + 20 * PdfPageFormat.mm;
     final document = pw.Document();
     document.addPage(
       pw.Page(
@@ -106,6 +112,15 @@ class ReceiptPdfGenerator {
         build: (context) => pw.Column(
           crossAxisAlignment: pw.CrossAxisAlignment.stretch,
           children: [
+            pw.Center(
+              child: pw.Image(
+                logo,
+                width: 18 * PdfPageFormat.mm,
+                height: 18 * PdfPageFormat.mm,
+                fit: pw.BoxFit.contain,
+              ),
+            ),
+            pw.SizedBox(height: 2 * PdfPageFormat.mm),
             for (final line in lines)
               if (line.isSeparator)
                 pw.Padding(

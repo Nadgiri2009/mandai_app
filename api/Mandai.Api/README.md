@@ -38,6 +38,13 @@ unchanged.
 dotnet user-secrets set "Auth:EnableDevelopmentOtp" "true" --project api\Mandai.Api
 ```
 
+For a USB-connected Android phone, start the API with the `http` launch profile,
+then run `.\scripts\prepare-android-dev.ps1` from the repository root before
+launching the app in Android Studio. USB disconnects and device reboots clear
+ADB reverse mappings, so run the script again after reconnecting. Android
+emulators should instead use
+`--dart-define=API_BASE_URL=http://10.0.2.2:5045`.
+
 For local testing, generate a **Test Mode** key pair in the Razorpay Dashboard,
 then store it only in the API project's .NET user-secrets store:
 

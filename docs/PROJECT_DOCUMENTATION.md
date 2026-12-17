@@ -352,6 +352,8 @@ assignment state and keeps closed rows.
 - Added employee-market assignment editor/API using the connected database's
   existing assignment table; removed rows are closed and preserved, primary
   assignment is validated, and writes are audited transactionally.
+- Added the official SMC logo, centered at a compact size above the text in
+  generated receipt PDFs.
 - Changed app theme to the source purple/rose palette and repaired a splash
   reference to the removed `brandBlue` property.
 - Aligned OTP ACL configuration key names with receipt-SMS ACL configuration.

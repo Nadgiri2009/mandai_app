@@ -5,6 +5,8 @@ import 'package:mandai/features/receipts/data/receipt_pdf_generator.dart';
 import 'package:mandai/features/receipts/data/receipt_repository.dart';
 
 void main() {
+  TestWidgetsFlutterBinding.ensureInitialized();
+
   test('Pheri receipt details expose particulars and generate a PDF', () async {
     final receipt = ReceiptDetails.fromJson(_receiptJson());
 
@@ -12,8 +14,10 @@ void main() {
     expect(receipt.particulars, 'Feri Parvana Fee');
 
     final bytes = await ReceiptPdfGenerator.generate(receipt);
+    final pdfContent = latin1.decode(bytes, allowInvalid: true);
 
     expect(ascii.decode(bytes.take(5).toList()), '%PDF-');
+    expect(pdfContent, contains('/XObject<</I'));
     expect(bytes.length, greaterThan(500));
   });
 
