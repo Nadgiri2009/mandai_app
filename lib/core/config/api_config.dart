@@ -8,7 +8,7 @@ class ApiConfig {
     if (value.isNotEmpty) return value;
     if (!kDebugMode) return null;
     return switch (defaultTargetPlatform) {
-      TargetPlatform.android => 'http://127.0.0.1:5045',
+      TargetPlatform.android => 'http://10.0.2.2:5045',
       _ => 'http://localhost:5045',
     };
   }
