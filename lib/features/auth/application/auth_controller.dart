@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../app/providers.dart';
@@ -13,14 +15,29 @@ class AuthController extends AsyncNotifier<AuthSession?> {
   @override
   Future<AuthSession?> build() async {
     _repository = ref.watch(authRepositoryProvider);
-    final tokens = await ref.read(tokenStorageProvider).read();
-    if (tokens == null) return null;
-    final user = await _repository.currentUser();
-    return AuthSession(
-      accessToken: tokens.accessToken,
-      refreshToken: tokens.refreshToken,
-      user: user,
-    );
+    try {
+      final storage = ref.read(tokenStorageProvider);
+      final tokens = await storage.read().timeout(
+        const Duration(seconds: 5),
+        onTimeout: () => null,
+      );
+      if (tokens == null) return null;
+
+      final user = await _repository.currentUser().timeout(
+        const Duration(seconds: 8),
+      );
+      return AuthSession(
+        accessToken: tokens.accessToken,
+        refreshToken: tokens.refreshToken,
+        user: user,
+      );
+    } catch (_) {
+      await ref
+          .read(tokenStorageProvider)
+          .clear()
+          .timeout(const Duration(seconds: 5), onTimeout: () {});
+      return null;
+    }
   }
 
   Future<String> requestOtp(String mobileNumber) =>
