@@ -358,6 +358,59 @@ class AppLocalizationsMr extends AppLocalizations {
   }
 
   @override
+  String get receiptPtnNumber => 'पीटीएन क्रमांक';
+
+  @override
+  String get receiptPeth => 'पेठ (मराठी / इंग्रजी) *';
+
+  @override
+  String get receiptFindPeth => 'पेठ शोधा';
+
+  @override
+  String get receiptZoneOptional => 'झोन (ऐच्छिक)';
+
+  @override
+  String get receiptPethRequired => 'सक्रिय पेठ निवडा.';
+
+  @override
+  String get receiptZoneInvalid => 'सक्रिय झोन निवडा किंवा रिक्त ठेवा.';
+
+  @override
+  String get receiptLookupCustomer => 'ग्राहक शोधा';
+
+  @override
+  String get receiptCustomerLookupLoading =>
+      'जुळवलेली ग्राहक माहिती लोड करत आहे…';
+
+  @override
+  String get receiptCustomerLookupAmbiguous =>
+      'या पीटीएन क्रमांकासाठी एकापेक्षा जास्त ग्राहक नोंदी जुळतात. तपासून माहिती स्वतः भरा.';
+
+  @override
+  String get receiptFinancialSummaryTitle => 'मागील शिल्लक आणि देय रक्कम';
+
+  @override
+  String get receiptNoZone => 'झोन नाही';
+
+  @override
+  String get receiptBusinessType => 'व्यवसायाचा प्रकार';
+
+  @override
+  String get receiptPreviousAmount => 'मागील रक्कम';
+
+  @override
+  String get receiptPreviousAmountPaid => 'मागील भरलेली रक्कम';
+
+  @override
+  String get receiptPreviousOutstanding => 'मागील थकबाकी';
+
+  @override
+  String get receiptCurrentAmount => 'चालू रक्कम';
+
+  @override
+  String get receiptTotalPayable => 'एकूण देय रक्कम';
+
+  @override
   String get noData => 'नोंदी सापडल्या नाहीत.';
 
   @override

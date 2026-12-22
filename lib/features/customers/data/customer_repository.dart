@@ -96,6 +96,45 @@ class CustomerDetails {
       );
 }
 
+class CustomerLookup {
+  const CustomerLookup({
+    required this.sourceType,
+    required this.ptnNumber,
+    required this.marathiName,
+    required this.mobileNumber,
+    required this.galeNumber,
+    required this.otaNumber,
+    required this.propertyNumber,
+    required this.businessType,
+    required this.customerId,
+    required this.propertyId,
+  });
+
+  final String sourceType;
+  final String ptnNumber;
+  final String? marathiName;
+  final String? mobileNumber;
+  final String? galeNumber;
+  final String? otaNumber;
+  final String? propertyNumber;
+  final String? businessType;
+  final int? customerId;
+  final int? propertyId;
+
+  factory CustomerLookup.fromJson(Map<String, dynamic> json) => CustomerLookup(
+    sourceType: _requiredString(json, 'sourceType'),
+    ptnNumber: _requiredString(json, 'ptnNumber'),
+    marathiName: json['marathiName'] as String?,
+    mobileNumber: json['mobileNumber'] as String?,
+    galeNumber: json['galeNumber'] as String?,
+    otaNumber: json['otaNumber'] as String?,
+    propertyNumber: json['propertyNumber'] as String?,
+    businessType: json['businessType'] as String?,
+    customerId: _optionalInt(json, 'customerId'),
+    propertyId: _optionalInt(json, 'propertyId'),
+  );
+}
+
 class CustomerRepository {
   const CustomerRepository(this._apiClient);
 
@@ -162,6 +201,30 @@ class CustomerRepository {
     }
     return CustomerDetails.fromJson(data);
   }
+
+  Future<List<CustomerLookup>> lookupByPtn(
+    String ptnNumber, {
+    required int marketId,
+  }) async {
+    final response = await _apiClient.get<List<dynamic>>(
+      '/api/v1/customers/lookup',
+      queryParameters: {'ptnNumber': ptnNumber.trim(), 'marketId': marketId},
+    );
+    final data = response.data;
+    if (data == null) {
+      throw const FormatException('The customer lookup response was empty.');
+    }
+    return data
+        .map((item) {
+          if (item is! Map<String, dynamic>) {
+            throw const FormatException(
+              'The customer lookup response was invalid.',
+            );
+          }
+          return CustomerLookup.fromJson(item);
+        })
+        .toList(growable: false);
+  }
 }
 
 List<T> _requiredList<T>(
@@ -201,6 +264,13 @@ String _requiredString(Map<String, dynamic> json, String key) {
   final value = json[key];
   if (value is String) return value;
   throw FormatException('The response is missing $key.');
+}
+
+int? _optionalInt(Map<String, dynamic> json, String key) {
+  final value = json[key];
+  if (value == null) return null;
+  if (value is int) return value;
+  throw FormatException('The response has an invalid $key.');
 }
 
 DateTime _requiredDate(Map<String, dynamic> json, String key) {

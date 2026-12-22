@@ -118,6 +118,23 @@
       }
     }
   },
+  "receiptPtnNumber": "पीटीएन क्रमांक",
+  "receiptPeth": "पेठ (मराठी / इंग्रजी) *",
+  "receiptFindPeth": "पेठ शोधा",
+  "receiptZoneOptional": "झोन (ऐच्छिक)",
+  "receiptPethRequired": "सक्रिय पेठ निवडा.",
+  "receiptZoneInvalid": "सक्रिय झोन निवडा किंवा रिक्त ठेवा.",
+  "receiptLookupCustomer": "ग्राहक शोधा",
+  "receiptCustomerLookupLoading": "जुळवलेली ग्राहक माहिती लोड करत आहे…",
+  "receiptCustomerLookupAmbiguous": "या पीटीएन क्रमांकासाठी एकापेक्षा जास्त ग्राहक नोंदी जुळतात. तपासून माहिती स्वतः भरा.",
+  "receiptFinancialSummaryTitle": "मागील शिल्लक आणि देय रक्कम",
+  "receiptNoZone": "झोन नाही",
+  "receiptBusinessType": "व्यवसायाचा प्रकार",
+  "receiptPreviousAmount": "मागील रक्कम",
+  "receiptPreviousAmountPaid": "मागील भरलेली रक्कम",
+  "receiptPreviousOutstanding": "मागील थकबाकी",
+  "receiptCurrentAmount": "चालू रक्कम",
+  "receiptTotalPayable": "एकूण देय रक्कम",
   "noData": "नोंदी सापडल्या नाहीत.",
   "apiNotConfigured": "मंडई API पत्ता कॉन्फिगर केलेला नाही.",
   "accessDenied": "ही माहिती पाहण्याची परवानगी नाही."

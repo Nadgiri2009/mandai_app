@@ -13,6 +13,15 @@ public sealed record TokenResponse(string AccessToken, string RefreshToken, Auth
 public sealed record PermissionDto(string Code, string Name);
 public sealed record MarketDto(int MarketId, string MarketCode, string MarketName, string? MarketNameMr,
     string? Address, string? Ward, bool IsActive);
+public sealed record PethDto(int PethId, int ExternalPethId, string PethNameMr, string PethNameEn);
+public sealed record ZoneDto(int ZoneId, string ZoneName, string? ZoneNameMr);
+public sealed record CustomerLookupDto(
+    string SourceType, string PtnNumber, string? MarathiName, string? MobileNumber,
+    string? GaleNumber, string? OtaNumber, string? PropertyNumber, string? BusinessType,
+    int? CustomerId, int? PropertyId);
+public sealed record ReceiptFinancialSummaryDto(
+    decimal PreviousAmount, decimal PreviousAmountPaid, decimal PreviousOutstandingBalance,
+    decimal CurrentAmount, decimal TotalPayableAmount);
 /// <summary>Payload for creating a market master record.</summary>
 public sealed record CreateMarketRequest
 {
@@ -129,7 +138,19 @@ public sealed record ReceiptDetailDto(long ReceiptId, string ReceiptNumber, Date
     string EmployeeName, decimal BaseAmount, decimal CgstAmount, decimal SgstAmount, decimal ParvanaFeeAmount,
     decimal TotalAmount, string AmountInWords, string PaymentMode, string Status, string? PropertyNumber,
     string? ApplicantAddress, string? BusinessType, DateOnly? LicenseValidFrom,
-    DateOnly? LicenseValidTo, string? Particulars = null);
+    DateOnly? LicenseValidTo, string? Particulars = null)
+{
+    public int? PethId { get; init; }
+    public string? PethNameMr { get; init; }
+    public string? PethNameEn { get; init; }
+    public int? ZoneId { get; init; }
+    public string? ZoneName { get; init; }
+    public string? ZoneNameMr { get; init; }
+    public decimal PreviousAmount { get; init; }
+    public decimal PreviousAmountPaid { get; init; }
+    public decimal PreviousOutstandingBalance { get; init; }
+    public decimal CurrentAmount { get; init; }
+}
 public sealed record CustomerPropertyDto(string OtaGaleNo, string MarketName);
 public sealed record CustomerReceiptDto(long ReceiptId, string ReceiptNumber, DateTime IssueDate,
     decimal TotalAmount, string Status);
@@ -141,6 +162,9 @@ public sealed record CreateReceiptRequest(int MarketId, int ReceiptTypeId, strin
     string CustomerMobile, string? PropertyNumber, string? ApplicantAddress, string? BusinessType,
     DateOnly? LicenseValidFrom)
 {
+    public int? PethId { get; init; }
+    public int? ZoneId { get; init; }
+
     /// <summary>The receipt line particulars required for Pheri Parvana receipts.</summary>
     public string? Particulars { get; init; }
 
@@ -171,5 +195,10 @@ public sealed record ReceiptQuoteDto(int MarketId, int ReceiptTypeId, string Fin
 {
     public bool CanEnterBaseAmount { get; init; }
     public bool RequiresManualAmount { get; init; }
+    public decimal PreviousAmount { get; init; }
+    public decimal PreviousAmountPaid { get; init; }
+    public decimal PreviousOutstandingBalance { get; init; }
+    public decimal? CurrentAmount { get; init; }
+    public decimal? TotalPayableAmount { get; init; }
 }
 public sealed record PaymentOrderDto(string OrderId, int AmountInPaise, string Currency, string KeyId);

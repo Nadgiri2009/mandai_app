@@ -8,20 +8,30 @@ final receiptTypeListProvider = FutureProvider.autoDispose(
   (ref) => ref.watch(receiptTypeRepositoryProvider).list(),
 );
 
+final pethListProvider = FutureProvider.autoDispose(
+  (ref) => ref.watch(receiptMasterRepositoryProvider).peths(),
+);
+
+final zoneListProvider = FutureProvider.autoDispose(
+  (ref) => ref.watch(receiptMasterRepositoryProvider).zones(),
+);
+
 final receiptListProvider = FutureProvider.autoDispose
     .family<PagedResult<ReceiptListItem>, ReceiptQuery>((ref, query) {
-      return ref.watch(receiptRepositoryProvider).search(
-        query: query.search,
-        marketId: query.marketId,
-        receiptTypeId: query.receiptTypeId,
-        status: query.status,
-        paymentMode: query.paymentMode,
-        fromDate: query.fromDate,
-        toDate: query.toDate,
-        dashboardMetric: query.dashboardMetric,
-        page: query.page,
-        pageSize: query.pageSize,
-      );
+      return ref
+          .watch(receiptRepositoryProvider)
+          .search(
+            query: query.search,
+            marketId: query.marketId,
+            receiptTypeId: query.receiptTypeId,
+            status: query.status,
+            paymentMode: query.paymentMode,
+            fromDate: query.fromDate,
+            toDate: query.toDate,
+            dashboardMetric: query.dashboardMetric,
+            page: query.page,
+            pageSize: query.pageSize,
+          );
     });
 
 final receiptDetailsProvider = FutureProvider.autoDispose

@@ -28,6 +28,16 @@ class ReceiptPdfGenerator {
       _ReceiptPdfLine('Customer: ${_singleLine(receipt.customerName)}'),
       _ReceiptPdfLine('Mobile: ${receipt.customerMobile}'),
       _ReceiptPdfLine('Market: ${_singleLine(receipt.marketName)}'),
+      if (receipt.pethNameMr?.isNotEmpty == true ||
+          receipt.pethNameEn?.isNotEmpty == true)
+        _ReceiptPdfLine(
+          'Peth: ${_singleLine(receipt.pethNameMr)} / ${_singleLine(receipt.pethNameEn)}',
+        ),
+      if (receipt.zoneName?.isNotEmpty == true ||
+          receipt.zoneNameMr?.isNotEmpty == true)
+        _ReceiptPdfLine(
+          'Zone: ${_singleLine(receipt.zoneNameMr)} / ${_singleLine(receipt.zoneName)}',
+        ),
       _ReceiptPdfLine('Receipt type: ${_singleLine(receipt.receiptType)}'),
     ];
 
@@ -73,10 +83,24 @@ class ReceiptPdfGenerator {
         _ReceiptPdfLine('Parvana fee: Rs. ${_money(receipt.parvanaFeeAmount)}'),
       );
     }
+    if (receipt.previousOutstandingBalance > 0) {
+      lines.add(
+        _ReceiptPdfLine(
+          'Previous outstanding: Rs. ${_money(receipt.previousOutstandingBalance)}',
+        ),
+      );
+    }
+    if (receipt.currentAmount != null) {
+      lines.add(
+        _ReceiptPdfLine(
+          'Current amount: Rs. ${_money(receipt.currentAmount!)}',
+        ),
+      );
+    }
     lines
       ..add(
         _ReceiptPdfLine(
-          'TOTAL: Rs. ${_money(receipt.totalAmount)}',
+          'TOTAL PAYABLE: Rs. ${_money(receipt.totalAmount)}',
           bold: true,
         ),
       )

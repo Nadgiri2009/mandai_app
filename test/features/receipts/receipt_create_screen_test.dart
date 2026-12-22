@@ -8,8 +8,10 @@ import 'package:mandai/features/auth/application/auth_controller.dart';
 import 'package:mandai/features/auth/data/auth_models.dart';
 import 'package:mandai/features/markets/application/market_providers.dart';
 import 'package:mandai/features/markets/data/market_repository.dart';
+import 'package:mandai/features/customers/data/customer_repository.dart';
 import 'package:mandai/features/receipts/application/receipt_providers.dart';
 import 'package:mandai/features/receipts/data/receipt_repository.dart';
+import 'package:mandai/features/receipts/data/receipt_master_repository.dart';
 import 'package:mandai/features/receipts/data/receipt_type_repository.dart';
 import 'package:mandai/features/payments/data/payment_repository.dart';
 import 'package:mandai/features/receipts/presentation/receipt_create_screen.dart';
@@ -17,6 +19,173 @@ import 'package:mandai/l10n/generated/app_localizations.dart';
 import 'package:mandai/core/network/api_exception.dart';
 
 void main() {
+  test('receipt draft includes PTN and selected receipt masters', () {
+    final draft = ReceiptDraft(
+      marketId: 1,
+      receiptTypeId: 2,
+      customerName: 'ग्राहक',
+      customerMobile: '9876543210',
+      pethId: 4,
+      zoneId: 3,
+    );
+
+    expect(draft.toJson(), containsPair('pethId', 4));
+    expect(draft.toJson(), containsPair('zoneId', 3));
+  });
+
+  testWidgets('PTN lookup fills Marathi customer and mapped details', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(390, 1200);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+
+    final customerRepository = _FakeCustomerRepository(
+      matches: const [
+        CustomerLookup(
+          sourceType: 'Gale',
+          ptnNumber: 'PTN-17',
+          marathiName: 'राम गणेश पाटील',
+          mobileNumber: '9876543210',
+          galeNumber: 'GALE-17',
+          otaNumber: 'OTA-17',
+          propertyNumber: 'MAPPED-22',
+          businessType: 'Vegetables',
+          customerId: 17,
+          propertyId: 22,
+        ),
+      ],
+    );
+    await _mountScreen(
+      tester,
+      role: 'Admin',
+      customerRepository: customerRepository,
+    );
+    await _selectMarketAndType(tester);
+
+    await tester.enterText(
+      find.byKey(const Key('receipt-ptn-number')),
+      'PTN-17',
+    );
+    await tester.pump(const Duration(milliseconds: 500));
+    await tester.pumpAndSettle();
+
+    expect(customerRepository.lookupCalls, 1);
+    expect(find.text('राम गणेश पाटील'), findsOneWidget);
+    expect(find.text('MAPPED-22'), findsOneWidget);
+    expect(find.text('Vegetables'), findsOneWidget);
+    expect(
+      tester
+          .widget<TextFormField>(
+            find.byKey(const Key('receipt-property-number')),
+          )
+          .controller!
+          .text,
+      'MAPPED-22',
+    );
+  });
+
+  testWidgets('ambiguous PTN mappings do not autofill a customer', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(390, 1200);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+
+    final customerRepository = _FakeCustomerRepository(
+      matches: const [
+        CustomerLookup(
+          sourceType: 'Gale',
+          ptnNumber: 'PTN-17',
+          marathiName: 'राम गणेश पाटील',
+          mobileNumber: '9876543210',
+          galeNumber: 'GALE-17',
+          otaNumber: null,
+          propertyNumber: 'GALE-17',
+          businessType: 'Vegetables',
+          customerId: 17,
+          propertyId: 22,
+        ),
+        CustomerLookup(
+          sourceType: 'Gale',
+          ptnNumber: 'PTN-17',
+          marathiName: 'राम गणेश पाटील',
+          mobileNumber: '9876543210',
+          galeNumber: 'GALE-18',
+          otaNumber: null,
+          propertyNumber: 'GALE-18',
+          businessType: 'Vegetables',
+          customerId: 17,
+          propertyId: 23,
+        ),
+      ],
+    );
+    await _mountScreen(
+      tester,
+      role: 'Admin',
+      customerRepository: customerRepository,
+    );
+    await _selectMarketAndType(tester);
+
+    await tester.enterText(
+      find.byKey(const Key('receipt-ptn-number')),
+      'PTN-17',
+    );
+    await tester.pump(const Duration(milliseconds: 500));
+    await tester.pumpAndSettle();
+
+    final strings = AppLocalizations.of(
+      tester.element(find.byType(ReceiptCreateScreen)),
+    )!;
+    expect(find.text(strings.receiptCustomerLookupAmbiguous), findsOneWidget);
+    expect(
+      tester
+          .widget<TextFormField>(find.byKey(const Key('receipt-customer-name')))
+          .controller!
+          .text,
+      isEmpty,
+    );
+  });
+
+  testWidgets('receipt form requires a Peth but leaves Zone optional', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(390, 1200);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+
+    await _mountScreen(tester, role: 'Admin', selectPeth: false);
+    await _selectMarketAndType(tester);
+    await tester.enterText(find.byKey(const Key('receipt-base-amount')), '100');
+    await tester.enterText(
+      find.byKey(const Key('receipt-property-number')),
+      'GALE-1',
+    );
+    await tester.enterText(
+      find.byKey(const Key('receipt-customer-name')),
+      'Test Customer',
+    );
+    await tester.enterText(
+      find.byKey(const Key('receipt-customer-mobile')),
+      '9876543210',
+    );
+    await tester.pump(const Duration(milliseconds: 400));
+    await tester.pumpAndSettle();
+
+    await _ensureVisible(tester, find.text('Make Payment'));
+    await tester.tap(find.text('Make Payment'));
+    await tester.pumpAndSettle();
+
+    final strings = AppLocalizations.of(
+      tester.element(find.byType(ReceiptCreateScreen)),
+    )!;
+    expect(find.text(strings.receiptPethRequired), findsOneWidget);
+    expect(find.text(strings.receiptZoneInvalid), findsNothing);
+  });
+
   testWidgets('manual OTA/Gale form stays usable at required widths', (
     tester,
   ) async {
@@ -100,12 +269,20 @@ void main() {
         find.byKey(const Key('receipt-property-number')),
         'GALE-1',
       );
-      await tester.enterText(find.byType(TextFormField).at(2), 'Test Customer');
-      await tester.enterText(find.byType(TextFormField).at(3), '9876543210');
+      await tester.enterText(
+        find.byKey(const Key('receipt-customer-name')),
+        'Test Customer',
+      );
+      await tester.enterText(
+        find.byKey(const Key('receipt-customer-mobile')),
+        '9876543210',
+      );
       await tester.pumpAndSettle();
 
+      await _ensureVisible(tester, find.text('Make Payment'));
       await tester.tap(find.text('Make Payment'));
       await tester.pumpAndSettle();
+      await _ensureVisible(tester, find.text('Pay online'));
       await tester.tap(find.text('Pay online'));
       await tester.pump();
       await tester.pumpAndSettle();
@@ -184,7 +361,7 @@ void main() {
     await tester.pump(const Duration(milliseconds: 400));
     await tester.pumpAndSettle();
 
-    expect(find.text('₹130.34'), findsOneWidget);
+    expect(find.text('₹130.34'), findsNWidgets(3));
     expect(tester.takeException(), isNull);
   });
 
@@ -323,7 +500,7 @@ void main() {
     await tester.enterText(find.byKey(const Key('receipt-base-amount')), '100');
     await tester.pump(const Duration(milliseconds: 400));
     await tester.pumpAndSettle();
-    expect(find.text('₹130.34'), findsOneWidget);
+    expect(find.text('₹130.34'), findsNWidgets(3));
     expect(find.text('₹9.00'), findsNWidgets(2));
     expect(
       tester.widget<FilledButton>(find.byType(FilledButton)).onPressed,
@@ -333,7 +510,7 @@ void main() {
     await tester.enterText(find.byKey(const Key('receipt-base-amount')), '250');
     await tester.pump(const Duration(milliseconds: 400));
     await tester.pumpAndSettle();
-    expect(find.text('₹307.34'), findsOneWidget);
+    expect(find.text('₹307.34'), findsNWidgets(3));
     expect(find.text('₹22.50'), findsNWidgets(2));
     expect(find.text('₹130.34'), findsNothing);
 
@@ -450,7 +627,7 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(find.text('₹9.00'), findsNWidgets(2));
-      expect(find.text('₹130.34'), findsOneWidget);
+      expect(find.text('₹130.34'), findsNWidgets(3));
       expect(tester.takeException(), isNull);
     },
   );
@@ -473,11 +650,18 @@ void main() {
       find.byKey(const Key('receipt-property-number')),
       'GALE-1',
     );
-    await tester.enterText(find.byType(TextFormField).at(2), 'Test Customer');
-    await tester.enterText(find.byType(TextFormField).at(3), '9876543210');
+    await tester.enterText(
+      find.byKey(const Key('receipt-customer-name')),
+      'Test Customer',
+    );
+    await tester.enterText(
+      find.byKey(const Key('receipt-customer-mobile')),
+      '9876543210',
+    );
     await tester.pumpAndSettle();
 
     final quoteCallsBeforeReview = repository.quoteCalls;
+    await _ensureVisible(tester, find.text('Make Payment'));
     await tester.tap(find.text('Make Payment'));
     await tester.tap(find.text('Make Payment'), warnIfMissed: false);
     await tester.pumpAndSettle();
@@ -499,7 +683,7 @@ void main() {
     await tester.enterText(find.byKey(const Key('receipt-base-amount')), '100');
     await tester.pump(const Duration(milliseconds: 400));
     await tester.pumpAndSettle();
-    expect(find.text('₹130.34'), findsOneWidget);
+    expect(find.text('₹130.34'), findsNWidgets(3));
 
     final fields = find.byType(DropdownButtonFormField<int>);
     await tester.tap(fields.at(0));
@@ -531,11 +715,29 @@ void main() {
   });
 }
 
+class _FakeCustomerRepository extends Fake implements CustomerRepository {
+  _FakeCustomerRepository({this.matches = const []});
+
+  final List<CustomerLookup> matches;
+  var lookupCalls = 0;
+
+  @override
+  Future<List<CustomerLookup>> lookupByPtn(
+    String ptnNumber, {
+    required int marketId,
+  }) async {
+    lookupCalls++;
+    return matches;
+  }
+}
+
 Future<void> _mountScreen(
   WidgetTester tester, {
   required String role,
   _FakeReceiptRepository? repository,
+  CustomerRepository? customerRepository,
   PaymentRepository? paymentRepository,
+  bool selectPeth = true,
   List<ReceiptType> receiptTypes = const [_ota, _gale],
   List<AssignedMarket>? assignedMarkets,
 }) async {
@@ -563,6 +765,11 @@ Future<void> _mountScreen(
           (ref) async => const [_market, _secondMarket],
         ),
         receiptTypeListProvider.overrideWith((ref) async => receiptTypes),
+        pethListProvider.overrideWith((ref) async => const [_peth]),
+        zoneListProvider.overrideWith((ref) async => const <Zone>[]),
+        customerRepositoryProvider.overrideWithValue(
+          customerRepository ?? _FakeCustomerRepository(),
+        ),
         authControllerProvider.overrideWith(
           () => _TestAuthController(
             AuthSession(
@@ -586,6 +793,12 @@ Future<void> _mountScreen(
     ),
   );
   await tester.pumpAndSettle();
+  if (selectPeth) {
+    await tester.tap(find.byKey(const Key('receipt-peth-dropdown')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('विठ्ठल पेठ (Vithal Peth)').last);
+    await tester.pumpAndSettle();
+  }
 }
 
 Future<void> _selectMarketAndType(WidgetTester tester) async {
@@ -597,6 +810,11 @@ Future<void> _selectMarketAndType(WidgetTester tester) async {
   await tester.tap(fields.at(1));
   await tester.pumpAndSettle();
   await tester.tap(find.text('Gale').last);
+  await tester.pumpAndSettle();
+}
+
+Future<void> _ensureVisible(WidgetTester tester, Finder finder) async {
+  await tester.ensureVisible(finder);
   await tester.pumpAndSettle();
 }
 
@@ -636,6 +854,13 @@ const _pheri = ReceiptType(
   receiptTypeId: 3,
   typeName: 'Pheri Parvana',
   fixedBaseAmount: null,
+);
+
+const _peth = Peth(
+  pethId: 1,
+  externalPethId: 1,
+  nameMr: 'विठ्ठल पेठ',
+  nameEn: 'Vithal Peth',
 );
 
 DateTime _financialYearStart(DateTime date) =>

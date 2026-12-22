@@ -11,6 +11,8 @@ class ReceiptDraft {
     required this.customerMobile,
     required this.customerName,
     this.propertyNumber,
+    this.pethId,
+    this.zoneId,
     this.applicantAddress,
     this.businessType,
     this.licenseValidFrom,
@@ -23,6 +25,8 @@ class ReceiptDraft {
   final String customerMobile;
   final String customerName;
   final String? propertyNumber;
+  final int? pethId;
+  final int? zoneId;
   final String? applicantAddress;
   final String? businessType;
   final DateTime? licenseValidFrom;
@@ -35,6 +39,8 @@ class ReceiptDraft {
     'customerMobile': customerMobile,
     'customerName': customerName,
     if (propertyNumber != null) 'propertyNumber': propertyNumber,
+    if (pethId != null) 'pethId': pethId,
+    if (zoneId != null) 'zoneId': zoneId,
     if (applicantAddress != null) 'applicantAddress': applicantAddress,
     if (businessType != null) 'businessType': businessType,
     if (licenseValidFrom != null)
@@ -52,6 +58,11 @@ class ReceiptQuote {
     required this.parvanaFeeAmount,
     required this.totalAmount,
     required this.financialYear,
+    this.previousAmount = 0,
+    this.previousAmountPaid = 0,
+    this.previousOutstandingBalance = 0,
+    this.currentAmount,
+    this.totalPayableAmount,
     this.canEnterBaseAmount = false,
     this.requiresManualAmount = false,
   });
@@ -62,6 +73,11 @@ class ReceiptQuote {
   final double parvanaFeeAmount;
   final double? totalAmount;
   final String financialYear;
+  final double previousAmount;
+  final double previousAmountPaid;
+  final double previousOutstandingBalance;
+  final double? currentAmount;
+  final double? totalPayableAmount;
   final bool canEnterBaseAmount;
   final bool requiresManualAmount;
 
@@ -78,6 +94,12 @@ class ReceiptQuote {
     parvanaFeeAmount: _requiredDouble(json, 'parvanaFeeAmount'),
     totalAmount: _optionalDouble(json, 'totalAmount'),
     financialYear: _requiredString(json, 'financialYear'),
+    previousAmount: _optionalDouble(json, 'previousAmount') ?? 0,
+    previousAmountPaid: _optionalDouble(json, 'previousAmountPaid') ?? 0,
+    previousOutstandingBalance:
+        _optionalDouble(json, 'previousOutstandingBalance') ?? 0,
+    currentAmount: _optionalDouble(json, 'currentAmount'),
+    totalPayableAmount: _optionalDouble(json, 'totalPayableAmount'),
     canEnterBaseAmount: json['canEnterBaseAmount'] == true,
     requiresManualAmount: json['requiresManualAmount'] == true,
   );
@@ -147,6 +169,16 @@ class ReceiptDetails extends ReceiptListItem {
     this.licenseValidFrom,
     this.licenseValidTo,
     this.particulars,
+    this.pethId,
+    this.pethNameMr,
+    this.pethNameEn,
+    this.zoneId,
+    this.zoneName,
+    this.zoneNameMr,
+    this.previousAmount = 0,
+    this.previousAmountPaid = 0,
+    this.previousOutstandingBalance = 0,
+    this.currentAmount,
   });
 
   final String customerMobile;
@@ -161,6 +193,16 @@ class ReceiptDetails extends ReceiptListItem {
   final DateTime? licenseValidFrom;
   final DateTime? licenseValidTo;
   final String? particulars;
+  final int? pethId;
+  final String? pethNameMr;
+  final String? pethNameEn;
+  final int? zoneId;
+  final String? zoneName;
+  final String? zoneNameMr;
+  final double previousAmount;
+  final double previousAmountPaid;
+  final double previousOutstandingBalance;
+  final double? currentAmount;
 
   bool get isPheriParvana => isPheriParvanaTypeName(receiptType);
 
@@ -198,6 +240,17 @@ class ReceiptDetails extends ReceiptListItem {
     licenseValidFrom: _optionalDate(json, 'licenseValidFrom'),
     licenseValidTo: _optionalDate(json, 'licenseValidTo'),
     particulars: _optionalString(json, 'particulars'),
+    pethId: _optionalInt(json, 'pethId'),
+    pethNameMr: _optionalString(json, 'pethNameMr'),
+    pethNameEn: _optionalString(json, 'pethNameEn'),
+    zoneId: _optionalInt(json, 'zoneId'),
+    zoneName: _optionalString(json, 'zoneName'),
+    zoneNameMr: _optionalString(json, 'zoneNameMr'),
+    previousAmount: _optionalDouble(json, 'previousAmount') ?? 0,
+    previousAmountPaid: _optionalDouble(json, 'previousAmountPaid') ?? 0,
+    previousOutstandingBalance:
+        _optionalDouble(json, 'previousOutstandingBalance') ?? 0,
+    currentAmount: _optionalDouble(json, 'currentAmount'),
   );
 }
 
@@ -352,6 +405,13 @@ double? _optionalDouble(Map<String, dynamic> json, String key) {
   final value = json[key];
   if (value == null) return null;
   if (value is num) return value.toDouble();
+  throw FormatException('The receipt response has an invalid $key.');
+}
+
+int? _optionalInt(Map<String, dynamic> json, String key) {
+  final value = json[key];
+  if (value == null) return null;
+  if (value is int) return value;
   throw FormatException('The receipt response has an invalid $key.');
 }
 

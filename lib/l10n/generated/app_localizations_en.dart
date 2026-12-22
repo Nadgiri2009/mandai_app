@@ -357,6 +357,60 @@ class AppLocalizationsEn extends AppLocalizations {
   }
 
   @override
+  String get receiptPtnNumber => 'PTN Number';
+
+  @override
+  String get receiptPeth => 'Peth (Marathi / English) *';
+
+  @override
+  String get receiptFindPeth => 'Find Peth';
+
+  @override
+  String get receiptZoneOptional => 'Zone (optional)';
+
+  @override
+  String get receiptPethRequired => 'Select an active Peth.';
+
+  @override
+  String get receiptZoneInvalid => 'Select an active Zone or leave it blank.';
+
+  @override
+  String get receiptLookupCustomer => 'Look up customer';
+
+  @override
+  String get receiptCustomerLookupLoading =>
+      'Loading mapped customer information…';
+
+  @override
+  String get receiptCustomerLookupAmbiguous =>
+      'More than one customer mapping matches this PTN Number. Verify it and enter details manually.';
+
+  @override
+  String get receiptFinancialSummaryTitle =>
+      'Previous balance and payable amount';
+
+  @override
+  String get receiptNoZone => 'No Zone';
+
+  @override
+  String get receiptBusinessType => 'Business Type';
+
+  @override
+  String get receiptPreviousAmount => 'Previous Amount';
+
+  @override
+  String get receiptPreviousAmountPaid => 'Previous Amount Paid';
+
+  @override
+  String get receiptPreviousOutstanding => 'Previous Outstanding Balance';
+
+  @override
+  String get receiptCurrentAmount => 'Current Amount';
+
+  @override
+  String get receiptTotalPayable => 'Total Payable Amount';
+
+  @override
   String get noData => 'No records found.';
 
   @override

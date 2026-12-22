@@ -233,6 +233,24 @@ class ReceiptDetailsScreen extends ConsumerWidget {
                               value: item.customerMobile,
                             ),
                             _DetailRow(label: 'Market', value: item.marketName),
+                            if (item.pethNameMr?.isNotEmpty == true ||
+                                item.pethNameEn?.isNotEmpty == true)
+                              _DetailRow(
+                                label: 'Peth',
+                                value: [item.pethNameMr, item.pethNameEn]
+                                    .whereType<String>()
+                                    .where((s) => s.isNotEmpty)
+                                    .join(' / '),
+                              ),
+                            if (item.zoneName?.isNotEmpty == true ||
+                                item.zoneNameMr?.isNotEmpty == true)
+                              _DetailRow(
+                                label: 'Zone',
+                                value: [item.zoneNameMr, item.zoneName]
+                                    .whereType<String>()
+                                    .where((s) => s.isNotEmpty)
+                                    .join(' / '),
+                              ),
                             _DetailRow(
                               label: 'Receipt type',
                               value: item.receiptType,
@@ -293,8 +311,21 @@ class ReceiptDetailsScreen extends ConsumerWidget {
                                 label: 'Parvana fee',
                                 value: _money(context, item.parvanaFeeAmount),
                               ),
+                            if (item.previousOutstandingBalance > 0)
+                              _DetailRow(
+                                label: 'Previous Outstanding Balance',
+                                value: _money(
+                                  context,
+                                  item.previousOutstandingBalance,
+                                ),
+                              ),
+                            if (item.currentAmount != null)
+                              _DetailRow(
+                                label: 'Current Amount',
+                                value: _money(context, item.currentAmount!),
+                              ),
                             _DetailRow(
-                              label: 'Total amount',
+                              label: 'Total Payable Amount',
                               value: _money(context, item.totalAmount),
                               emphasized: true,
                             ),

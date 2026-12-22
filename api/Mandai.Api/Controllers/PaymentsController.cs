@@ -20,6 +20,7 @@ public sealed class PaymentsController(
     AccessService access,
     IOtaGalePricingService otaGalePricing,
     IRequestIdempotencyService requestIdempotency,
+    ReceiptFinancialSummaryService receiptFinancialSummary,
     IConfiguration configuration,
     IHttpClientFactory clients) : ControllerBase
 {
@@ -50,6 +51,18 @@ public sealed class PaymentsController(
             return BadRequest(new ApiError("invalid_receipt", "Customer and receipt fields are invalid."));
         if (!await access.CanAccessMarketAsync(User, draft.MarketId, cancellationToken))
             return Forbid();
+        if (!draft.PethId.HasValue ||
+            await db.ScalarAsync<int>(
+                "SELECT COUNT(*) FROM dbo.PethMaster WHERE PethId=@Id AND IsActive=1",
+                command => command.Parameters.Add("@Id", SqlDbType.Int).Value = (object?)draft.PethId ?? DBNull.Value,
+                cancellationToken: cancellationToken) != 1)
+            return BadRequest(new ApiError("peth_required", "Select an active Peth."));
+        if (draft.ZoneId.HasValue &&
+            await db.ScalarAsync<int>(
+                "SELECT COUNT(*) FROM dbo.ZoneMaster WHERE ZoneId=@Id AND IsActive=1",
+                command => command.Parameters.Add("@Id", SqlDbType.Int).Value = draft.ZoneId.Value,
+                cancellationToken: cancellationToken) != 1)
+            return BadRequest(new ApiError("zone_inactive", "Select an active Zone or leave it blank."));
 
         var userId = AccessService.UserId(User);
         var types = await db.QueryAsync<(string Name, decimal? Base, decimal? Cgst, decimal? Sgst, int? AccountHead)>(
@@ -132,7 +145,11 @@ public sealed class PaymentsController(
             return UnprocessableEntity(new ApiError("rate_not_configured", "Pheri Parvana fixed amounts are not configured."));
         }
 
-        var amountPaise = decimal.ToInt32(decimal.Round(price.TotalAmount * 100m, 0, MidpointRounding.AwayFromZero));
+        var previous = await receiptFinancialSummary.GetForDraftAsync(
+            draft.MarketId,
+            draft.PropertyNumber, cancellationToken);
+        var totalPayable = price.TotalAmount + previous.PreviousOutstandingBalance;
+        var amountPaise = decimal.ToInt32(decimal.Round(totalPayable * 100m, 0, MidpointRounding.AwayFromZero));
         if (amountPaise <= 0) return UnprocessableEntity(new ApiError("invalid_amount", "The calculated amount is invalid."));
 
         await using (var claimConnection = await db.OpenAsync(cancellationToken))
@@ -177,7 +194,7 @@ public sealed class PaymentsController(
                 new ApiError("payment_provider_error", "Razorpay returned an invalid order response."));
         var orderId = orderIdNode.GetString()!;
         var draftJson = JsonSerializer.Serialize(new PendingPaymentDraft(draft, type.Name,
-            type.AccountHead, isPheri, price, baseAmountOverrideReason));
+            type.AccountHead, isPheri, price, baseAmountOverrideReason, totalPayable));
         var paymentOrder = new PaymentOrderDto(orderId, amountPaise, "INR", keyId);
         await using var persistenceConnection = await db.OpenAsync(cancellationToken);
         await using var persistenceTransaction = (SqlTransaction)await persistenceConnection
@@ -262,12 +279,15 @@ public sealed class PaymentsController(
         var providerJsonText = await providerResponse.Content.ReadAsStringAsync(cancellationToken);
         using var paymentJson = JsonDocument.Parse(providerJsonText);
         var payment = paymentJson.RootElement;
+        var expectedAmount = draft.TotalPayableAmount ?? draft.Price.TotalAmount;
+        var expectedAmountPaise = decimal.ToInt32(
+            decimal.Round(expectedAmount * 100m, 0, MidpointRounding.AwayFromZero));
         if (!payment.TryGetProperty("status", out var status) || status.GetString() != "captured" ||
             !payment.TryGetProperty("order_id", out var providerOrder) ||
             providerOrder.GetString() != request.OrderId ||
             !payment.TryGetProperty("amount", out var providerAmount) ||
             !payment.TryGetProperty("currency", out var providerCurrency) || providerCurrency.GetString() != "INR" ||
-            providerAmount.GetInt32() != decimal.ToInt32(decimal.Round(draft.Price.TotalAmount * 100m, 0, MidpointRounding.AwayFromZero)))
+            providerAmount.GetInt32() != expectedAmountPaise)
             return Conflict(new ApiError("payment_not_captured", "Payment does not match the order or is not captured."));
 
         await using var connection = await db.OpenAsync(cancellationToken);
@@ -309,7 +329,9 @@ public sealed class PaymentsController(
                 return Conflict(new ApiError("order_already_processed", "This order cannot be processed again."));
             }
 
-            var creator = new ApiController(db, access, otaGalePricing, requestIdempotency, configuration, clients)
+            var creator = new ApiController(
+                db, access, otaGalePricing, requestIdempotency, receiptFinancialSummary,
+                configuration, clients)
             {
                 ControllerContext = new ControllerContext { HttpContext = HttpContext }
             };
@@ -393,5 +415,6 @@ public sealed class PaymentsController(
             }, cancellationToken: cancellationToken) == 1;
 
     private sealed record PendingPaymentDraft(CreateReceiptRequest Receipt, string TypeName,
-        int? AccountHeadId, bool IsPheri, ReceiptPrice Price, string? BaseAmountOverrideReason);
+        int? AccountHeadId, bool IsPheri, ReceiptPrice Price, string? BaseAmountOverrideReason,
+        decimal? TotalPayableAmount = null);
 }

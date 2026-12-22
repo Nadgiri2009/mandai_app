@@ -390,6 +390,95 @@ Latest verified run:
   52 passed. Includes pricing/idempotency helpers, access/employee/customer
   request-contract tests. No SQL-backed CRUD integration tests.
 - `git diff --check` — passed.
+
+## 2026-12-22 — Latest Web Receipt Synchronization (In Progress)
+
+### Repository Baselines
+
+- Source repository: `Nadgiri2009/mandai_1`, default branch `main`,
+  source commit `e1febe0638ca43515690d27137288e5fc21f81f2`.
+- Target repository: `Nadgiri2009/mandai_app`, target `main` baseline
+  `f1474ea78e5359a57218eb4a949e6ae0a95a141b`.
+- Work is on `integration/mandai-latest-source-sync`. Existing local edits to
+  `.vscode/launch.json`, `.vscode/tasks.json`, `lib/core/config/api_config.dart`,
+  and `scripts/prepare-android-dev.ps1` are preserved and excluded from this
+  integration change.
+
+### Source-to-Mobile Comparison
+
+| Area | Latest web source | Target mobile/API | Status |
+|---|---|---|---|
+| Authentication | Development OTP, registered mobile, role-scoped access | Existing OTP/session flow retained; no authentication or gateway changes | Preserved; not re-tested end-to-end |
+| Dashboard | Existing dashboard and collection calculations | Existing mobile dashboard/API unchanged | Not synchronized in this pass |
+| Master management | Peth, Zone, Gale/Ota customer mappings, plus existing masters and workbook workflows | Active Peth/Zone read APIs and receipt selectors | Peth/Zone selection synchronized; master CRUD and Excel import/export remain web-only |
+| Customer lookup | PTN-first lookup; type-aware mappings; Marathi name and available mobile/property details | Authenticated PTN lookup API; Flutter fills mapped fields and rejects ambiguous mappings | Implemented for receipt creation |
+| Receipt creation | Market, receipt type, required Peth, optional Zone, type-specific fields | Matching field order/validation; Peth required and Zone optional | Implemented |
+| Financial summary | Previous amount, amount paid, outstanding, current amount, total payable | Quote/detail/PDF models and receipt form expose the same summary; server calculates amounts | Implemented for quote and receipt persistence |
+| Payments | Existing full-payment modes and receipt confirmation | Existing cash/Razorpay flows retained; prior outstanding included in payable amount | Updated calculation; no live payment run |
+| Reports/history | Existing web reports and receipt history | Existing reports retained; receipt detail includes Peth/Zone and settlement values | Detail updated; report/dashboard aggregation not synchronized |
+| Localization/layout | Latest labels and responsive web layout | English/Marathi labels; vertically scrollable mobile form | Updated; device-specific manual checks pending |
+
+### Implementation and Data Dependencies
+
+- Added authenticated API reads for active Peth/Zone lists and PTN lookup.
+  PTN lookup uses `GaleOtaCustomerMaster`, `MandaiCustomerIdentity`,
+  `GaleOtaRecords`, `PropertyDetails`, and `Customers` mappings. Marathi name
+  parts are joined after trimming empty values to match the web workflow.
+- Receipt requests validate active Peth and optional active Zone; saved receipt
+  and settlement records carry the selected masters and financial snapshot.
+  Receipt details and generated PDFs include Peth, Zone, previous outstanding,
+  current amount, and total payable where the schema provides them.
+- Flutter presents PTN first, retrieves customer data after PTN entry, prefers
+  the property mapping returned by the source query, avoids autofill when
+  mappings are ambiguous, and displays the bottom financial summary.
+- The source schema must already contain the Peth/Zone and settlement columns
+  and customer identity tables. The API does not apply schema changes or
+  migrations. PTN is not stored on a receipt because the existing schema has no
+  receipt PTN column.
+- The read-only smoke check used only
+  `MandaiSystemDb_Verification_20261222` on `localhost\SQLEXPRESS02`: 56 active
+  Peth rows, 1 active Zone row, and 217 active Gale/Ota customer-master rows.
+  API `/health/ready` returned `Healthy`; an unauthenticated Peth request
+  returned 401. No receipt/customer record was written or retrieved, no OTP
+  was requested, and no SMS or payment provider call was made.
+- The local API smoke process used `Sms:Mode=LogOnly`, empty Razorpay settings,
+  and a temporary signing key. Do not point this build at the live
+  `MandaiSystemDb` for test writes.
+
+### Files Changed by This Integration
+
+- API: `ApiController.cs`, `PaymentsController.cs`, `Contracts.cs`,
+  `Program.cs`, new `ReceiptFinancialSummaryService.cs`.
+- Flutter: receipt and customer repositories/providers, receipt create/detail
+  screens, PDF generator, English/Marathi localization and generated localizations.
+- Tests: receipt creation tests and the customer management test fake.
+- API contract documentation: `api/Mandai.Api/README.md`.
+- Pre-existing local configuration edits remain unstaged and are not part of
+  this integration.
+
+### Verification and Remaining Work
+
+- `flutter test test\features\receipts\receipt_create_screen_test.dart` —
+  passed, including PTN autofill, ambiguous mapping, payload, and payment UI cases.
+- `flutter test` — passed, 35 tests. PDF tests still report that built-in
+  Helvetica fonts do not support Unicode; Marathi PDF font embedding is unresolved.
+- `flutter analyze` — passed with no issues.
+- `dotnet build api\Mandai.Api\Mandai.Api.csproj --no-restore` — passed with
+  zero warnings and errors after stopping the local API smoke process.
+- `dotnet test api\Mandai.Api.Tests\Mandai.Api.Tests.csproj --no-restore` —
+  passed, 58 tests.
+- `flutter build apk --debug --no-pub` — passed. Release APK was not attempted:
+  no secure release keystore variables are configured. The existing Gradle
+  guard correctly blocks unsigned release builds.
+- iOS build, device/tablet testing, and authenticated end-to-end receipt tests
+  remain pending. This Windows environment cannot build iOS.
+- Mobile master CRUD and Excel import/export, additional source master screens,
+  dashboard/report settlement semantics, and partial-payment behavior have not
+  been implemented. Partial payments were not confirmed in the inspected web
+  workflow and have not been independently invented.
+- GitHub CLI reported no authenticated account, so no remote push or pull
+  request can be created until the repository owner signs in. Remote branches
+  and default-branch history have not been changed.
 - APK ZIP contains `AndroidManifest.xml`; `apkanalyzer` metadata inspection
   succeeded; `apksigner verify --verbose` passed with one v2 signer.
 - OpenAPI loaded and listed customer/employee-assignment routes.

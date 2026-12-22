@@ -761,6 +761,108 @@ abstract class AppLocalizations {
   /// **'Financial year: {year}'**
   String receiptFinancialYear(String year);
 
+  /// No description provided for @receiptPtnNumber.
+  ///
+  /// In en, this message translates to:
+  /// **'PTN Number'**
+  String get receiptPtnNumber;
+
+  /// No description provided for @receiptPeth.
+  ///
+  /// In en, this message translates to:
+  /// **'Peth (Marathi / English) *'**
+  String get receiptPeth;
+
+  /// No description provided for @receiptFindPeth.
+  ///
+  /// In en, this message translates to:
+  /// **'Find Peth'**
+  String get receiptFindPeth;
+
+  /// No description provided for @receiptZoneOptional.
+  ///
+  /// In en, this message translates to:
+  /// **'Zone (optional)'**
+  String get receiptZoneOptional;
+
+  /// No description provided for @receiptPethRequired.
+  ///
+  /// In en, this message translates to:
+  /// **'Select an active Peth.'**
+  String get receiptPethRequired;
+
+  /// No description provided for @receiptZoneInvalid.
+  ///
+  /// In en, this message translates to:
+  /// **'Select an active Zone or leave it blank.'**
+  String get receiptZoneInvalid;
+
+  /// No description provided for @receiptLookupCustomer.
+  ///
+  /// In en, this message translates to:
+  /// **'Look up customer'**
+  String get receiptLookupCustomer;
+
+  /// No description provided for @receiptCustomerLookupLoading.
+  ///
+  /// In en, this message translates to:
+  /// **'Loading mapped customer information…'**
+  String get receiptCustomerLookupLoading;
+
+  /// No description provided for @receiptCustomerLookupAmbiguous.
+  ///
+  /// In en, this message translates to:
+  /// **'More than one customer mapping matches this PTN Number. Verify it and enter details manually.'**
+  String get receiptCustomerLookupAmbiguous;
+
+  /// No description provided for @receiptFinancialSummaryTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Previous balance and payable amount'**
+  String get receiptFinancialSummaryTitle;
+
+  /// No description provided for @receiptNoZone.
+  ///
+  /// In en, this message translates to:
+  /// **'No Zone'**
+  String get receiptNoZone;
+
+  /// No description provided for @receiptBusinessType.
+  ///
+  /// In en, this message translates to:
+  /// **'Business Type'**
+  String get receiptBusinessType;
+
+  /// No description provided for @receiptPreviousAmount.
+  ///
+  /// In en, this message translates to:
+  /// **'Previous Amount'**
+  String get receiptPreviousAmount;
+
+  /// No description provided for @receiptPreviousAmountPaid.
+  ///
+  /// In en, this message translates to:
+  /// **'Previous Amount Paid'**
+  String get receiptPreviousAmountPaid;
+
+  /// No description provided for @receiptPreviousOutstanding.
+  ///
+  /// In en, this message translates to:
+  /// **'Previous Outstanding Balance'**
+  String get receiptPreviousOutstanding;
+
+  /// No description provided for @receiptCurrentAmount.
+  ///
+  /// In en, this message translates to:
+  /// **'Current Amount'**
+  String get receiptCurrentAmount;
+
+  /// No description provided for @receiptTotalPayable.
+  ///
+  /// In en, this message translates to:
+  /// **'Total Payable Amount'**
+  String get receiptTotalPayable;
+
   /// No description provided for @noData.
   ///
   /// In en, this message translates to:

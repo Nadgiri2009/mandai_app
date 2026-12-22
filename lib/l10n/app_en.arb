@@ -118,6 +118,23 @@
       }
     }
   },
+  "receiptPtnNumber": "PTN Number",
+  "receiptPeth": "Peth (Marathi / English) *",
+  "receiptFindPeth": "Find Peth",
+  "receiptZoneOptional": "Zone (optional)",
+  "receiptPethRequired": "Select an active Peth.",
+  "receiptZoneInvalid": "Select an active Zone or leave it blank.",
+  "receiptLookupCustomer": "Look up customer",
+  "receiptCustomerLookupLoading": "Loading mapped customer information…",
+  "receiptCustomerLookupAmbiguous": "More than one customer mapping matches this PTN Number. Verify it and enter details manually.",
+  "receiptFinancialSummaryTitle": "Previous balance and payable amount",
+  "receiptNoZone": "No Zone",
+  "receiptBusinessType": "Business Type",
+  "receiptPreviousAmount": "Previous Amount",
+  "receiptPreviousAmountPaid": "Previous Amount Paid",
+  "receiptPreviousOutstanding": "Previous Outstanding Balance",
+  "receiptCurrentAmount": "Current Amount",
+  "receiptTotalPayable": "Total Payable Amount",
   "noData": "No records found.",
   "apiNotConfigured": "The Mandai API address has not been configured.",
   "accessDenied": "You do not have permission to view this information."

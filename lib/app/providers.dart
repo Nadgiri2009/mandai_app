@@ -11,6 +11,7 @@ import '../features/employees/data/employee_repository.dart';
 import '../features/markets/data/market_repository.dart';
 import '../features/payments/data/payment_repository.dart';
 import '../features/receipts/data/receipt_repository.dart';
+import '../features/receipts/data/receipt_master_repository.dart';
 import '../features/receipts/data/receipt_type_repository.dart';
 
 final apiConfigProvider = Provider<ApiConfig>((ref) => const ApiConfig());
@@ -59,6 +60,10 @@ final receiptRepositoryProvider = Provider<ReceiptRepository>(
 
 final receiptTypeRepositoryProvider = Provider<ReceiptTypeRepository>(
   (ref) => ReceiptTypeRepository(ref.watch(apiClientProvider)),
+);
+
+final receiptMasterRepositoryProvider = Provider<ReceiptMasterRepository>(
+  (ref) => ReceiptMasterRepository(ref.watch(apiClientProvider)),
 );
 
 final paymentRepositoryProvider = Provider<PaymentRepository>(

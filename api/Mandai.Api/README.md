@@ -106,6 +106,8 @@ The receipt draft shared by quote, cash creation, and payment order is:
   "customerName": "Name",
   "customerMobile": "0000000000",
   "propertyNumber": "A-123",
+  "pethId": 4,
+  "zoneId": 2,
   "applicantAddress": null,
   "businessType": null,
   "licenseValidFrom": null,
@@ -115,13 +117,20 @@ The receipt draft shared by quote, cash creation, and payment order is:
 
 Do not send tax, fee, total, status, payment mode, financial year, or receipt
 number. Those values are selected/calculated server-side from active existing
-master rows. Pheri drafts require applicant address, business type, receipt
+master rows. `pethId` is required and must be active; `zoneId` is optional and,
+when supplied, must be active. PTN lookup is a separate read-only endpoint;
+the existing receipt schema has no PTN field, so the PTN is not persisted on a
+receipt. Balances are resolved from a unique market/property mapping rather
+than trusting client-supplied customer or property IDs. Pheri drafts require
+applicant address, business type, receipt
 particulars, validity date, an active `FixedAccountHeadId`, and the designated
 identity. Receipt particulars are persisted in the existing
 `ReceiptDetails.Particulars` column.
 `POST /api/v1/receipts/quote` returns
-`{marketId,receiptTypeId,financialYear,baseAmount,cgstAmount,sgstAmount,parvanaFeeAmount,totalAmount}`.
-The quote is a preview; creation recalculates inside its transaction.
+`{marketId,receiptTypeId,financialYear,baseAmount,cgstAmount,sgstAmount,parvanaFeeAmount,totalAmount,previousAmount,previousAmountPaid,previousOutstandingBalance,currentAmount,totalPayableAmount}`.
+`totalAmount` and `currentAmount` are the current receipt amount; the amount
+charged includes any previous outstanding balance. The quote is a preview;
+creation recalculates inside its transaction.
 
 ## Routes
 
@@ -139,15 +148,18 @@ all require `Authorization: Bearer <accessToken>`.
 | `GET /dashboard` | SQL-backed `{todayTotal,monthTotal,cashTotal,onlineTotal,paidReceiptCount,pendingReceiptCount}`. |
 | `GET /markets` | Active markets; Market Officer sees only current assignments. |
 | `GET /receipt-types` | Active Ota/Gale; includes Pheri types only for configured authorized identity. |
+| `GET /peths` | Active Peth choices, with Marathi and English names. |
+| `GET /zones` | Active optional Zone choices, with Marathi and English names. |
+| `GET /customers/lookup?ptnNumber=&marketId=` | PTN customer mappings, Marathi name, available contact/property fields; 404 if no active mapping exists. |
 | `GET /customers?search=&page=1&pageSize=25` | Paged matching customers with a visible receipt; search matches name/mobile/email. |
 | `POST /receipts/quote` | Receipt draft above; server-calculated preview DTO. |
 | `GET /receipts?search=&status=&from=YYYY-MM-DD&to=YYYY-MM-DD&page=1&pageSize=25` | Paged receipt summary, restricted to visible receipt types and role scope. |
 | `POST /receipts` | Cash-only receipt draft; calculates amount and transactionally writes customer/property/receipt/sequence/audit (and Pheri permit/details when allowed). Returns created receipt DTO. |
-| `GET /receipts/{id}` | Receipt details; hidden/not-found for out-of-scope or unauthorized Pheri receipts. |
+| `GET /receipts/{id}` | Receipt details, including Peth/Zone and settlement summary; hidden/not-found for out-of-scope or unauthorized Pheri receipts. |
 | `POST /receipts/{id}/void` | SuperAdmin only, body `{reason}`; sets source `Void` status and audit entry. |
 | `DELETE /receipts/{id}` | SuperAdmin only; source-compatible soft-delete and audit entry. |
-| `POST /payments/orders` | Same receipt draft (no wrapper); creates a real Razorpay order and persists a pending draft. Returns `{orderId,amountInPaise,currency,keyId}`. |
-| `POST /payments/verify` | Body `{orderId,paymentId,signature}`; validates signature and captured payment with Razorpay, then finalizes the receipt. Repeating a completed order returns its existing receipt. |
+| `POST /payments/orders` | Same receipt draft (no wrapper); creates a Razorpay order for current amount plus previous outstanding and persists that payable snapshot with the pending draft. Returns `{orderId,amountInPaise,currency,keyId}`. |
+| `POST /payments/verify` | Body `{orderId,paymentId,signature}`; validates signature and captured amount against the persisted order total, then finalizes the receipt. Repeating a completed order returns its existing receipt. |
 | `GET /reports?from=YYYY-MM-DD&to=YYYY-MM-DD&groupBy=day\|market\|employee` | SQL-backed collection summary array; max 367 days. |
 | `GET /audit-logs?from=&to=&page=1&pageSize=50` | Paged audit history; Admin/SuperAdmin only. |
 | `GET /masters/markets` | All markets; Admin/SuperAdmin. |
@@ -175,8 +187,10 @@ receipt, customer, market, or payment data.
   contracts. Those flows are not added. The schema provides OTP records, refresh
   tokens, Razorpay pending orders, payments, permits/details, audit logs, and
   the required master tables.
-- Master endpoints are read-only; market/type/GST/employee/role mutation APIs
-  and permission administration are not yet exposed. Report GST totals,
+- Peth/Zone API endpoints are read-only for receipt selection. Master CRUD and
+  Excel import/export workflows (including Peth, Zone, Gale, and Ota) are not
+  exposed by the mobile API. Market/type/GST/employee/role mutation APIs and
+  permission administration are not yet exposed. Report GST totals,
   customer/property history views, receipt SMS/PDF delivery, credit-note void
   workflows, and Razorpay webhooks are not implemented. Verification is the
   authenticated API request plus Razorpay signature and captured-payment lookup;

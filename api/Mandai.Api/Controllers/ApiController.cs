@@ -18,6 +18,7 @@ public sealed class ApiController(
     AccessService access,
     IOtaGalePricingService otaGalePricing,
     IRequestIdempotencyService requestIdempotency,
+    ReceiptFinancialSummaryService receiptFinancialSummary,
     IConfiguration configuration,
     IHttpClientFactory clients) : ControllerBase
 {
@@ -98,6 +99,97 @@ public sealed class ApiController(
         return Ok(rows);
     }
 
+    [HttpGet("peths")]
+    public async Task<IActionResult> Peths(CancellationToken cancellationToken)
+    {
+        var rows = await db.QueryAsync<PethDto>(
+            @"SELECT PethId,ExternalPethId,PethNameMr,PethNameEn
+              FROM dbo.PethMaster WHERE IsActive=1 ORDER BY ExternalPethId",
+            reader => new PethDto(reader.GetInt32(0), reader.GetInt32(1),
+                reader.GetString(2), reader.GetString(3)),
+            cancellationToken: cancellationToken);
+        return Ok(rows);
+    }
+
+    [HttpGet("zones")]
+    public async Task<IActionResult> Zones(CancellationToken cancellationToken)
+    {
+        var rows = await db.QueryAsync<ZoneDto>(
+            @"SELECT ZoneId,ZoneName,ZoneNameMr
+              FROM dbo.ZoneMaster WHERE IsActive=1 ORDER BY ZoneName",
+            reader => new ZoneDto(reader.GetInt32(0), reader.GetString(1), NullableString(reader, 2)),
+            cancellationToken: cancellationToken);
+        return Ok(rows);
+    }
+
+    [HttpGet("customers/lookup")]
+    public async Task<IActionResult> CustomerLookup(
+        [FromQuery] string ptnNumber,
+        [FromQuery] int marketId,
+        CancellationToken cancellationToken)
+    {
+        var ptn = ptnNumber.Trim();
+        if (ptn.Length is < 1 or > 30 || marketId < 1)
+            return BadRequest(new ApiError("invalid_customer_lookup", "Enter a valid PTN Number and market."));
+        if (!await access.CanAccessMarketAsync(User, marketId, cancellationToken))
+            return Forbid();
+
+        var rows = await db.QueryAsync<CustomerLookupDto>(
+            @"SELECT TOP (20) gm.SourceType,gm.PTNNumber,
+                     gm.FirstNameMr,gm.MiddleNameMr,gm.LastNameMr,
+                     c.MobileNumber,gale.IdentificationNumber AS GaleNumber,
+                     COALESCE(NULLIF(gm.GaleOtaNumber,N''),ota.IdentificationNumber) AS OtaNumber,
+                     COALESCE(pd.OtaGaleNo,
+                         CASE WHEN gm.SourceType='Ota' THEN gm.GaleOtaNumber ELSE gale.IdentificationNumber END) AS PropertyNumber,
+                     gm.BusinessType,COALESCE(mi.CustomerId,pd.CustomerId),pd.PropertyId
+              FROM dbo.GaleOtaCustomerMaster gm
+              LEFT JOIN dbo.MandaiCustomerIdentity mi
+                ON mi.PtnNumber=gm.PTNNumber AND mi.IsActive=1
+              OUTER APPLY (
+                  SELECT TOP (1) IdentificationNumber
+                  FROM dbo.GaleOtaRecords
+                  WHERE IdentityId=mi.IdentityId AND RecordKind='Gale' AND IsActive=1
+                  ORDER BY GaleOtaRecordId DESC
+              ) gale
+              OUTER APPLY (
+                  SELECT TOP (1) IdentificationNumber
+                  FROM dbo.GaleOtaRecords
+                  WHERE IdentityId=mi.IdentityId AND RecordKind='Ota' AND IsActive=1
+                  ORDER BY GaleOtaRecordId DESC
+              ) ota
+              LEFT JOIN dbo.PropertyDetails pd
+                ON pd.MarketId=@MarketId
+               AND ((gm.SourceType='Ota' AND pd.OtaGaleNo=COALESCE(NULLIF(gm.GaleOtaNumber,N''),ota.IdentificationNumber))
+                    OR (mi.CustomerId IS NOT NULL AND pd.CustomerId=mi.CustomerId))
+              LEFT JOIN dbo.Customers c ON c.CustomerId=COALESCE(mi.CustomerId,pd.CustomerId)
+              WHERE gm.IsActive=1 AND gm.PTNNumber=@Ptn
+              ORDER BY CASE WHEN gm.SourceType='Gale' THEN 0 ELSE 1 END,gm.CustomerMasterId",
+            reader => new CustomerLookupDto(
+                reader.GetString(0),
+                reader.GetString(1),
+                string.Join(
+                    " ",
+                    new[] { NullableString(reader, 2), NullableString(reader, 3), NullableString(reader, 4) }
+                        .Where(value => !string.IsNullOrWhiteSpace(value))
+                        .Select(value => value!.Trim())),
+                NullableString(reader, 5),
+                NullableString(reader, 6),
+                NullableString(reader, 7),
+                NullableString(reader, 8),
+                NullableString(reader, 9),
+                reader.IsDBNull(10) ? null : reader.GetInt32(10),
+                reader.IsDBNull(11) ? null : reader.GetInt32(11)),
+            command =>
+            {
+                command.Parameters.Add("@Ptn", SqlDbType.NVarChar, 30).Value = ptn;
+                command.Parameters.Add("@MarketId", SqlDbType.Int).Value = marketId;
+            },
+            cancellationToken: cancellationToken);
+        return rows.Count == 0
+            ? NotFound(new ApiError("customer_not_found", "No active customer mapping was found for this PTN Number."))
+            : Ok(rows);
+    }
+
     [HttpPost("receipts/quote")]
     [ProducesResponseType(typeof(ReceiptQuoteDto), StatusCodes.Status200OK)]
     public async Task<IActionResult> QuoteReceipt(CreateReceiptRequest request, CancellationToken cancellationToken)
@@ -107,6 +199,11 @@ public sealed class ApiController(
                 "Enter a positive amount with no more than two decimal places."));
         if (!await access.CanAccessMarketAsync(User, request.MarketId, cancellationToken))
             return Forbid();
+        var masterSelectionError = await ValidatePethAndZoneAsync(request.PethId, request.ZoneId, cancellationToken);
+        if (masterSelectionError is not null) return BadRequest(masterSelectionError);
+        var previousSummary = await receiptFinancialSummary.GetForDraftAsync(
+            request.MarketId,
+            request.PropertyNumber, cancellationToken);
         var uid = AccessService.UserId(User);
         var types = await db.QueryAsync<(string Name, decimal? Base, decimal? Cgst, decimal? Sgst, int? AccountHead)>(
             @"SELECT TypeName,FixedBaseAmount,FixedCGSTAmount,FixedSGSTAmount,FixedAccountHeadId
@@ -145,13 +242,13 @@ public sealed class ApiController(
                 request.BaseAmount, canEnterBaseAmount);
             if (pricing.Failure == OtaGalePricingFailure.BaseAmountRequired)
             {
-                return Ok(new ReceiptQuoteDto(request.MarketId, request.ReceiptTypeId,
+                return Ok(WithFinancialSummary(new ReceiptQuoteDto(request.MarketId, request.ReceiptTypeId,
                     ReceiptPricing.FinancialYear(DateTime.Now).Label, null, null, null,
                     pricing.ParvanaFeeAmount!.Value, null)
                 {
                     CanEnterBaseAmount = pricing.CanEnterBaseAmount,
                     RequiresManualAmount = pricing.RequiresManualAmount
-                });
+                }, previousSummary));
             }
             if (pricing.Failure == OtaGalePricingFailure.RateNotConfigured)
                 return UnprocessableEntity(new ApiError("rate_not_configured",
@@ -162,13 +259,13 @@ public sealed class ApiController(
             if (pricing.Failure == OtaGalePricingFailure.FeeNotConfigured)
                 return UnprocessableEntity(new ApiError("fee_not_configured", "OTA/Gale fee is not configured."));
             price = pricing.Price!;
-            return Ok(new ReceiptQuoteDto(request.MarketId, request.ReceiptTypeId,
+            return Ok(WithFinancialSummary(new ReceiptQuoteDto(request.MarketId, request.ReceiptTypeId,
                 ReceiptPricing.FinancialYear(DateTime.Now).Label, price.BaseAmount, price.CgstAmount,
                 price.SgstAmount, price.ParvanaFeeAmount, price.TotalAmount)
             {
                 CanEnterBaseAmount = pricing.CanEnterBaseAmount,
                 RequiresManualAmount = pricing.RequiresManualAmount
-            });
+            }, previousSummary));
         }
         else if (isPheri)
         {
@@ -190,9 +287,9 @@ public sealed class ApiController(
             return UnprocessableEntity(new ApiError("receipt_type_unsupported",
                 "This receipt type is not supported for mobile receipt creation."));
         }
-        return Ok(new ReceiptQuoteDto(request.MarketId, request.ReceiptTypeId,
+        return Ok(WithFinancialSummary(new ReceiptQuoteDto(request.MarketId, request.ReceiptTypeId,
             ReceiptPricing.FinancialYear(DateTime.Now).Label, price.BaseAmount, price.CgstAmount,
-            price.SgstAmount, price.ParvanaFeeAmount, price.TotalAmount));
+            price.SgstAmount, price.ParvanaFeeAmount, price.TotalAmount), previousSummary));
     }
 
     [HttpGet("dashboard")]
@@ -493,13 +590,18 @@ public sealed class ApiController(
                       CASE WHEN p.OtaGaleNo LIKE 'MOB-AUTO-%' THEN NULL ELSE p.OtaGaleNo END,
                       r.ApplicantAddress,fp.BusinessType,fp.LicenseValidFrom,fp.LicenseValidTo,
                       (SELECT TOP (1) rd.Particulars FROM dbo.ReceiptDetails rd
-                       WHERE rd.ReceiptId=r.ReceiptId ORDER BY rd.ReceiptDetailId)
+                       WHERE rd.ReceiptId=r.ReceiptId ORDER BY rd.ReceiptDetailId),
+                      r.PethId,pm.PethNameMr,pm.PethNameEn,r.ZoneId,z.ZoneName,z.ZoneNameMr,
+                      COALESCE(s.PreviousPendingAmount,0),COALESCE(s.CurrentAmount,r.TotalAmount)
                FROM dbo.Receipts r INNER JOIN dbo.Customers c ON c.CustomerId=r.CustomerId
                INNER JOIN dbo.Markets m ON m.MarketId=r.MarketId
                INNER JOIN dbo.ReceiptTypes rt ON rt.ReceiptTypeId=r.ReceiptTypeId
                INNER JOIN dbo.Users u ON u.UserId=r.EmployeeUserId
                LEFT JOIN dbo.PropertyDetails p ON p.PropertyId=r.PropertyId
                LEFT JOIN dbo.FeriParvanaPermits fp ON fp.PermitId=r.FeriParvanaPermitId
+               LEFT JOIN dbo.PethMaster pm ON pm.PethId=r.PethId
+               LEFT JOIN dbo.ZoneMaster z ON z.ZoneId=r.ZoneId
+               LEFT JOIN dbo.ReceiptSettlement s ON s.ReceiptId=r.ReceiptId
                WHERE r.ReceiptId=@Id AND r.IsDeleted=0 {scope.Sql}",
             reader => new ReceiptDetailDto(reader.GetInt64(0), reader.GetString(1), reader.GetDateTime(2),
                 reader.GetString(3), reader.GetString(4), reader.GetString(5), reader.GetString(6),
@@ -509,7 +611,17 @@ public sealed class ApiController(
                 NullableString(reader, 18), NullableString(reader, 19),
                 reader.IsDBNull(20) ? null : DateOnly.FromDateTime(reader.GetDateTime(20)),
                 reader.IsDBNull(21) ? null : DateOnly.FromDateTime(reader.GetDateTime(21)),
-                NullableString(reader, 22)),
+                NullableString(reader, 22))
+            {
+                PethId = reader.IsDBNull(23) ? null : reader.GetInt32(23),
+                PethNameMr = NullableString(reader, 24),
+                PethNameEn = NullableString(reader, 25),
+                ZoneId = reader.IsDBNull(26) ? null : reader.GetInt32(26),
+                ZoneName = NullableString(reader, 27),
+                ZoneNameMr = NullableString(reader, 28),
+                PreviousOutstandingBalance = reader.GetDecimal(29),
+                CurrentAmount = reader.GetDecimal(30)
+            },
             command =>
             {
                 command.Parameters.Add("@Id", SqlDbType.BigInt).Value = id;
@@ -675,6 +787,8 @@ public sealed class ApiController(
             (request.BusinessType?.Trim().Length ?? 0) > 150 ||
             (request.Particulars?.Trim().Length ?? 0) > 300)
             return BadRequest(new ApiError("invalid_customer", "Customer name and a valid mobile number are required."));
+        var masterSelectionError = await ValidatePethAndZoneAsync(request.PethId, request.ZoneId, cancellationToken);
+        if (masterSelectionError is not null) return BadRequest(masterSelectionError);
         if (!ReceiptPricing.IsValidBaseAmount(request.BaseAmount))
             return BadRequest(new ApiError("invalid_base_amount",
                 "Enter a positive amount with no more than two decimal places."));
@@ -1068,6 +1182,29 @@ public sealed class ApiController(
         string? paymentId, string? gatewayResponseJson, CancellationToken cancellationToken,
         SqlConnection connection, SqlTransaction transaction, string? baseAmountOverrideReason = null)
     {
+        var pethId = request.PethId
+            ?? throw new ReceiptValidationException("peth_required", "Select an active Peth.");
+        var activePeth = await db.ScalarAsync<int>(
+            @"SELECT COUNT(*) FROM dbo.PethMaster WITH (UPDLOCK,HOLDLOCK)
+              WHERE PethId=@Id AND IsActive=1",
+            command => command.Parameters.Add("@Id", SqlDbType.Int).Value = pethId,
+            connection, transaction, cancellationToken);
+        var activeZone = request.ZoneId.HasValue
+            ? await db.ScalarAsync<int>(
+                @"SELECT COUNT(*) FROM dbo.ZoneMaster WITH (UPDLOCK,HOLDLOCK)
+                  WHERE ZoneId=@Id AND IsActive=1",
+                command => command.Parameters.Add("@Id", SqlDbType.Int).Value = request.ZoneId.Value,
+                connection, transaction, cancellationToken)
+            : 1;
+        if (activePeth != 1)
+            throw new ReceiptValidationException("peth_inactive", "Select an active Peth.");
+        if (activeZone != 1)
+            throw new ReceiptValidationException("zone_inactive", "Select an active Zone or leave it blank.");
+        var pethNames = await db.QueryAsync<(string NameMr, string NameEn)>(
+            "SELECT PethNameMr,PethNameEn FROM dbo.PethMaster WHERE PethId=@Id",
+            reader => (reader.GetString(0), reader.GetString(1)),
+            command => command.Parameters.Add("@Id", SqlDbType.Int).Value = pethId,
+            connection, transaction, cancellationToken);
         var mobile = OtpService.NormalizeMobile(request.CustomerMobile);
         var customer = await db.ScalarAsync<int>(
             @"SELECT CustomerId FROM dbo.Customers WITH (UPDLOCK,HOLDLOCK) WHERE MobileNumber=@Mobile",
@@ -1121,6 +1258,9 @@ public sealed class ApiController(
                 }, connection, transaction, cancellationToken);
         }
 
+        var previous = await receiptFinancialSummary.GetForPropertyAsync(
+            customerId, propertyId!.Value, cancellationToken, connection, transaction);
+        var totalPayable = price.TotalAmount + previous.PreviousOutstandingBalance;
         var fy = ReceiptPricing.FinancialYear(DateTime.Now).Label;
         var lastNumber = await db.ScalarAsync<int>(
             @"SELECT LastNumber FROM dbo.ReceiptSequences WITH (UPDLOCK,HOLDLOCK)
@@ -1182,10 +1322,10 @@ public sealed class ApiController(
             @"INSERT INTO dbo.Receipts
                   (ReceiptNumber,MarketId,ReceiptTypeId,CustomerId,PropertyId,EmployeeUserId,IssueDate,FinancialYear,
                    BaseAmount,BaseAmountOverrideReason,CGSTAmount,SGSTAmount,ParvanaFeeAmount,TotalAmount,
-                   AmountInWords,PaymentMode,Status,FeriParvanaPermitId,AccountHeadId,ApplicantAddress)
+                   AmountInWords,PaymentMode,Status,FeriParvanaPermitId,AccountHeadId,ApplicantAddress,PethId,ZoneId)
                   OUTPUT INSERTED.ReceiptId
                   VALUES(@Number,@Market,@Type,@Customer,@Property,@User,SYSUTCDATETIME(),@FY,
-                   @Base,@OverrideReason,@CGST,@SGST,@Fee,@Total,@Words,@PaymentMode,'Paid',@Permit,@AccountHead,@Address)",
+                   @Base,@OverrideReason,@CGST,@SGST,@Fee,@Total,@Words,@PaymentMode,'Paid',@Permit,@AccountHead,@Address,@Peth,@Zone)",
             command =>
             {
                 command.Parameters.Add("@Number", SqlDbType.VarChar, 30).Value = receiptNumber;
@@ -1201,14 +1341,37 @@ public sealed class ApiController(
                 AddDecimal(command, "@CGST", price.CgstAmount);
                 AddDecimal(command, "@SGST", price.SgstAmount);
                 AddDecimal(command, "@Fee", price.ParvanaFeeAmount);
-                AddDecimal(command, "@Total", price.TotalAmount);
-                command.Parameters.Add("@Words", SqlDbType.NVarChar, 300).Value = AmountInWords(price.TotalAmount);
+                AddDecimal(command, "@Total", totalPayable);
+                command.Parameters.Add("@Words", SqlDbType.NVarChar, 300).Value = AmountInWords(totalPayable);
                 command.Parameters.Add("@PaymentMode", SqlDbType.VarChar, 20).Value = paymentMode;
                 command.Parameters.Add("@Permit", SqlDbType.BigInt).Value = (object?)permitId ?? DBNull.Value;
                 command.Parameters.Add("@AccountHead", SqlDbType.Int).Value =
                     isPheri ? (object?)accountHeadId ?? DBNull.Value : DBNull.Value;
                 command.Parameters.Add("@Address", SqlDbType.NVarChar, 500).Value =
                     isPheri ? request.ApplicantAddress!.Trim() : DBNull.Value;
+                command.Parameters.Add("@Peth", SqlDbType.Int).Value = pethId;
+                command.Parameters.Add("@Zone", SqlDbType.Int).Value = (object?)request.ZoneId ?? DBNull.Value;
+            }, connection, transaction, cancellationToken);
+
+        await db.ExecuteAsync(
+            @"INSERT INTO dbo.ReceiptSettlement
+                  (ReceiptId,CustomerId,PropertyId,PethId,PethNameSnapshot,PreviousPendingAmount,
+                   CurrentAmount,TotalPayableAmount,AmountReceived,RemainingPendingAmount)
+              VALUES(@Receipt,@Customer,@Property,@Peth,@PethName,@Previous,@Current,@Total,@Received,0)",
+            command =>
+            {
+                command.Parameters.Add("@Receipt", SqlDbType.BigInt).Value = receiptId!.Value;
+                command.Parameters.Add("@Customer", SqlDbType.Int).Value = customerId;
+                command.Parameters.Add("@Property", SqlDbType.Int).Value = propertyId.Value;
+                command.Parameters.Add("@Peth", SqlDbType.Int).Value = pethId;
+                command.Parameters.Add("@PethName", SqlDbType.NVarChar, 150).Value =
+                    pethNames.Count == 0
+                        ? DBNull.Value
+                        : $"{pethNames[0].NameMr} ({pethNames[0].NameEn})";
+                AddDecimal(command, "@Previous", previous.PreviousOutstandingBalance);
+                AddDecimal(command, "@Current", price.TotalAmount);
+                AddDecimal(command, "@Total", totalPayable);
+                AddDecimal(command, "@Received", totalPayable);
             }, connection, transaction, cancellationToken);
 
         if (isPheri)
@@ -1235,7 +1398,7 @@ public sealed class ApiController(
                 {
                     command.Parameters.Add("@Receipt", SqlDbType.BigInt).Value = receiptId!.Value;
                     command.Parameters.Add("@PaymentId", SqlDbType.VarChar, 100).Value = paymentId!;
-                    AddDecimal(command, "@Amount", price.TotalAmount);
+                    AddDecimal(command, "@Amount", totalPayable);
                     command.Parameters.Add("@Response", SqlDbType.NVarChar, -1).Value =
                         (object?)gatewayResponseJson ?? DBNull.Value;
                 }, connection, transaction, cancellationToken);
@@ -1244,7 +1407,7 @@ public sealed class ApiController(
         await WriteAuditAsync(connection, transaction, receiptId!.Value, receiptNumber, paymentMode,
             cancellationToken);
         return new ReceiptCreatedDto(receiptId.Value, receiptNumber, fy, price.BaseAmount,
-            price.CgstAmount, price.SgstAmount, price.ParvanaFeeAmount, price.TotalAmount, "Paid", paymentMode);
+            price.CgstAmount, price.SgstAmount, price.ParvanaFeeAmount, totalPayable, "Paid", paymentMode);
     }
 
     private async Task WriteAuditAsync(SqlConnection connection, SqlTransaction transaction,
@@ -1487,6 +1650,48 @@ public sealed class ApiController(
 
     private static bool ValidDateRange(DateOnly? from, DateOnly? to) =>
         !from.HasValue || !to.HasValue || from.Value <= to.Value;
+
+    private async Task<ApiError?> ValidatePethAndZoneAsync(
+        int? pethId,
+        int? zoneId,
+        CancellationToken cancellationToken)
+    {
+        if (!pethId.HasValue)
+            return new ApiError("peth_required", "Select an active Peth.");
+        var activePeth = await db.ScalarAsync<int>(
+            "SELECT COUNT(*) FROM dbo.PethMaster WHERE PethId=@Id AND IsActive=1",
+            command => command.Parameters.Add("@Id", SqlDbType.Int).Value = pethId.Value,
+            cancellationToken: cancellationToken);
+        if (activePeth != 1)
+            return new ApiError("peth_inactive", "Select an active Peth.");
+        if (zoneId.HasValue)
+        {
+            var activeZone = await db.ScalarAsync<int>(
+                "SELECT COUNT(*) FROM dbo.ZoneMaster WHERE ZoneId=@Id AND IsActive=1",
+                command => command.Parameters.Add("@Id", SqlDbType.Int).Value = zoneId.Value,
+                cancellationToken: cancellationToken);
+            if (activeZone != 1)
+                return new ApiError("zone_inactive", "Select an active Zone or leave it blank.");
+        }
+        return null;
+    }
+
+    private static ReceiptQuoteDto WithFinancialSummary(
+        ReceiptQuoteDto quote,
+        ReceiptFinancialSummaryDto previous)
+    {
+        var currentAmount = quote.TotalAmount;
+        return quote with
+        {
+            PreviousAmount = previous.PreviousAmount,
+            PreviousAmountPaid = previous.PreviousAmountPaid,
+            PreviousOutstandingBalance = previous.PreviousOutstandingBalance,
+            CurrentAmount = currentAmount,
+            TotalPayableAmount = currentAmount.HasValue
+                ? currentAmount.Value + previous.PreviousOutstandingBalance
+                : null
+        };
+    }
 
     private static string? NullableString(SqlDataReader reader, int ordinal) =>
         reader.IsDBNull(ordinal) ? null : reader.GetString(ordinal);
