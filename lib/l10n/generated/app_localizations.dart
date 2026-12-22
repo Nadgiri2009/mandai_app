@@ -698,7 +698,7 @@ abstract class AppLocalizations {
   /// No description provided for @receiptManualAmountInfo.
   ///
   /// In en, this message translates to:
-  /// **'Enter the base amount. CGST, SGST and the total are shown separately.'**
+  /// **'Enter the base amount. The total includes applicable taxes and fees.'**
   String get receiptManualAmountInfo;
 
   /// No description provided for @receiptManualEstimateInfo.

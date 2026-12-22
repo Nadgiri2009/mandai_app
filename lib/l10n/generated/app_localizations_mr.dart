@@ -318,7 +318,7 @@ class AppLocalizationsMr extends AppLocalizations {
 
   @override
   String get receiptManualAmountInfo =>
-      'मूळ रक्कम भरा. सीजीएसटी, एसजीएसटी आणि एकूण रक्कम स्वतंत्रपणे दाखवली जाईल.';
+      'मूळ रक्कम भरा. एकूण रकमेत लागू कर आणि शुल्क समाविष्ट आहेत.';
 
   @override
   String get receiptManualEstimateInfo =>

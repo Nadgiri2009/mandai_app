@@ -64,7 +64,7 @@ class _FakeCustomerRepository implements CustomerRepository {
   @override
   Future<List<CustomerLookup>> lookupByPtn(
     String ptnNumber, {
-    required int marketId,
+    int? marketId,
   }) async => const [];
 
   @override

@@ -208,7 +208,12 @@ class _ReceiptCreateScreenState extends ConsumerState<ReceiptCreateScreen> {
 
   void _scheduleCustomerLookup(List<ReceiptType> types) {
     _customerLookupDebounce?.cancel();
-    if (_ptnNumber.text.trim().length < 3 || _marketId == null) return;
+    final ptn = _ptnNumber.text.trim();
+    ++_customerLookupRequestId;
+    if (_customerLookupLoading) {
+      setState(() => _customerLookupLoading = false);
+    }
+    if (ptn.length < 3) return;
     _customerLookupDebounce = Timer(
       const Duration(milliseconds: 450),
       () => _lookupCustomer(types),
@@ -218,7 +223,7 @@ class _ReceiptCreateScreenState extends ConsumerState<ReceiptCreateScreen> {
   Future<void> _lookupCustomer(List<ReceiptType> types) async {
     final ptn = _ptnNumber.text.trim();
     final marketId = _marketId;
-    if (ptn.length < 3 || marketId == null) return;
+    if (ptn.length < 3) return;
     final requestId = ++_customerLookupRequestId;
     setState(() {
       _customerLookupLoading = true;

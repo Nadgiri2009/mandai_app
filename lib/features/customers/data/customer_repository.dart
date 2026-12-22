@@ -204,11 +204,13 @@ class CustomerRepository {
 
   Future<List<CustomerLookup>> lookupByPtn(
     String ptnNumber, {
-    required int marketId,
+    int? marketId,
   }) async {
+    final parameters = <String, dynamic>{'ptnNumber': ptnNumber.trim()};
+    if (marketId != null) parameters['marketId'] = marketId;
     final response = await _apiClient.get<List<dynamic>>(
       '/api/v1/customers/lookup',
-      queryParameters: {'ptnNumber': ptnNumber.trim(), 'marketId': marketId},
+      queryParameters: parameters,
     );
     final data = response.data;
     if (data == null) {

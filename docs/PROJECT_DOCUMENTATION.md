@@ -1008,3 +1008,36 @@ another file.
 - `flutter analyze` — passed with no issues.
 - `dotnet test api\Mandai.Api.Tests\Mandai.Api.Tests.csproj --artifacts-path <isolated temp path>` — passed; 58 tests. The default test output was locked by the already-running Development API, so the successful run used isolated build artifacts without stopping that process.
 - `git diff --check` — passed.
+
+## 2026-12-22 — PTN Customer Lookup Fix
+
+### Findings and Changes
+
+- Read-only checks against `localhost\SQLEXPRESS02` / `MandaiSystemDb` found
+  113 active Gale and 103 active Ota customer-master rows; supplied sample
+  PTNs were present in the database.
+- Ota PTNs can be displayed by Excel as numeric strings ending in `.0`, while
+  the database stores the same identifiers as integer text. The API previously
+  compared the values literally. PTN lookup now removes only a trailing `.0`
+  from all-digit identifiers before the exact database match.
+- The receipt form now searches as soon as a PTN is entered, even before a
+  market is selected. Selecting a market triggers a second, market-scoped lookup
+  to enrich the property mapping. When no market is supplied, the API keeps
+  Market Officer results within their active assignments.
+- The OTA/Gale receipt-entry breakdown hides separate CGST and SGST rows while
+  retaining the server-calculated tax amounts and total. Pheri tax details and
+  receipt/PDF tax records are unchanged.
+- Corrected the local Development SQL Server connection string and the
+  malformed localhost CORS origin. Restarted the API; `/health/ready` returned
+  `Healthy`, and Android USB port forwarding was confirmed.
+- No database rows were changed. No OTP, SMS, payment, or receipt operation
+  was performed.
+
+### Verification
+
+- Receipt screen tests: 15 passed, including PTN lookup before market
+  selection and market-specific refresh.
+- API tests: 63 passed, including Excel `.0` normalization cases.
+- `flutter analyze` — passed with no issues.
+- Authenticated end-to-end customer lookup on the handset was not performed;
+  app login was intentionally not triggered.

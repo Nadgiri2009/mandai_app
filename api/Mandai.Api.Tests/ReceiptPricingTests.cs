@@ -180,7 +180,7 @@ public sealed class ReceiptPricingTests
         var configuration = new ConfigurationBuilder()
             .AddInMemoryCollection(new Dictionary<string, string?>
             {
-                ["ConnectionStrings:MandaiDb"] = "Server=localhost;Database=MandaiSystemDb;Trusted_Connection=True",
+                ["ConnectionStrings:MandaiDb"] = "Server=localhost\\SQLEXPRESS02;Database=MandaiSystemDb;Trusted_Connection=True",
                 ["Auth:EnableDevelopmentOtp"] = "true"
             })
             .Build();

@@ -150,7 +150,7 @@ all require `Authorization: Bearer <accessToken>`.
 | `GET /receipt-types` | Active Ota/Gale; includes Pheri types only for configured authorized identity. |
 | `GET /peths` | Active Peth choices, with Marathi and English names. |
 | `GET /zones` | Active optional Zone choices, with Marathi and English names. |
-| `GET /customers/lookup?ptnNumber=&marketId=` | PTN customer mappings, Marathi name, available contact/property fields; 404 if no active mapping exists. |
+| `GET /customers/lookup?ptnNumber=&marketId=` | PTN lookup; `marketId` is optional. Without it, returns customer details immediately; Market Officer results are restricted to active assignments. Supplying it adds that market's property mapping. Accepts Excel's numeric `.0` suffix; 404 if no active mapping exists. |
 | `GET /customers?search=&page=1&pageSize=25` | Paged matching customers with a visible receipt; search matches name/mobile/email. |
 | `POST /receipts/quote` | Receipt draft above; server-calculated preview DTO. |
 | `GET /receipts?search=&status=&from=YYYY-MM-DD&to=YYYY-MM-DD&page=1&pageSize=25` | Paged receipt summary, restricted to visible receipt types and role scope. |

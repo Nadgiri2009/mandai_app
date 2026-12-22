@@ -7,10 +7,32 @@
       "type": "dart",
       "deviceId": "chrome",
       "program": "lib/main.dart",
+      "preLaunchTask": "Mandai: Start API",
       "toolArgs": [
         "--web-port",
         "8081",
         "--dart-define=API_BASE_URL=http://localhost:5045"
+      ]
+    },
+    {
+      "name": "Mandai (USB Android + local API)",
+      "request": "launch",
+      "type": "dart",
+      "program": "lib/main.dart",
+      "preLaunchTask": "Mandai: Prepare Android API",
+      "toolArgs": [
+        "--dart-define=API_BASE_URL=http://127.0.0.1:5045"
+      ]
+    },
+    {
+      "name": "Mandai (Android emulator)",
+      "request": "launch",
+      "type": "dart",
+      "deviceId": "android",
+      "program": "lib/main.dart",
+      "preLaunchTask": "Mandai: Start API",
+      "toolArgs": [
+        "--dart-define=API_BASE_URL=http://10.0.2.2:5045"
       ]
     }
   ]

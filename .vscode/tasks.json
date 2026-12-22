@@ -1,0 +1,32 @@
+{
+  "version": "2.0.0",
+  "tasks": [
+    {
+      "label": "Mandai: Start API",
+      "type": "process",
+      "command": "powershell.exe",
+      "args": [
+        "-NoProfile",
+        "-ExecutionPolicy",
+        "Bypass",
+        "-File",
+        "${workspaceFolder}\\scripts\\prepare-android-dev.ps1",
+        "-SkipAndroidForwarding"
+      ],
+      "problemMatcher": []
+    },
+    {
+      "label": "Mandai: Prepare Android API",
+      "type": "process",
+      "command": "powershell.exe",
+      "args": [
+        "-NoProfile",
+        "-ExecutionPolicy",
+        "Bypass",
+        "-File",
+        "${workspaceFolder}\\scripts\\prepare-android-dev.ps1"
+      ],
+      "problemMatcher": []
+    }
+  ]
+}

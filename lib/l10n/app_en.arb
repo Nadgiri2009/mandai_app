@@ -100,7 +100,7 @@
   "receiptSgst": "SGST",
   "receiptParvanaFee": "Parvana fee",
   "receiptTotalAmount": "Total amount",
-  "receiptManualAmountInfo": "Enter the base amount. CGST, SGST and the total are shown separately.",
+  "receiptManualAmountInfo": "Enter the base amount. The total includes applicable taxes and fees.",
   "receiptManualEstimateInfo": "Preview only; the server confirms the final amounts before payment.",
   "receiptManualQuoteUnavailable": "The server could not confirm this amount. Retry before continuing.",
   "receiptRateNotConfigured": "No active fixed amount or rate card exists for this market and receipt type.",

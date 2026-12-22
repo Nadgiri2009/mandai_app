@@ -125,14 +125,17 @@ public sealed class ApiController(
     [HttpGet("customers/lookup")]
     public async Task<IActionResult> CustomerLookup(
         [FromQuery] string ptnNumber,
-        [FromQuery] int marketId,
+        [FromQuery] int? marketId,
         CancellationToken cancellationToken)
     {
-        var ptn = ptnNumber.Trim();
-        if (ptn.Length is < 1 or > 30 || marketId < 1)
-            return BadRequest(new ApiError("invalid_customer_lookup", "Enter a valid PTN Number and market."));
-        if (!await access.CanAccessMarketAsync(User, marketId, cancellationToken))
+        var ptn = CustomerPtnNumber.NormalizeForLookup(ptnNumber);
+        if (ptn.Length is < 1 or > 30 || marketId is < 1)
+            return BadRequest(new ApiError("invalid_customer_lookup", "Enter a valid PTN Number and optional market."));
+        if (marketId.HasValue &&
+            !await access.CanAccessMarketAsync(User, marketId.Value, cancellationToken))
             return Forbid();
+        var role = AccessService.Role(User);
+        var userId = AccessService.UserId(User);
 
         var rows = await db.QueryAsync<CustomerLookupDto>(
             @"SELECT TOP (20) gm.SourceType,gm.PTNNumber,
@@ -163,6 +166,16 @@ public sealed class ApiController(
                     OR (mi.CustomerId IS NOT NULL AND pd.CustomerId=mi.CustomerId))
               LEFT JOIN dbo.Customers c ON c.CustomerId=COALESCE(mi.CustomerId,pd.CustomerId)
               WHERE gm.IsActive=1 AND gm.PTNNumber=@Ptn
+                AND (@MarketId IS NOT NULL OR @Role<>N'Market Officer' OR EXISTS (
+                    SELECT 1
+                    FROM dbo.EmployeeMarketAssignment ema
+                    INNER JOIN dbo.PropertyDetails assignedPd ON assignedPd.MarketId=ema.MarketId
+                    WHERE ema.UserId=@UserId AND ema.IsActive=1
+                      AND (ema.AssignedTo IS NULL OR ema.AssignedTo>=CAST(SYSUTCDATETIME() AS DATE))
+                      AND ((gm.SourceType='Ota' AND assignedPd.OtaGaleNo=
+                                COALESCE(NULLIF(gm.GaleOtaNumber,N''),ota.IdentificationNumber))
+                           OR (mi.CustomerId IS NOT NULL AND assignedPd.CustomerId=mi.CustomerId))
+                ))
               ORDER BY CASE WHEN gm.SourceType='Gale' THEN 0 ELSE 1 END,gm.CustomerMasterId",
             reader => new CustomerLookupDto(
                 reader.GetString(0),
@@ -182,7 +195,9 @@ public sealed class ApiController(
             command =>
             {
                 command.Parameters.Add("@Ptn", SqlDbType.NVarChar, 30).Value = ptn;
-                command.Parameters.Add("@MarketId", SqlDbType.Int).Value = marketId;
+                command.Parameters.Add("@MarketId", SqlDbType.Int).Value = (object?)marketId ?? DBNull.Value;
+                command.Parameters.Add("@Role", SqlDbType.NVarChar, 50).Value = role;
+                command.Parameters.Add("@UserId", SqlDbType.Int).Value = userId;
             },
             cancellationToken: cancellationToken);
         return rows.Count == 0

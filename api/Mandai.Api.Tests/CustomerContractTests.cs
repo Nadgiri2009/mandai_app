@@ -1,10 +1,24 @@
 using System.ComponentModel.DataAnnotations;
 using Mandai.Api.Models;
+using Mandai.Api.Services;
 
 namespace Mandai.Api.Tests;
 
 public sealed class CustomerContractTests
 {
+    [Theory]
+    [InlineData(" 4300100631.0 ", "4300100631")]
+    [InlineData("436300816.0", "436300816")]
+    [InlineData("0001001.0", "0001001")]
+    [InlineData("4300100631", "4300100631")]
+    [InlineData("PTN-17.0", "PTN-17.0")]
+    public void CustomerPtnNumber_NormalizesExcelIntegerSuffixOnly(
+        string value,
+        string expected)
+    {
+        Assert.Equal(expected, CustomerPtnNumber.NormalizeForLookup(value));
+    }
+
     [Theory]
     [InlineData("9876543210", true)]
     [InlineData("987654321", false)]

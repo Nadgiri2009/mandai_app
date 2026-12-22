@@ -23,5 +23,6 @@ class ApiConfig {
 
   String get configurationHint =>
       'For a USB-connected Android device run adb reverse tcp:5045 tcp:5045. '
+      'Then launch with API_BASE_URL=http://127.0.0.1:5045. '
       'Android emulators use API_BASE_URL=http://10.0.2.2:5045; deployed APIs must use HTTPS.';
 }

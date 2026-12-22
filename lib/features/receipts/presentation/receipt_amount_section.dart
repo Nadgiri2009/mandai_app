@@ -107,14 +107,16 @@ class ReceiptAmountSection extends StatelessWidget {
                         : l10n.receiptBaseAmount,
                     amount: quote!.baseAmount!,
                   ),
-                  _AmountLine(
-                    label: l10n.receiptCgst,
-                    amount: quote!.cgstAmount!,
-                  ),
-                  _AmountLine(
-                    label: l10n.receiptSgst,
-                    amount: quote!.sgstAmount!,
-                  ),
+                  if (type.isPheriParvana) ...[
+                    _AmountLine(
+                      label: l10n.receiptCgst,
+                      amount: quote!.cgstAmount!,
+                    ),
+                    _AmountLine(
+                      label: l10n.receiptSgst,
+                      amount: quote!.sgstAmount!,
+                    ),
+                  ],
                   if (!type.isPheriParvana)
                     _AmountLine(
                       label: l10n.receiptParvanaFee,
@@ -154,14 +156,6 @@ class ReceiptAmountSection extends StatelessWidget {
             _AmountLine(
               label: l10n.receiptBaseAmount,
               amount: manualEstimate.baseAmount,
-            ),
-            _AmountLine(
-              label: l10n.receiptCgst,
-              amount: manualEstimate.taxCents / 100,
-            ),
-            _AmountLine(
-              label: l10n.receiptSgst,
-              amount: manualEstimate.taxCents / 100,
             ),
           ],
           if (configuredParvanaFeeAmount != null)

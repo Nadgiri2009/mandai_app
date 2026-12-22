@@ -37,8 +37,10 @@ void main() {
     );
 
     expect(find.text('OTA amount *'), findsOneWidget);
-    expect(find.text('CGST'), findsOneWidget);
-    expect(find.text('₹18.00'), findsNWidgets(2));
+    expect(find.text('CGST'), findsNothing);
+    expect(find.text('SGST'), findsNothing);
+    expect(find.text('₹18.00'), findsNothing);
+    expect(find.text('₹141.00'), findsOneWidget);
 
     await tester.tap(find.byType(DropdownButton<ReceiptType>));
     await tester.pumpAndSettle();
@@ -68,6 +70,8 @@ void main() {
     );
 
     expect(find.text('Main Pheri Parvana *'), findsOneWidget);
+    expect(find.text('CGST'), findsOneWidget);
+    expect(find.text('SGST'), findsOneWidget);
     expect(find.text('Parvana fee'), findsNothing);
     expect(find.text('₹450.00'), findsNWidgets(2));
   });

@@ -317,7 +317,7 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get receiptManualAmountInfo =>
-      'Enter the base amount. CGST, SGST and the total are shown separately.';
+      'Enter the base amount. The total includes applicable taxes and fees.';
 
   @override
   String get receiptManualEstimateInfo =>

@@ -86,6 +86,58 @@ void main() {
     );
   });
 
+  testWidgets('PTN lookup runs before market selection and refreshes afterward', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(390, 1200);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+
+    final customerRepository = _FakeCustomerRepository(
+      matches: const [
+        CustomerLookup(
+          sourceType: 'Ota',
+          ptnNumber: '4300100631',
+          marathiName: 'सुर्यकांत हरिबा गवते',
+          mobileNumber: null,
+          galeNumber: null,
+          otaNumber: '4300100631',
+          propertyNumber: null,
+          businessType: 'मच्छी',
+          customerId: null,
+          propertyId: null,
+        ),
+      ],
+    );
+    await _mountScreen(
+      tester,
+      role: 'Admin',
+      customerRepository: customerRepository,
+    );
+    await tester.enterText(
+      find.byKey(const Key('receipt-ptn-number')),
+      '4300100631.0',
+    );
+    await tester.pump(const Duration(milliseconds: 500));
+    await tester.pumpAndSettle();
+
+    expect(customerRepository.lookupCalls, 1);
+    expect(customerRepository.marketIds, [null]);
+    expect(find.text('सुर्यकांत हरिबा गवते'), findsOneWidget);
+
+    final fields = find.byType(DropdownButtonFormField<int>);
+    await tester.tap(fields.at(0));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('DAV College').last);
+    await tester.pumpAndSettle();
+    await tester.pump(const Duration(milliseconds: 500));
+    await tester.pumpAndSettle();
+
+    expect(customerRepository.lookupCalls, 2);
+    expect(customerRepository.marketIds, [null, 1]);
+  });
+
   testWidgets('ambiguous PTN mappings do not autofill a customer', (
     tester,
   ) async {
@@ -501,7 +553,7 @@ void main() {
     await tester.pump(const Duration(milliseconds: 400));
     await tester.pumpAndSettle();
     expect(find.text('₹130.34'), findsNWidgets(3));
-    expect(find.text('₹9.00'), findsNWidgets(2));
+    expect(find.text('₹9.00'), findsNothing);
     expect(
       tester.widget<FilledButton>(find.byType(FilledButton)).onPressed,
       isNotNull,
@@ -511,7 +563,7 @@ void main() {
     await tester.pump(const Duration(milliseconds: 400));
     await tester.pumpAndSettle();
     expect(find.text('₹307.34'), findsNWidgets(3));
-    expect(find.text('₹22.50'), findsNWidgets(2));
+    expect(find.text('₹22.50'), findsNothing);
     expect(find.text('₹130.34'), findsNothing);
 
     await tester.enterText(find.byKey(const Key('receipt-base-amount')), '0');
@@ -554,7 +606,7 @@ void main() {
   });
 
   testWidgets(
-    'manual pricing shows separate tax lines if the quote endpoint reports no rate',
+    'manual pricing keeps taxes in the total without displaying separate lines',
     (tester) async {
       tester.view.physicalSize = const Size(390, 900);
       tester.view.devicePixelRatio = 1;
@@ -578,7 +630,9 @@ void main() {
         tester.element(find.byType(ReceiptCreateScreen)),
       )!;
       expect(find.text('₹100.00'), findsOneWidget);
-      expect(find.text('₹9.00'), findsNWidgets(2));
+      expect(find.text('CGST'), findsNothing);
+      expect(find.text('SGST'), findsNothing);
+      expect(find.text('₹9.00'), findsNothing);
       expect(find.text('₹12.34'), findsOneWidget);
       expect(find.text('₹130.34'), findsOneWidget);
       expect(find.text(strings.receiptRateNotConfigured), findsNothing);
@@ -626,7 +680,7 @@ void main() {
       await tester.pump(const Duration(milliseconds: 400));
       await tester.pumpAndSettle();
 
-      expect(find.text('₹9.00'), findsNWidgets(2));
+      expect(find.text('₹9.00'), findsNothing);
       expect(find.text('₹130.34'), findsNWidgets(3));
       expect(tester.takeException(), isNull);
     },
@@ -719,14 +773,16 @@ class _FakeCustomerRepository extends Fake implements CustomerRepository {
   _FakeCustomerRepository({this.matches = const []});
 
   final List<CustomerLookup> matches;
+  final List<int?> marketIds = [];
   var lookupCalls = 0;
 
   @override
   Future<List<CustomerLookup>> lookupByPtn(
     String ptnNumber, {
-    required int marketId,
+    int? marketId,
   }) async {
     lookupCalls++;
+    marketIds.add(marketId);
     return matches;
   }
 }
