@@ -156,6 +156,18 @@ public sealed class ReceiptPricingTests
     }
 
     [Theory]
+    [InlineData(50.25, 100, true)]
+    [InlineData(100, 100, true)]
+    [InlineData(0, 100, false)]
+    [InlineData(100.01, 100, false)]
+    [InlineData(50.001, 100, false)]
+    public void AmountReceived_MustBePositiveWithinPayableAndRoundedToCents(
+        decimal amount, decimal totalPayable, bool expected)
+    {
+        Assert.Equal(expected, ReceiptPricing.IsValidAmountReceived(amount, totalPayable));
+    }
+
+    [Theory]
     [InlineData(" Receipt ", true)]
     [InlineData("PHERI PARVANA", true)]
     [InlineData("Feri Parvana", true)]

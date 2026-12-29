@@ -387,6 +387,18 @@ class AppLocalizationsMr extends AppLocalizations {
       'या पीटीएन क्रमांकासाठी एकापेक्षा जास्त ग्राहक नोंदी जुळतात. तपासून माहिती स्वतः भरा.';
 
   @override
+  String get receiptCustomerLookupNotFound =>
+      'या पीटीएन क्रमांकासाठी ग्राहक नोंद सापडली नाही.';
+
+  @override
+  String get receiptCustomerSourceMismatch =>
+      'निवडलेला पावती प्रकार या पीटीएन क्रमांकाशी जुळत नाही.';
+
+  @override
+  String get receiptCustomerMarketMismatch =>
+      'निवडलेला बाजार या पीटीएन क्रमांकाशी जुळत नाही.';
+
+  @override
   String get receiptFinancialSummaryTitle => 'मागील शिल्लक आणि देय रक्कम';
 
   @override
@@ -409,6 +421,16 @@ class AppLocalizationsMr extends AppLocalizations {
 
   @override
   String get receiptTotalPayable => 'एकूण देय रक्कम';
+
+  @override
+  String get receiptAmountReceived => 'प्राप्त रक्कम';
+
+  @override
+  String get receiptRemainingBalance => 'शिल्लक थकबाकी';
+
+  @override
+  String get receiptAmountReceivedInvalid =>
+      'एकूण देय रकमेपेक्षा जास्त नसलेली, शून्यापेक्षा अधिक आणि दोन दशांशांपर्यंतची रक्कम भरा.';
 
   @override
   String get noData => 'नोंदी सापडल्या नाहीत.';

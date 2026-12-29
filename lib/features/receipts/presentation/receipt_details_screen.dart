@@ -311,23 +311,43 @@ class ReceiptDetailsScreen extends ConsumerWidget {
                                 label: 'Parvana fee',
                                 value: _money(context, item.parvanaFeeAmount),
                               ),
-                            if (item.previousOutstandingBalance > 0)
-                              _DetailRow(
-                                label: 'Previous Outstanding Balance',
-                                value: _money(
-                                  context,
-                                  item.previousOutstandingBalance,
-                                ),
-                              ),
-                            if (item.currentAmount != null)
-                              _DetailRow(
-                                label: 'Current Amount',
-                                value: _money(context, item.currentAmount!),
-                              ),
                             _DetailRow(
-                              label: 'Total Payable Amount',
+                              label: strings.receiptPreviousAmount,
+                              value: _money(context, item.previousAmount),
+                            ),
+                            _DetailRow(
+                              label: strings.receiptPreviousAmountPaid,
+                              value: _money(context, item.previousAmountPaid),
+                            ),
+                            _DetailRow(
+                              label: strings.receiptPreviousOutstanding,
+                              value: _money(
+                                context,
+                                item.previousOutstandingBalance,
+                              ),
+                            ),
+                            _DetailRow(
+                              label: strings.receiptCurrentAmount,
+                              value: _money(
+                                context,
+                                item.currentAmount ?? item.totalAmount,
+                              ),
+                            ),
+                            _DetailRow(
+                              label: strings.receiptTotalPayable,
                               value: _money(context, item.totalAmount),
                               emphasized: true,
+                            ),
+                            _DetailRow(
+                              label: strings.receiptAmountReceived,
+                              value: _money(context, item.amountReceived),
+                            ),
+                            _DetailRow(
+                              label: strings.receiptRemainingBalance,
+                              value: _money(
+                                context,
+                                item.remainingPendingAmount,
+                              ),
                             ),
                             const SizedBox(height: 8),
                             Text(

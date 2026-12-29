@@ -58,6 +58,10 @@ app.*.map.json
 **/.envrc
 **/*.local
 **/*.local.json
+**/ConnectionStrings.config
+**/Secrets.config
+**/Web.*.config
+**/*.publishsettings
 **/*.secret
 **/*.secrets
 **/local.settings.json

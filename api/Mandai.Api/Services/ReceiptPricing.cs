@@ -135,6 +135,11 @@ public static class ReceiptPricing
          amount.Value <= 9_999_999_999.99m &&
          decimal.Round(amount.Value, 2) == amount.Value);
 
+    public static bool IsValidAmountReceived(decimal amount, decimal totalPayable) =>
+        amount > 0m &&
+        amount <= totalPayable &&
+        decimal.Round(amount, 2) == amount;
+
     public static (DateTime Start, DateTime End, string Label) FinancialYear(DateTime date)
     {
         var startYear = date.Month >= 4 ? date.Year : date.Year - 1;

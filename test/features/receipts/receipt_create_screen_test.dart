@@ -27,10 +27,14 @@ void main() {
       customerMobile: '9876543210',
       pethId: 4,
       zoneId: 3,
+      ptnNumber: 'PTN-17',
+      amountReceived: 25,
     );
 
     expect(draft.toJson(), containsPair('pethId', 4));
     expect(draft.toJson(), containsPair('zoneId', 3));
+    expect(draft.toJson(), containsPair('ptnNumber', 'PTN-17'));
+    expect(draft.toJson(), containsPair('amountReceived', 25));
   });
 
   testWidgets('PTN lookup fills Marathi customer and mapped details', (
@@ -86,57 +90,58 @@ void main() {
     );
   });
 
-  testWidgets('PTN lookup runs before market selection and refreshes afterward', (
-    tester,
-  ) async {
-    tester.view.physicalSize = const Size(390, 1200);
-    tester.view.devicePixelRatio = 1;
-    addTearDown(tester.view.resetPhysicalSize);
-    addTearDown(tester.view.resetDevicePixelRatio);
+  testWidgets(
+    'PTN lookup runs before market selection and refreshes afterward',
+    (tester) async {
+      tester.view.physicalSize = const Size(390, 1200);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
 
-    final customerRepository = _FakeCustomerRepository(
-      matches: const [
-        CustomerLookup(
-          sourceType: 'Ota',
-          ptnNumber: '4300100631',
-          marathiName: 'सुर्यकांत हरिबा गवते',
-          mobileNumber: null,
-          galeNumber: null,
-          otaNumber: '4300100631',
-          propertyNumber: null,
-          businessType: 'मच्छी',
-          customerId: null,
-          propertyId: null,
-        ),
-      ],
-    );
-    await _mountScreen(
-      tester,
-      role: 'Admin',
-      customerRepository: customerRepository,
-    );
-    await tester.enterText(
-      find.byKey(const Key('receipt-ptn-number')),
-      '4300100631.0',
-    );
-    await tester.pump(const Duration(milliseconds: 500));
-    await tester.pumpAndSettle();
+      final customerRepository = _FakeCustomerRepository(
+        matches: const [
+          CustomerLookup(
+            sourceType: 'Ota',
+            ptnNumber: '4300100631',
+            marathiName: 'सुर्यकांत हरिबा गवते',
+            mobileNumber: null,
+            galeNumber: null,
+            otaNumber: '4300100631',
+            propertyNumber: null,
+            businessType: 'मच्छी',
+            customerId: null,
+            propertyId: null,
+          ),
+        ],
+      );
+      await _mountScreen(
+        tester,
+        role: 'Admin',
+        customerRepository: customerRepository,
+      );
+      await tester.enterText(
+        find.byKey(const Key('receipt-ptn-number')),
+        '4300100631.0',
+      );
+      await tester.pump(const Duration(milliseconds: 500));
+      await tester.pumpAndSettle();
 
-    expect(customerRepository.lookupCalls, 1);
-    expect(customerRepository.marketIds, [null]);
-    expect(find.text('सुर्यकांत हरिबा गवते'), findsOneWidget);
+      expect(customerRepository.lookupCalls, 1);
+      expect(customerRepository.marketIds, [null]);
+      expect(find.text('सुर्यकांत हरिबा गवते'), findsOneWidget);
 
-    final fields = find.byType(DropdownButtonFormField<int>);
-    await tester.tap(fields.at(0));
-    await tester.pumpAndSettle();
-    await tester.tap(find.text('DAV College').last);
-    await tester.pumpAndSettle();
-    await tester.pump(const Duration(milliseconds: 500));
-    await tester.pumpAndSettle();
+      final fields = find.byType(DropdownButtonFormField<int>);
+      await tester.tap(fields.at(0));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('DAV College').last);
+      await tester.pumpAndSettle();
+      await tester.pump(const Duration(milliseconds: 500));
+      await tester.pumpAndSettle();
 
-    expect(customerRepository.lookupCalls, 2);
-    expect(customerRepository.marketIds, [null, 1]);
-  });
+      expect(customerRepository.lookupCalls, 2);
+      expect(customerRepository.marketIds, [null, 1]);
+    },
+  );
 
   testWidgets('ambiguous PTN mappings do not autofill a customer', (
     tester,
@@ -236,6 +241,56 @@ void main() {
     )!;
     expect(find.text(strings.receiptPethRequired), findsOneWidget);
     expect(find.text(strings.receiptZoneInvalid), findsNothing);
+  });
+
+  testWidgets('partial payment amount is validated and sent with the receipt', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(390, 1200);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+
+    final repository = _FakeReceiptRepository(role: 'Admin');
+    await _mountScreen(tester, role: 'Admin', repository: repository);
+    await _selectMarketAndType(tester);
+    await tester.enterText(find.byKey(const Key('receipt-base-amount')), '100');
+    await tester.pump(const Duration(milliseconds: 400));
+    await tester.pumpAndSettle();
+    await tester.enterText(
+      find.byKey(const Key('receipt-property-number')),
+      'GALE-1',
+    );
+    await tester.enterText(
+      find.byKey(const Key('receipt-customer-name')),
+      'ग्राहक',
+    );
+    await tester.enterText(
+      find.byKey(const Key('receipt-customer-mobile')),
+      '9876543210',
+    );
+    await tester.pumpAndSettle();
+
+    await _ensureVisible(tester, find.text('Make Payment'));
+    await tester.tap(find.text('Make Payment'));
+    await tester.pumpAndSettle();
+
+    final amountField = find.byKey(const Key('receipt-amount-received'));
+    expect(
+      tester.widget<TextFormField>(amountField).controller!.text,
+      '130.34',
+    );
+    await tester.enterText(amountField, '200');
+    await tester.ensureVisible(find.text('Record cash payment'));
+    await tester.tap(find.text('Record cash payment'));
+    await tester.pumpAndSettle();
+    expect(repository.createdDraft, isNull);
+
+    await tester.enterText(amountField, '50.25');
+    await tester.ensureVisible(find.text('Record cash payment'));
+    await tester.tap(find.text('Record cash payment'));
+    await tester.pumpAndSettle();
+    expect(repository.createdDraft?.amountReceived, 50.25);
   });
 
   testWidgets('manual OTA/Gale form stays usable at required widths', (
@@ -942,6 +997,21 @@ class _FakeReceiptRepository extends Fake implements ReceiptRepository {
   final bool failInitialQuoteForAdmin;
   final bool failManualQuoteForAdmin;
   var quoteCalls = 0;
+  ReceiptDraft? createdDraft;
+
+  @override
+  Future<ReceiptCreated> createCash(
+    ReceiptDraft draft, {
+    required String idempotencyKey,
+  }) async {
+    createdDraft = draft;
+    return const ReceiptCreated(
+      receiptId: 1,
+      receiptNumber: '2026-27-0001',
+      status: 'Paid',
+      paymentMode: 'Cash',
+    );
+  }
 
   @override
   Future<ReceiptQuote> quote(ReceiptDraft draft) async {

@@ -9,10 +9,11 @@ public sealed class ReceiptFinancialSummaryService(SqlDatabase db)
     public async Task<ReceiptFinancialSummaryDto> GetForDraftAsync(
         int marketId,
         string? propertyNumber,
+        string? ptnNumber,
         CancellationToken cancellationToken)
     {
         if (string.IsNullOrWhiteSpace(propertyNumber))
-            return Empty();
+            return await GetForPtnAsync(marketId, ptnNumber, cancellationToken);
 
         var matches = await db.QueryAsync<(int CustomerId, int PropertyId)>(
             @"SELECT TOP (2) p.CustomerId,p.PropertyId
@@ -28,9 +29,12 @@ public sealed class ReceiptFinancialSummaryService(SqlDatabase db)
             },
             cancellationToken: cancellationToken);
 
-        return matches.Count != 1
-            ? Empty()
-            : await GetForPropertyAsync(matches[0].CustomerId, matches[0].PropertyId, cancellationToken);
+        if (matches.Count == 1)
+            return await GetForPropertyAsync(matches[0].CustomerId, matches[0].PropertyId,
+                cancellationToken);
+        return matches.Count == 0
+            ? await GetForPtnAsync(marketId, ptnNumber, cancellationToken)
+            : Empty();
     }
 
     public async Task<ReceiptFinancialSummaryDto> GetForPropertyAsync(
@@ -38,38 +42,66 @@ public sealed class ReceiptFinancialSummaryService(SqlDatabase db)
         int propertyId,
         CancellationToken cancellationToken,
         SqlConnection? connection = null,
-        SqlTransaction? transaction = null)
+        SqlTransaction? transaction = null) =>
+        await GetAsync(customerId, propertyId, null, null, false, cancellationToken,
+            connection, transaction);
+
+    public async Task<ReceiptFinancialSummaryDto> GetForPtnAsync(
+        int marketId,
+        string? ptnNumber,
+        CancellationToken cancellationToken,
+        SqlConnection? connection = null,
+        SqlTransaction? transaction = null) =>
+        string.IsNullOrWhiteSpace(ptnNumber)
+            ? Empty()
+            : await GetAsync(null, null, marketId, ptnNumber.Trim(), true,
+                cancellationToken, connection, transaction);
+
+    private async Task<ReceiptFinancialSummaryDto> GetAsync(
+        int? customerId,
+        int? propertyId,
+        int? marketId,
+        string? ptnNumber,
+        bool matchByPtn,
+        CancellationToken cancellationToken,
+        SqlConnection? connection,
+        SqlTransaction? transaction)
     {
         var rows = await db.QueryAsync<ReceiptFinancialSummaryDto>(
             @";WITH PriorReceipts AS
               (
-                  SELECT r.ReceiptId,r.TotalAmount,r.PaymentMode,s.CurrentAmount,s.AmountReceived,
+                  SELECT r.ReceiptId,r.TotalAmount,r.Status,r.CurrentAmount,r.AmountReceived,
                          transactionPayments.Amount AS TransactionPaymentAmount,
                          gatewayPayments.Amount AS GatewayPaymentAmount
-                  FROM dbo.Receipts r
-                  LEFT JOIN dbo.ReceiptSettlement s ON s.ReceiptId=r.ReceiptId
+                  FROM dbo.New_Receipts r
                   OUTER APPLY
                   (
                       SELECT SUM(CASE WHEN pt.Status='Reversal' THEN -pt.Amount ELSE pt.Amount END) AS Amount
-                      FROM dbo.PaymentTransactions pt
-                      WHERE pt.ReceiptId=r.ReceiptId AND pt.Status IN ('Success','Reversal')
+                      FROM dbo.Payment pt
+                      WHERE pt.RecordType='PaymentTransaction'
+                        AND pt.TransactionReference=r.ReceiptNumber
+                        AND pt.Status IN ('Success','Reversal')
                   ) transactionPayments
                   OUTER APPLY
                   (
                       SELECT SUM(p.Amount) AS Amount
-                      FROM dbo.Payments p
-                      WHERE p.ReceiptId=r.ReceiptId AND p.Status='Success'
+                      FROM dbo.Payment p
+                      WHERE p.RecordType='Payment' AND p.TransactionReference=r.ReceiptNumber
+                        AND p.Status='Success'
                   ) gatewayPayments
-                  WHERE r.CustomerId=@CustomerId AND r.PropertyId=@PropertyId
-                    AND r.Status='Paid' AND r.IsDeleted=0 AND r.DeletedAt IS NULL
+                  WHERE r.MarketId=COALESCE(@MarketId,r.MarketId)
+                    AND ((@MatchByPtn=0 AND r.CustomerId=@CustomerId AND r.PropertyId=@PropertyId)
+                         OR (@MatchByPtn=1 AND @PTNNumber IS NOT NULL AND r.PTNNumber=@PTNNumber))
+                    AND r.Status IN ('Paid','Pending')
+                    AND r.IsDeleted=0 AND r.DeletedAt IS NULL
               ),
               Totals AS
               (
                   SELECT COALESCE(SUM(COALESCE(CurrentAmount,TotalAmount)),0) AS PreviousAmount,
-                         COALESCE(SUM(CASE WHEN AmountReceived IS NOT NULL THEN AmountReceived
+                         COALESCE(SUM(CASE WHEN NULLIF(AmountReceived,0) IS NOT NULL THEN AmountReceived
                                            WHEN TransactionPaymentAmount IS NOT NULL THEN TransactionPaymentAmount
                                            WHEN GatewayPaymentAmount IS NOT NULL THEN GatewayPaymentAmount
-                                           WHEN PaymentMode='Cash' THEN TotalAmount ELSE 0 END),0) AS PreviousAmountPaid
+                                           WHEN Status='Paid' THEN TotalAmount ELSE 0 END),0) AS PreviousAmountPaid
                   FROM PriorReceipts
               )
               SELECT PreviousAmount,PreviousAmountPaid,
@@ -84,8 +116,15 @@ public sealed class ReceiptFinancialSummaryService(SqlDatabase db)
                 reader.GetDecimal(3), reader.GetDecimal(4)),
             command =>
             {
-                command.Parameters.Add("@CustomerId", SqlDbType.Int).Value = customerId;
-                command.Parameters.Add("@PropertyId", SqlDbType.Int).Value = propertyId;
+                command.Parameters.Add("@CustomerId", SqlDbType.Int).Value =
+                    (object?)customerId ?? DBNull.Value;
+                command.Parameters.Add("@PropertyId", SqlDbType.Int).Value =
+                    (object?)propertyId ?? DBNull.Value;
+                command.Parameters.Add("@MarketId", SqlDbType.Int).Value =
+                    (object?)marketId ?? DBNull.Value;
+                command.Parameters.Add("@PTNNumber", SqlDbType.NVarChar, 60).Value =
+                    (object?)ptnNumber ?? DBNull.Value;
+                command.Parameters.Add("@MatchByPtn", SqlDbType.Bit).Value = matchByPtn;
             },
             connection,
             transaction,

@@ -18,6 +18,8 @@ class ReceiptDraft {
     this.licenseValidFrom,
     this.particulars,
     this.baseAmount,
+    this.ptnNumber,
+    this.amountReceived,
   });
 
   final int marketId;
@@ -32,6 +34,25 @@ class ReceiptDraft {
   final DateTime? licenseValidFrom;
   final String? particulars;
   final double? baseAmount;
+  final String? ptnNumber;
+  final double? amountReceived;
+
+  ReceiptDraft withAmountReceived(double value) => ReceiptDraft(
+    marketId: marketId,
+    receiptTypeId: receiptTypeId,
+    customerMobile: customerMobile,
+    customerName: customerName,
+    propertyNumber: propertyNumber,
+    pethId: pethId,
+    zoneId: zoneId,
+    applicantAddress: applicantAddress,
+    businessType: businessType,
+    licenseValidFrom: licenseValidFrom,
+    particulars: particulars,
+    baseAmount: baseAmount,
+    ptnNumber: ptnNumber,
+    amountReceived: value,
+  );
 
   Map<String, dynamic> toJson() => {
     'marketId': marketId,
@@ -47,6 +68,9 @@ class ReceiptDraft {
       'licenseValidFrom': _dateOnly(licenseValidFrom!),
     if (particulars != null) 'particulars': particulars,
     if (baseAmount != null) 'baseAmount': baseAmount,
+    if (ptnNumber != null && ptnNumber!.trim().isNotEmpty)
+      'ptnNumber': ptnNumber!.trim(),
+    if (amountReceived != null) 'amountReceived': amountReceived,
   };
 }
 
@@ -179,6 +203,8 @@ class ReceiptDetails extends ReceiptListItem {
     this.previousAmountPaid = 0,
     this.previousOutstandingBalance = 0,
     this.currentAmount,
+    this.amountReceived = 0,
+    this.remainingPendingAmount = 0,
   });
 
   final String customerMobile;
@@ -203,6 +229,8 @@ class ReceiptDetails extends ReceiptListItem {
   final double previousAmountPaid;
   final double previousOutstandingBalance;
   final double? currentAmount;
+  final double amountReceived;
+  final double remainingPendingAmount;
 
   bool get isPheriParvana => isPheriParvanaTypeName(receiptType);
 
@@ -251,6 +279,9 @@ class ReceiptDetails extends ReceiptListItem {
     previousOutstandingBalance:
         _optionalDouble(json, 'previousOutstandingBalance') ?? 0,
     currentAmount: _optionalDouble(json, 'currentAmount'),
+    amountReceived: _optionalDouble(json, 'amountReceived') ?? 0,
+    remainingPendingAmount:
+        _optionalDouble(json, 'remainingPendingAmount') ?? 0,
   );
 }
 

@@ -18,7 +18,15 @@ public sealed record ZoneDto(int ZoneId, string ZoneName, string? ZoneNameMr);
 public sealed record CustomerLookupDto(
     string SourceType, string PtnNumber, string? MarathiName, string? MobileNumber,
     string? GaleNumber, string? OtaNumber, string? PropertyNumber, string? BusinessType,
-    int? CustomerId, int? PropertyId);
+    int? CustomerId, int? PropertyId)
+{
+    public int? MarketId { get; init; }
+    public string? MandaiCode { get; init; }
+    public bool IsMarket2 { get; init; }
+    public int PropertyMatchCount { get; init; }
+    public int IdentityMatchCount { get; init; }
+    public bool IsAmbiguous { get; init; }
+}
 public sealed record ReceiptFinancialSummaryDto(
     decimal PreviousAmount, decimal PreviousAmountPaid, decimal PreviousOutstandingBalance,
     decimal CurrentAmount, decimal TotalPayableAmount);
@@ -150,6 +158,8 @@ public sealed record ReceiptDetailDto(long ReceiptId, string ReceiptNumber, Date
     public decimal PreviousAmountPaid { get; init; }
     public decimal PreviousOutstandingBalance { get; init; }
     public decimal CurrentAmount { get; init; }
+    public decimal AmountReceived { get; init; }
+    public decimal RemainingPendingAmount { get; init; }
 }
 public sealed record CustomerPropertyDto(string OtaGaleNo, string MarketName);
 public sealed record CustomerReceiptDto(long ReceiptId, string ReceiptNumber, DateTime IssueDate,
@@ -162,6 +172,7 @@ public sealed record CreateReceiptRequest(int MarketId, int ReceiptTypeId, strin
     string CustomerMobile, string? PropertyNumber, string? ApplicantAddress, string? BusinessType,
     DateOnly? LicenseValidFrom)
 {
+    public string? PtnNumber { get; init; }
     public int? PethId { get; init; }
     public int? ZoneId { get; init; }
 
@@ -170,10 +181,17 @@ public sealed record CreateReceiptRequest(int MarketId, int ReceiptTypeId, strin
 
     /// <summary>The requested base amount; taxes and fees remain server-calculated.</summary>
     public decimal? BaseAmount { get; init; }
+
+    /// <summary>The amount paid in this transaction; omitted means full payment.</summary>
+    public decimal? AmountReceived { get; init; }
 }
 public sealed record ReceiptCreatedDto(long ReceiptId, string ReceiptNumber, string FinancialYear,
     decimal BaseAmount, decimal CgstAmount, decimal SgstAmount, decimal ParvanaFeeAmount,
-    decimal TotalAmount, string Status, string PaymentMode);
+    decimal TotalAmount, string Status, string PaymentMode)
+{
+    public decimal AmountReceived { get; init; }
+    public decimal RemainingPendingAmount { get; init; }
+}
 public sealed record VoidReceiptRequest(string Reason);
 public sealed record VerifyPaymentRequest(string OrderId, string PaymentId, string Signature);
 public sealed record DashboardDto(decimal TodayTotal, decimal MonthTotal, decimal CashTotal,

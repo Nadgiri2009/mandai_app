@@ -158,6 +158,7 @@ class _ReceiptCreateScreenState extends ConsumerState<ReceiptCreateScreen> {
           ? _particulars.text.trim()
           : null,
       baseAmount: double.parse(_baseAmount.text.trim()),
+      ptnNumber: _ptnNumber.text.trim().isEmpty ? null : _ptnNumber.text.trim(),
     );
   }
 
@@ -203,6 +204,7 @@ class _ReceiptCreateScreenState extends ConsumerState<ReceiptCreateScreen> {
       licenseValidFrom: type.isPheriParvana ? _licenseValidFrom : null,
       particulars: type.isPheriParvana ? _particulars.text.trim() : null,
       baseAmount: double.tryParse(_baseAmount.text.trim()),
+      ptnNumber: _ptnNumber.text.trim().isEmpty ? null : _ptnNumber.text.trim(),
     );
   }
 
@@ -241,28 +243,64 @@ class _ReceiptCreateScreenState extends ConsumerState<ReceiptCreateScreen> {
         return normalized == null || normalized.isEmpty ? null : normalized;
       }
 
+      if (matches.isEmpty) {
+        setState(() {
+          _customerLookupLoading = false;
+          _errorMessage = AppLocalizations.of(context)!
+              .receiptCustomerLookupNotFound;
+        });
+        return;
+      }
+      if (matches.any(
+        (entry) =>
+            entry.isAmbiguous ||
+            entry.propertyMatchCount > 1 ||
+            entry.identityMatchCount > 1,
+      )) {
+        setState(() {
+          _customerLookupLoading = false;
+          _errorMessage = AppLocalizations.of(context)!
+              .receiptCustomerLookupAmbiguous;
+        });
+        return;
+      }
+
       var candidates = matches;
-      if (sourceType == 'ota' || sourceType == 'gale') {
-        final mappedCandidates = matches.where((entry) {
-          final number = sourceType == 'ota'
-              ? entry.otaNumber
-              : entry.galeNumber;
-          return nonEmpty(number) != null;
-        }).toList();
-        if (mappedCandidates.isNotEmpty) {
-          candidates = mappedCandidates;
-        } else {
-          final preferred = matches
-              .where((entry) => entry.sourceType.toLowerCase() == sourceType)
-              .toList();
-          if (preferred.isNotEmpty) candidates = preferred;
+      if (sourceType != null) {
+        candidates = matches
+            .where(
+              (entry) => entry.sourceType.trim().toLowerCase() == sourceType,
+            )
+            .toList();
+        if (candidates.isEmpty) {
+          setState(() {
+            _customerLookupLoading = false;
+            _errorMessage = AppLocalizations.of(context)!
+                .receiptCustomerSourceMismatch;
+          });
+          return;
+        }
+      }
+      if (marketId != null) {
+        final marketCandidates = candidates
+            .where((entry) => entry.marketId == marketId)
+            .toList();
+        if (marketCandidates.isNotEmpty) {
+          candidates = marketCandidates;
+        } else if (candidates.any((entry) => entry.marketId != null)) {
+          setState(() {
+            _customerLookupLoading = false;
+            _errorMessage = AppLocalizations.of(context)!
+                .receiptCustomerMarketMismatch;
+          });
+          return;
         }
       }
       final mappings = candidates
           .map(
             (entry) =>
                 '${entry.customerId ?? ''}|${entry.propertyId ?? ''}|'
-                '${entry.propertyNumber ?? ''}',
+                '${entry.propertyNumber ?? ''}|${entry.marketId ?? ''}',
           )
           .toSet();
       if (mappings.length > 1) {
@@ -490,7 +528,7 @@ class _ReceiptCreateScreenState extends ConsumerState<ReceiptCreateScreen> {
       }
       setState(() => _busy = false);
       final selectedType = _selectedType(types)!;
-      final method = await showModalBottomSheet<String>(
+      final choice = await showModalBottomSheet<_ReceiptPaymentChoice>(
         context: context,
         isScrollControlled: true,
         builder: (context) => _QuoteSheet(
@@ -505,22 +543,29 @@ class _ReceiptCreateScreenState extends ConsumerState<ReceiptCreateScreen> {
           showParvanaFee: !selectedType.isPheriParvana,
         ),
       );
-      if (method == null || !mounted) return;
+      if (choice == null || !mounted) return;
+      final paymentDraft = draft.withAmountReceived(choice.amountReceived);
       setState(() {
         _busy = true;
-        _pendingDraft = draft;
+        _pendingDraft = paymentDraft;
       });
-      if (method == 'Cash') {
-        final idempotencyKey = _idempotencyKeyFor(draft, paymentOrder: false);
+      if (choice.paymentMode == 'Cash') {
+        final idempotencyKey = _idempotencyKeyFor(
+          paymentDraft,
+          paymentOrder: false,
+        );
         final created = await ref
             .read(receiptRepositoryProvider)
-            .createCash(draft, idempotencyKey: idempotencyKey);
+            .createCash(paymentDraft, idempotencyKey: idempotencyKey);
         if (mounted) context.go('/receipts/${created.receiptId}');
       } else {
-        final idempotencyKey = _idempotencyKeyFor(draft, paymentOrder: true);
+        final idempotencyKey = _idempotencyKeyFor(
+          paymentDraft,
+          paymentOrder: true,
+        );
         final order = await ref
             .read(paymentRepositoryProvider)
-            .createOrder(draft, idempotencyKey: idempotencyKey);
+            .createOrder(paymentDraft, idempotencyKey: idempotencyKey);
         if (!mounted) return;
         _openRazorpayCheckout({
           'key': order.keyId,
@@ -530,8 +575,8 @@ class _ReceiptCreateScreenState extends ConsumerState<ReceiptCreateScreen> {
           'name': 'Mandai Management',
           'description': 'Receipt payment',
           'prefill': {
-            'contact': draft.customerMobile,
-            'name': draft.customerName,
+            'contact': paymentDraft.customerMobile,
+            'name': paymentDraft.customerName,
           },
         });
       }
@@ -745,8 +790,18 @@ class _ReceiptCreateScreenState extends ConsumerState<ReceiptCreateScreen> {
                                       icon: const Icon(Icons.search),
                                     ),
                             ),
-                            onChanged: (_) =>
-                                _scheduleCustomerLookup(availableTypes),
+                            onChanged: (_) {
+                              setState(() {
+                                _customerName.clear();
+                                _customerMobile.clear();
+                                _propertyNumber.clear();
+                                _businessType = null;
+                                _quote = null;
+                                _quoteLoading = false;
+                                _quoteError = null;
+                              });
+                              _scheduleCustomerLookup(availableTypes);
+                            },
                             onFieldSubmitted: (_) =>
                                 _lookupCustomer(availableTypes),
                           ),
@@ -1166,7 +1221,14 @@ class _ReceiptCreateScreenState extends ConsumerState<ReceiptCreateScreen> {
   }
 }
 
-class _QuoteSheet extends StatelessWidget {
+class _ReceiptPaymentChoice {
+  const _ReceiptPaymentChoice(this.paymentMode, this.amountReceived);
+
+  final String paymentMode;
+  final double amountReceived;
+}
+
+class _QuoteSheet extends StatefulWidget {
   const _QuoteSheet({
     required this.quote,
     required this.primaryAmountLabel,
@@ -1178,6 +1240,42 @@ class _QuoteSheet extends StatelessWidget {
   final bool showParvanaFee;
 
   @override
+  State<_QuoteSheet> createState() => _QuoteSheetState();
+}
+
+class _QuoteSheetState extends State<_QuoteSheet> {
+  final _formKey = GlobalKey<FormState>();
+  late final TextEditingController _amountReceived;
+
+  double get _totalPayable =>
+      widget.quote.totalPayableAmount ?? widget.quote.totalAmount!;
+
+  @override
+  void initState() {
+    super.initState();
+    _amountReceived = TextEditingController(
+      text: _totalPayable.toStringAsFixed(2),
+    );
+  }
+
+  @override
+  void dispose() {
+    _amountReceived.dispose();
+    super.dispose();
+  }
+
+  void _selectPaymentMode(String paymentMode) {
+    if (!_formKey.currentState!.validate()) return;
+    Navigator.pop(
+      context,
+      _ReceiptPaymentChoice(
+        paymentMode,
+        double.parse(_amountReceived.text.trim()),
+      ),
+    );
+  }
+
+  @override
   Widget build(BuildContext context) {
     final l10n = AppLocalizations.of(context)!;
     String money(double value) => NumberFormat.currency(
@@ -1187,70 +1285,114 @@ class _QuoteSheet extends StatelessWidget {
     ).format(value);
     return SafeArea(
       child: Padding(
-        padding: const EdgeInsets.fromLTRB(20, 20, 20, 24),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            Text(
-              l10n.receiptServerCalculatedAmount,
-              style: Theme.of(context).textTheme.titleLarge,
+        padding: EdgeInsets.fromLTRB(
+          20,
+          20,
+          20,
+          24 + MediaQuery.viewInsetsOf(context).bottom,
+        ),
+        child: SingleChildScrollView(
+          child: Form(
+            key: _formKey,
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Text(
+                  l10n.receiptServerCalculatedAmount,
+                  style: Theme.of(context).textTheme.titleLarge,
+                ),
+                const SizedBox(height: 12),
+                _QuoteLine(
+                  label: widget.primaryAmountLabel,
+                  value: money(widget.quote.baseAmount!),
+                ),
+                _QuoteLine(
+                  label: l10n.receiptCgst,
+                  value: money(widget.quote.cgstAmount!),
+                ),
+                _QuoteLine(
+                  label: l10n.receiptSgst,
+                  value: money(widget.quote.sgstAmount!),
+                ),
+                if (widget.showParvanaFee)
+                  _QuoteLine(
+                    label: l10n.receiptParvanaFee,
+                    value: money(widget.quote.parvanaFeeAmount),
+                  ),
+                const Divider(height: 24),
+                _QuoteLine(
+                  label: l10n.receiptPreviousAmount,
+                  value: money(widget.quote.previousAmount),
+                ),
+                _QuoteLine(
+                  label: l10n.receiptPreviousAmountPaid,
+                  value: money(widget.quote.previousAmountPaid),
+                ),
+                _QuoteLine(
+                  label: l10n.receiptPreviousOutstanding,
+                  value: money(widget.quote.previousOutstandingBalance),
+                ),
+                _QuoteLine(
+                  label: l10n.receiptCurrentAmount,
+                  value: money(
+                    widget.quote.currentAmount ?? widget.quote.totalAmount!,
+                  ),
+                ),
+                _QuoteLine(
+                  label: l10n.receiptTotalPayable,
+                  value: money(_totalPayable),
+                  bold: true,
+                ),
+                const SizedBox(height: 12),
+                TextFormField(
+                  key: const Key('receipt-amount-received'),
+                  controller: _amountReceived,
+                  keyboardType: const TextInputType.numberWithOptions(
+                    decimal: true,
+                  ),
+                  decoration: InputDecoration(
+                    labelText: l10n.receiptAmountReceived,
+                    prefixText: '₹ ',
+                  ),
+                  validator: (value) {
+                    final amount = double.tryParse(value?.trim() ?? '');
+                    if (amount == null ||
+                        amount <= 0 ||
+                        amount > _totalPayable ||
+                        (amount * 100 - (amount * 100).round()).abs() > 0.001) {
+                      return l10n.receiptAmountReceivedInvalid;
+                    }
+                    return null;
+                  },
+                  onChanged: (_) => setState(() {}),
+                ),
+                _QuoteLine(
+                  label: l10n.receiptRemainingBalance,
+                  value: money(
+                    (_totalPayable -
+                            (double.tryParse(_amountReceived.text.trim()) ?? 0))
+                        .clamp(0, _totalPayable)
+                        .toDouble(),
+                  ),
+                ),
+                const SizedBox(height: 4),
+                Text(l10n.receiptFinancialYear(widget.quote.financialYear)),
+                const SizedBox(height: 16),
+                FilledButton.icon(
+                  onPressed: () => _selectPaymentMode('Cash'),
+                  icon: const Icon(Icons.payments_outlined),
+                  label: const Text('Record cash payment'),
+                ),
+                const SizedBox(height: 8),
+                OutlinedButton.icon(
+                  onPressed: () => _selectPaymentMode('Online'),
+                  icon: const Icon(Icons.credit_card),
+                  label: const Text('Pay online'),
+                ),
+              ],
             ),
-            const SizedBox(height: 12),
-            _QuoteLine(
-              label: primaryAmountLabel,
-              value: money(quote.baseAmount!),
-            ),
-            _QuoteLine(
-              label: l10n.receiptCgst,
-              value: money(quote.cgstAmount!),
-            ),
-            _QuoteLine(
-              label: l10n.receiptSgst,
-              value: money(quote.sgstAmount!),
-            ),
-            if (showParvanaFee)
-              _QuoteLine(
-                label: l10n.receiptParvanaFee,
-                value: money(quote.parvanaFeeAmount),
-              ),
-            const Divider(height: 24),
-            _QuoteLine(
-              label: l10n.receiptPreviousAmount,
-              value: money(quote.previousAmount),
-            ),
-            _QuoteLine(
-              label: l10n.receiptPreviousAmountPaid,
-              value: money(quote.previousAmountPaid),
-            ),
-            _QuoteLine(
-              label: l10n.receiptPreviousOutstanding,
-              value: money(quote.previousOutstandingBalance),
-            ),
-            _QuoteLine(
-              label: l10n.receiptCurrentAmount,
-              value: money(quote.currentAmount ?? quote.totalAmount!),
-            ),
-            _QuoteLine(
-              label: l10n.receiptTotalPayable,
-              value: money(quote.totalPayableAmount ?? quote.totalAmount!),
-              bold: true,
-            ),
-            const SizedBox(height: 4),
-            Text(l10n.receiptFinancialYear(quote.financialYear)),
-            const SizedBox(height: 16),
-            FilledButton.icon(
-              onPressed: () => Navigator.pop(context, 'Cash'),
-              icon: const Icon(Icons.payments_outlined),
-              label: const Text('Record cash payment'),
-            ),
-            const SizedBox(height: 8),
-            OutlinedButton.icon(
-              onPressed: () => Navigator.pop(context, 'Online'),
-              icon: const Icon(Icons.credit_card),
-              label: const Text('Pay online'),
-            ),
-          ],
+          ),
         ),
       ),
     );

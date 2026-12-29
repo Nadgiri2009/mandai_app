@@ -108,6 +108,12 @@ class CustomerLookup {
     required this.businessType,
     required this.customerId,
     required this.propertyId,
+    this.marketId,
+    this.mandaiCode,
+    this.isMarket2 = false,
+    this.propertyMatchCount = 0,
+    this.identityMatchCount = 0,
+    this.isAmbiguous = false,
   });
 
   final String sourceType;
@@ -120,6 +126,12 @@ class CustomerLookup {
   final String? businessType;
   final int? customerId;
   final int? propertyId;
+  final int? marketId;
+  final String? mandaiCode;
+  final bool isMarket2;
+  final int propertyMatchCount;
+  final int identityMatchCount;
+  final bool isAmbiguous;
 
   factory CustomerLookup.fromJson(Map<String, dynamic> json) => CustomerLookup(
     sourceType: _requiredString(json, 'sourceType'),
@@ -132,6 +144,12 @@ class CustomerLookup {
     businessType: json['businessType'] as String?,
     customerId: _optionalInt(json, 'customerId'),
     propertyId: _optionalInt(json, 'propertyId'),
+    marketId: _optionalInt(json, 'marketId'),
+    mandaiCode: json['mandaiCode'] as String?,
+    isMarket2: json['isMarket2'] == true,
+    propertyMatchCount: _optionalInt(json, 'propertyMatchCount') ?? 0,
+    identityMatchCount: _optionalInt(json, 'identityMatchCount') ?? 0,
+    isAmbiguous: json['isAmbiguous'] == true,
   );
 }
 

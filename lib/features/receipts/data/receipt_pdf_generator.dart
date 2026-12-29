@@ -83,25 +83,42 @@ class ReceiptPdfGenerator {
         _ReceiptPdfLine('Parvana fee: Rs. ${_money(receipt.parvanaFeeAmount)}'),
       );
     }
-    if (receipt.previousOutstandingBalance > 0) {
-      lines.add(
+    lines
+      ..add(
+        _ReceiptPdfLine(
+          'Previous amount: Rs. ${_money(receipt.previousAmount)}',
+        ),
+      )
+      ..add(
+        _ReceiptPdfLine(
+          'Previous amount paid: Rs. ${_money(receipt.previousAmountPaid)}',
+        ),
+      )
+      ..add(
         _ReceiptPdfLine(
           'Previous outstanding: Rs. ${_money(receipt.previousOutstandingBalance)}',
         ),
-      );
-    }
-    if (receipt.currentAmount != null) {
-      lines.add(
+      )
+      ..add(
         _ReceiptPdfLine(
-          'Current amount: Rs. ${_money(receipt.currentAmount!)}',
+          'Current amount: Rs. ${_money(receipt.currentAmount ?? receipt.totalAmount)}',
         ),
       );
-    }
     lines
       ..add(
         _ReceiptPdfLine(
           'TOTAL PAYABLE: Rs. ${_money(receipt.totalAmount)}',
           bold: true,
+        ),
+      )
+      ..add(
+        _ReceiptPdfLine(
+          'Amount received: Rs. ${_money(receipt.amountReceived)}',
+        ),
+      )
+      ..add(
+        _ReceiptPdfLine(
+          'Pending balance: Rs. ${_money(receipt.remainingPendingAmount)}',
         ),
       )
       ..add(const _ReceiptPdfLine.separator())

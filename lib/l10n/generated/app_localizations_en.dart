@@ -386,6 +386,18 @@ class AppLocalizationsEn extends AppLocalizations {
       'More than one customer mapping matches this PTN Number. Verify it and enter details manually.';
 
   @override
+  String get receiptCustomerLookupNotFound =>
+      'No customer record was found for this PTN Number.';
+
+  @override
+  String get receiptCustomerSourceMismatch =>
+      'The selected receipt type does not match this PTN Number.';
+
+  @override
+  String get receiptCustomerMarketMismatch =>
+      'The selected market does not match this PTN Number.';
+
+  @override
   String get receiptFinancialSummaryTitle =>
       'Previous balance and payable amount';
 
@@ -409,6 +421,16 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get receiptTotalPayable => 'Total Payable Amount';
+
+  @override
+  String get receiptAmountReceived => 'Amount Received';
+
+  @override
+  String get receiptRemainingBalance => 'Pending Balance';
+
+  @override
+  String get receiptAmountReceivedInvalid =>
+      'Enter an amount greater than zero and no more than the total payable amount, with up to two decimal places.';
 
   @override
   String get noData => 'No records found.';

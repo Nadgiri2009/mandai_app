@@ -169,7 +169,7 @@ public sealed class MastersController(SqlDatabase db, AccessService access) : Co
         var hasReferences = await db.ScalarAsync<int>(
             @"SELECT CASE WHEN EXISTS (SELECT 1 FROM dbo.PropertyDetails WITH (UPDLOCK,HOLDLOCK)
                             WHERE CustomerId=@CustomerId)
-                           OR EXISTS (SELECT 1 FROM dbo.Receipts WITH (UPDLOCK,HOLDLOCK)
+                           OR EXISTS (SELECT 1 FROM dbo.New_Receipts WITH (UPDLOCK,HOLDLOCK)
                             WHERE CustomerId=@CustomerId)
                       THEN 1 ELSE 0 END",
             command => command.Parameters.Add("@CustomerId", SqlDbType.Int).Value = customerId,

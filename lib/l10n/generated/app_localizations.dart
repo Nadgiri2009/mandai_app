@@ -815,6 +815,24 @@ abstract class AppLocalizations {
   /// **'More than one customer mapping matches this PTN Number. Verify it and enter details manually.'**
   String get receiptCustomerLookupAmbiguous;
 
+  /// No description provided for @receiptCustomerLookupNotFound.
+  ///
+  /// In en, this message translates to:
+  /// **'No customer record was found for this PTN Number.'**
+  String get receiptCustomerLookupNotFound;
+
+  /// No description provided for @receiptCustomerSourceMismatch.
+  ///
+  /// In en, this message translates to:
+  /// **'The selected receipt type does not match this PTN Number.'**
+  String get receiptCustomerSourceMismatch;
+
+  /// No description provided for @receiptCustomerMarketMismatch.
+  ///
+  /// In en, this message translates to:
+  /// **'The selected market does not match this PTN Number.'**
+  String get receiptCustomerMarketMismatch;
+
   /// No description provided for @receiptFinancialSummaryTitle.
   ///
   /// In en, this message translates to:
@@ -862,6 +880,24 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Total Payable Amount'**
   String get receiptTotalPayable;
+
+  /// No description provided for @receiptAmountReceived.
+  ///
+  /// In en, this message translates to:
+  /// **'Amount Received'**
+  String get receiptAmountReceived;
+
+  /// No description provided for @receiptRemainingBalance.
+  ///
+  /// In en, this message translates to:
+  /// **'Pending Balance'**
+  String get receiptRemainingBalance;
+
+  /// No description provided for @receiptAmountReceivedInvalid.
+  ///
+  /// In en, this message translates to:
+  /// **'Enter an amount greater than zero and no more than the total payable amount, with up to two decimal places.'**
+  String get receiptAmountReceivedInvalid;
 
   /// No description provided for @noData.
   ///
