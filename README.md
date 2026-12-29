@@ -56,10 +56,11 @@ database, authentication, and deployment details.
 
 The SQL files under `webforms/database/` are deployment inputs, not automatic
 migrations. Review the target database and take a verified backup before
-applying any script. The source-aligned mobile API requires
-`database/migrations/20261215_receipt_request_idempotency.sql`; that additive
-migration was applied to the local `MandaiSystemDb` after verifying its backup.
-No Web Forms database scripts or receipt/customer test records were applied.
+applying any script. The source-aligned mobile API requires the additive
+`database/migrations/20261215_receipt_request_idempotency.sql` and
+`database/migrations/20261229_mobile_refresh_tokens.sql` migrations; both were
+applied to the local `MandaiSystemDb` after verifying its backup. No Web Forms
+database scripts or receipt/customer test records were applied.
 Imported Excel workbooks are supplied by an authorized administrator at
 runtime; customer and receipt datasets are not bundled in source control.
 

@@ -5,8 +5,9 @@ parameterized ADO.NET (`Microsoft.Data.SqlClient`); there is no EF Core and this
 project does not create or alter database objects. Receipt records and
 settlement fields are stored in `dbo.New_Receipts`; receipt payment records use
 the source application's singular `dbo.Payment` table. Apply the additive
-`database/migrations/20261215_receipt_request_idempotency.sql` migration before
-using receipt creation or payment orders. The legacy
+`database/migrations/20261229_mobile_refresh_tokens.sql` and
+`database/migrations/20261215_receipt_request_idempotency.sql` migrations before
+using OTP session refresh, receipt creation, or payment orders. The legacy
 `20261215_mobile_api_support.sql` migration is not required by the source-aligned
 API and must not be applied as a substitute for the source schema.
 

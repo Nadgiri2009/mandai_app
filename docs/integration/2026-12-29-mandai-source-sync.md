@@ -34,9 +34,9 @@ The root `README.md` and `.gitignore` were updated. The Web Forms project no
 longer references excluded workbook files. Its `Web.config` disables debug
 compilation and requires HTTPS for authentication cookies.
 
-Current change inventory: 91 files added, 22 modified, and 0 deleted (113
-changed files total). This includes the new PTN lookup service and this
-integration log in addition to the 89 selected Web Forms source files.
+Current change inventory: 92 files added, 22 modified, and 0 deleted (114
+changed files total). This includes the PTN lookup service, this log, the
+refresh-token migration, and the 89 selected Web Forms source files.
 
 ## Receipt and payment alignment
 
@@ -78,9 +78,9 @@ fallback rate or mapping was invented.
   based on the checked-in examples.
 - SQL files under `webforms/database/` are deployment inputs, not automatic
   migrations. The local SQL Server backup was verified with `RESTORE VERIFYONLY`
-  before applying `database/migrations/20261215_receipt_request_idempotency.sql`.
-  That migration created `dbo.MobileApiIdempotencyRequests`; no Web Forms
-  database script was run.
+  before applying `database/migrations/20261215_receipt_request_idempotency.sql`
+  and `database/migrations/20261229_mobile_refresh_tokens.sql`. Both additive
+  migrations were applied; no Web Forms database script was run.
 - The Web Forms application requires IIS and .NET Framework 4.8. Imported
   workbooks must be supplied by an authorized administrator at runtime.
 - iOS builds and POS-terminal compatibility were not tested in this Windows
@@ -94,7 +94,13 @@ fallback rate or mapping was invented.
 - Web Forms Release build: passed with 0 warnings and 0 errors.
 - The local API health/readiness endpoint returned `Healthy` while connected to
   `localhost\SQLEXPRESS02` / `MandaiSystemDb`. The required source receipt,
-  payment, and idempotency columns were present after migration.
+  payment, idempotency, and refresh-token schema was present after migration.
+- The first device OTP verification reached the API but returned HTTP 500
+  because `dbo.RefreshTokens` was absent. The checked-in refresh-token
+  migration was applied after backup verification; a transaction/rollback
+  schema smoke test confirmed a refresh token can be inserted without leaving
+  a row behind. Development OTP was enabled with SMS mode `LogOnly`; no live
+  SMS was sent. Successful OTP verification was not retried.
 - Debug APK built with `API_BASE_URL=http://127.0.0.1:5046`, installed, and
   launched on Android 17 device `92b3044a` (CPH2691). ADB reverse forwarding
   for port 5046 was confirmed and the app process started. The updated API's
@@ -102,8 +108,8 @@ fallback rate or mapping was invented.
   unavailable because the device's `toybox` does not include `wget`.
 - iOS was not built or tested in this Windows environment.
 - No receipt/customer test records were written and no authenticated
-  create/payment flow was executed on the device. No live payment or SMS was
-  sent. Web Forms was compiled but not deployed to IIS.
+  create/payment flow was completed on the device. No live payment was sent.
+  Web Forms was compiled but not deployed to IIS.
 
 ## Remaining work
 
