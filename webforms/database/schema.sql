@@ -363,8 +363,8 @@ INSERT INTO Roles (RoleName) SELECT 'Auditor' WHERE NOT EXISTS (SELECT 1 FROM Ro
 INSERT INTO ReceiptTypes (TypeName) SELECT 'Ota' WHERE NOT EXISTS (SELECT 1 FROM ReceiptTypes WHERE TypeName = 'Ota');
 INSERT INTO ReceiptTypes (TypeName) SELECT 'Gale' WHERE NOT EXISTS (SELECT 1 FROM ReceiptTypes WHERE TypeName = 'Gale');
 INSERT INTO ReceiptTypes (TypeName) SELECT 'Receipt' WHERE NOT EXISTS (SELECT 1 FROM ReceiptTypes WHERE TypeName = 'Receipt');
-INSERT INTO ReceiptTypes (TypeName,FixedBaseAmount,FixedCGSTAmount,FixedSGSTAmount)
-SELECT 'Hawker',25.00,0.00,0.00
+INSERT INTO ReceiptTypes (TypeName,IsActive,FixedBaseAmount,FixedCGSTAmount,FixedSGSTAmount)
+SELECT 'Hawker',1,25.00,0.00,0.00
 WHERE NOT EXISTS (SELECT 1 FROM ReceiptTypes WHERE TypeName = 'Hawker');
 
 CREATE UNIQUE INDEX UX_EMA_User_Market_Active

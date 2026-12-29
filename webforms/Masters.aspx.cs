@@ -453,9 +453,31 @@ namespace MandaiSystem
             {
                 var before=isCreate?null:ReadAuditValues(connection,transaction,
                     "SELECT TypeName,IsActive,FixedBaseAmount,FixedCGSTAmount,FixedSGSTAmount FROM ReceiptTypes WHERE ReceiptTypeId=@Id",typeId);
+                string typeName=txtTypeName.Text.Trim();
+                bool existingHawker=before!=null &&
+                    string.Equals(Convert.ToString(before["TypeName"]),"Hawker",StringComparison.OrdinalIgnoreCase);
+                if(existingHawker && !string.Equals(typeName,"Hawker",StringComparison.OrdinalIgnoreCase))
+                {
+                    lblMessage.CssClass="error";
+                    lblMessage.Text="The Hawker receipt type name cannot be changed.";
+                    return;
+                }
+                bool isHawker=existingHawker ||
+                    string.Equals(typeName,"Hawker",StringComparison.OrdinalIgnoreCase);
+                if(isHawker)
+                {
+                    typeName="Hawker";
+                    fixedBase=25.00m;
+                    fixedCgst=0.00m;
+                    fixedSgst=0.00m;
+                    txtTypeName.Text=typeName;
+                    txtFixedBase.Text="25.00";
+                    txtFixedCgst.Text="0.00";
+                    txtFixedSgst.Text="0.00";
+                }
                 var values=new System.Collections.Generic.Dictionary<string,object>
                 {
-                    {"TypeName",txtTypeName.Text.Trim()},{"IsActive",true},
+                    {"TypeName",typeName},{"IsActive",true},
                     {"FixedBaseAmount",fixedBase},{"FixedCGSTAmount",fixedCgst},{"FixedSGSTAmount",fixedSgst}
                 };
                 using(var command=new SqlCommand(isCreate
@@ -480,6 +502,7 @@ namespace MandaiSystem
                 transaction.Commit();
             }
             hfTypeId.Value=""; txtTypeName.Text=""; txtFixedBase.Text=""; txtFixedCgst.Text=""; txtFixedSgst.Text="";
+            txtTypeName.ReadOnly=false;txtFixedBase.ReadOnly=false;txtFixedCgst.ReadOnly=false;txtFixedSgst.ReadOnly=false;
             lblMessage.CssClass="success";lblMessage.Text="Receipt type saved.";LoadTypes();
         }
         protected void gvTypes_RowCommand(object sender,System.Web.UI.WebControls.GridViewCommandEventArgs e)
@@ -492,6 +515,8 @@ namespace MandaiSystem
             {
                 var r=Database.Table("SELECT * FROM ReceiptTypes WHERE ReceiptTypeId=@Id",new SqlParameter("@Id",id)).Rows[0];
                 hfTypeId.Value=id.ToString();txtTypeName.Text=Convert.ToString(r["TypeName"]);txtFixedBase.Text=r["FixedBaseAmount"]==DBNull.Value?"":Convert.ToDecimal(r["FixedBaseAmount"]).ToString("0.00");txtFixedCgst.Text=r["FixedCGSTAmount"]==DBNull.Value?"":Convert.ToDecimal(r["FixedCGSTAmount"]).ToString("0.00");txtFixedSgst.Text=r["FixedSGSTAmount"]==DBNull.Value?"":Convert.ToDecimal(r["FixedSGSTAmount"]).ToString("0.00");
+                bool isHawker=string.Equals(txtTypeName.Text,"Hawker",StringComparison.OrdinalIgnoreCase);
+                txtTypeName.ReadOnly=isHawker;txtFixedBase.ReadOnly=isHawker;txtFixedCgst.ReadOnly=isHawker;txtFixedSgst.ReadOnly=isHawker;
             }
             if(e.CommandName=="ToggleType")
             {
@@ -500,6 +525,13 @@ namespace MandaiSystem
                 {
                     var before=ReadAuditValues(connection,transaction,
                         "SELECT TypeName,IsActive,FixedBaseAmount,FixedCGSTAmount,FixedSGSTAmount FROM ReceiptTypes WHERE ReceiptTypeId=@Id",id);
+                    if(string.Equals(Convert.ToString(before["TypeName"]),"Hawker",StringComparison.OrdinalIgnoreCase) &&
+                        Convert.ToBoolean(before["IsActive"]))
+                    {
+                        lblMessage.CssClass="error";
+                        lblMessage.Text="Hawker must remain active.";
+                        return;
+                    }
                     using(var update=new SqlCommand(
                         "UPDATE ReceiptTypes SET IsActive=CASE WHEN IsActive=1 THEN 0 ELSE 1 END WHERE ReceiptTypeId=@Id",
                         connection,transaction))

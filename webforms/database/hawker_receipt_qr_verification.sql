@@ -12,7 +12,8 @@ END
 ELSE
 BEGIN
     UPDATE dbo.ReceiptTypes
-    SET FixedBaseAmount=COALESCE(FixedBaseAmount,25.00),
+    SET IsActive=1,
+        FixedBaseAmount=25.00,
         FixedCGSTAmount=0.00,
         FixedSGSTAmount=0.00
     WHERE LOWER(LTRIM(RTRIM(TypeName)))='hawker';

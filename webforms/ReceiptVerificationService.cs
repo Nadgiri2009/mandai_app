@@ -102,7 +102,8 @@ public static class ReceiptVerificationService
               OUTER APPLY (
                   SELECT SUM(p.Amount) AS Amount
                   FROM dbo.Payment p
-                  WHERE p.ReceiptId=r.ReceiptId AND p.RecordType='Payment' AND p.Status='Success'
+                  WHERE (p.ReceiptId=r.ReceiptId OR p.TransactionReference=r.ReceiptNumber)
+                    AND p.RecordType='Payment' AND p.Status='Success'
               ) gatewayPayments
               OUTER APPLY (
                   SELECT COALESCE(

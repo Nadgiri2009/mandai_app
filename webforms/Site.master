@@ -44,6 +44,7 @@
                             <asp:HyperLink runat="server" NavigateUrl="~/MasterData.aspx?section=Gale" Text="Gale Master" />
                             <asp:HyperLink runat="server" NavigateUrl="~/MasterData.aspx?section=Ota" Text="Ota Master" />
                             <asp:HyperLink runat="server" NavigateUrl="~/MasterData.aspx?section=Zone" Text="Zone Master" />
+                            <asp:HyperLink runat="server" NavigateUrl="~/MasterData.aspx?section=Market2" Text="Excel Data Management" />
                         </div>
                     </asp:Panel>
                 </nav>

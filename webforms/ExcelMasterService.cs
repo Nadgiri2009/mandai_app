@@ -162,8 +162,8 @@ public static class ExcelMasterService
             get
             {
                 return Rows.Count(r => IsTypedMarket2Record(r) &&
-                    (r.MarketMappingStatus == "Missing Mandai_Code" ||
-                     r.MarketMappingStatus == "Unmapped; administrator decision required" ||
+                    (r.MarketMappingStatus == "No source code; select market at receipt time" ||
+                     r.MarketMappingStatus == "Unmapped; select market at receipt time" ||
                      r.MarketMappingStatus == "Mapped market is inactive"));
             }
         }
@@ -172,7 +172,7 @@ public static class ExcelMasterService
             get
             {
                 return Rows.Count(r => IsTypedMarket2Record(r) &&
-                    r.MarketMappingStatus == "Missing Mandai_Code");
+                    r.MarketMappingStatus == "No source code; select market at receipt time");
             }
         }
         public int MandaiMatchedCount { get { return Rows.Count(r => r.MandaiMatchStatus == "Matched"); } }

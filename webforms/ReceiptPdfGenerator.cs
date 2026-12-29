@@ -15,6 +15,228 @@ public static class ReceiptPdfGenerator
     const int VerificationQrSize = 180;
     const double PaperWidthPoints = 58d * 72d / 25.4d;
 
+    public static byte[] GenerateMarket2Report(DataTable table, string search)
+    {
+        string[] columns =
+        {
+            "SourceSheet", "ExcelRowNumber", "RecordKind", "SourceId", "MandaiCode",
+            "GalaOteNumber", "PTNNumber", "FirstNameMr", "MobileNumber", "MonthlyRent",
+            "PreviousTotal", "CurrentTotal", "MarketMappingStatus", "ResolutionStatus"
+        };
+        string[] headings =
+        {
+            "Sheet", "Row", "Type", "Source ID", "Mandai Code", "Gale/Ota No.",
+            "PTN", "Customer", "Mobile", "Monthly Rent", "Previous Total",
+            "Current Total", "Market Mapping", "Resolution"
+        };
+        int[] widths = { 100, 65, 100, 140, 105, 120, 105, 170, 120, 120, 115, 115, 210, 245 };
+        return GenerateTabularReport(table, columns, headings, widths,
+            "Market-2 Backend Data",
+            string.IsNullOrWhiteSpace(search) ? "All managed backend records" : "Search: " + search);
+    }
+
+    public static byte[] GenerateReceiptActivityReport(DataTable table, string from, string to)
+    {
+        string[] columns =
+        {
+            "EmployeeName", "EmployeeUserId", "MarketName", "ReceiptType", "PaymentMode",
+            "ReceiptStatus", "ReceiptCount", "TotalAmount", "AmountReceived", "OutstandingAmount"
+        };
+        string[] headings =
+        {
+            "Employee", "Employee ID", "Market", "Receipt Type", "Payment Mode",
+            "Status", "Receipts", "Total Payable", "Amount Received", "Outstanding"
+        };
+        int[] widths = { 205, 105, 205, 145, 145, 115, 110, 175, 175, 155 };
+        string period = "From " + (string.IsNullOrWhiteSpace(from) ? "beginning" : from) +
+            " to " + (string.IsNullOrWhiteSpace(to) ? "today" : to);
+        return GenerateTabularReport(table, columns, headings, widths,
+            "Receipt Activity Report", period);
+    }
+
+    static byte[] GenerateTabularReport(DataTable table, string[] columns, string[] headings,
+        int[] widths, string titleText, string subtitleText)
+    {
+        const int pageWidth = 1980;
+        const int pageHeight = 1000;
+        const int left = 35;
+        const int titleHeight = 95;
+        const int headerHeight = 58;
+        const int rowHeight = 36;
+        const int rowsPerPage = 22;
+        const int tableWidth = pageWidth - left * 2;
+        if (columns.Length != headings.Length || columns.Length != widths.Length)
+            throw new ArgumentException("Report columns, headings, and widths must have equal lengths.");
+        int widthTotal = 0;
+        foreach (int width in widths) widthTotal += width;
+        if (widthTotal > tableWidth)
+            throw new ArgumentException("The report columns exceed the printable page width.");
+
+        var pages = new List<PdfImagePage>();
+        int pageCount = Math.Max(1, (table.Rows.Count + rowsPerPage - 1) / rowsPerPage);
+        using (var title = new Font("Arial", 28, FontStyle.Bold, GraphicsUnit.Pixel))
+        using (var subtitle = new Font("Arial", 17, FontStyle.Regular, GraphicsUnit.Pixel))
+        using (var header = new Font("Arial", 15, FontStyle.Bold, GraphicsUnit.Pixel))
+        using (var regular = new Font("Arial", 14, FontStyle.Regular, GraphicsUnit.Pixel))
+        {
+            for (int pageIndex = 0; pageIndex < pageCount; pageIndex++)
+            {
+                using (var bitmap = new Bitmap(pageWidth, pageHeight, PixelFormat.Format24bppRgb))
+                using (var graphics = Graphics.FromImage(bitmap))
+                using (var jpeg = new MemoryStream())
+                {
+                    graphics.Clear(Color.White);
+                    graphics.TextRenderingHint = TextRenderingHint.AntiAliasGridFit;
+                    graphics.SmoothingMode = System.Drawing.Drawing2D.SmoothingMode.HighQuality;
+                    graphics.DrawString(titleText, title, Brushes.Black, left, 28);
+                    graphics.DrawString(subtitleText, subtitle, Brushes.Black, left, 68);
+
+                    int y = titleHeight;
+                    using (var headerBrush = new SolidBrush(Color.FromArgb(230, 235, 241)))
+                    using (var border = new Pen(Color.FromArgb(175, 180, 188)))
+                    using (var cellFormat = new StringFormat(StringFormat.GenericDefault))
+                    {
+                        cellFormat.Alignment = StringAlignment.Near;
+                        cellFormat.LineAlignment = StringAlignment.Center;
+                        cellFormat.Trimming = StringTrimming.EllipsisCharacter;
+                        cellFormat.FormatFlags = StringFormatFlags.LineLimit;
+                        int x = left;
+                        graphics.FillRectangle(headerBrush, left, y, tableWidth, headerHeight);
+                        for (int column = 0; column < headings.Length; column++)
+                        {
+                            var rect = new RectangleF(x + 5, y + 2, widths[column] - 10, headerHeight - 4);
+                            graphics.DrawString(headings[column], header, Brushes.Black, rect, cellFormat);
+                            graphics.DrawRectangle(border, x, y, widths[column], headerHeight);
+                            x += widths[column];
+                        }
+                        y += headerHeight;
+                        int start = pageIndex * rowsPerPage;
+                        int end = Math.Min(start + rowsPerPage, table.Rows.Count);
+                        for (int rowIndex = start; rowIndex < end; rowIndex++)
+                        {
+                            DataRow row = table.Rows[rowIndex];
+                            x = left;
+                            if ((rowIndex - start) % 2 == 1)
+                                graphics.FillRectangle(Brushes.WhiteSmoke, left, y, tableWidth, rowHeight);
+                            for (int column = 0; column < columns.Length; column++)
+                            {
+                                string value = ReportCellValue(row, columns[column]);
+                                var rect = new RectangleF(x + 5, y + 1, widths[column] - 10, rowHeight - 2);
+                                graphics.DrawString(value, regular, Brushes.Black, rect, cellFormat);
+                                graphics.DrawRectangle(border, x, y, widths[column], rowHeight);
+                                x += widths[column];
+                            }
+                            y += rowHeight;
+                        }
+                    }
+
+                    string pageText = "Page " + (pageIndex + 1).ToString(CultureInfo.InvariantCulture) +
+                        " of " + pageCount.ToString(CultureInfo.InvariantCulture) +
+                        " | " + table.Rows.Count.ToString("N0", CultureInfo.InvariantCulture) + " rows";
+                    graphics.DrawString(pageText, regular, Brushes.Black,
+                        left, pageHeight - 34);
+                    bitmap.Save(jpeg, ImageFormat.Jpeg);
+                    pages.Add(new PdfImagePage(jpeg.ToArray(), pageWidth, pageHeight));
+                }
+            }
+        }
+        return CreateImagePdf(pages);
+    }
+
+    static string ReportCellValue(DataRow row, string column)
+    {
+        if (!row.Table.Columns.Contains(column) || row[column] == DBNull.Value) return "";
+        object value = row[column];
+        if (value is decimal || value is double || value is float)
+            return Convert.ToDecimal(value, CultureInfo.InvariantCulture)
+                .ToString("N2", CultureInfo.InvariantCulture);
+        if (value is long || value is int)
+            return Convert.ToInt64(value, CultureInfo.InvariantCulture)
+                .ToString("N0", CultureInfo.InvariantCulture);
+        return Convert.ToString(value, CultureInfo.InvariantCulture);
+    }
+
+    sealed class PdfImagePage
+    {
+        public readonly byte[] Jpeg;
+        public readonly int Width;
+        public readonly int Height;
+        public PdfImagePage(byte[] jpeg, int width, int height)
+        {
+            Jpeg = jpeg;
+            Width = width;
+            Height = height;
+        }
+    }
+
+    static byte[] CreateImagePdf(IList<PdfImagePage> pages)
+    {
+        if (pages == null || pages.Count == 0)
+            throw new ArgumentException("A PDF report must contain at least one page.");
+        int objectCount = 2 + pages.Count * 3;
+        var offsets = new long[objectCount + 1];
+        using (var output = new MemoryStream())
+        {
+            WriteAscii(output, "%PDF-1.4\n");
+            output.WriteByte((byte)'%');
+            output.WriteByte(0xE2);
+            output.WriteByte(0xE3);
+            output.WriteByte(0xCF);
+            output.WriteByte(0xD3);
+            WriteAscii(output, "\n");
+            offsets[1] = WriteObject(output, 1, "<< /Type /Catalog /Pages 2 0 R >>");
+            var kids = new StringBuilder();
+            for (int i = 0; i < pages.Count; i++)
+                kids.Append((3 + i * 3).ToString(CultureInfo.InvariantCulture)).Append(" 0 R ");
+            offsets[2] = WriteObject(output, 2,
+                "<< /Type /Pages /Kids [" + kids + "] /Count " +
+                pages.Count.ToString(CultureInfo.InvariantCulture) + " >>");
+
+            for (int i = 0; i < pages.Count; i++)
+            {
+                int pageId = 3 + i * 3;
+                int imageId = pageId + 1;
+                int contentId = pageId + 2;
+                PdfImagePage page = pages[i];
+                double pageWidth = 792d;
+                double pageHeight = pageWidth * page.Height / page.Width;
+                offsets[pageId] = WriteObject(output, pageId,
+                    string.Format(CultureInfo.InvariantCulture,
+                        "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 {0:0.###} {1:0.###}] /Resources << /XObject << /Im0 {2} 0 R >> >> /Contents {3} 0 R >>",
+                        pageWidth, pageHeight, imageId, contentId));
+
+                offsets[imageId] = output.Position;
+                WriteAscii(output, imageId.ToString(CultureInfo.InvariantCulture) + " 0 obj\n");
+                WriteAscii(output, string.Format(CultureInfo.InvariantCulture,
+                    "<< /Type /XObject /Subtype /Image /Width {0} /Height {1} /ColorSpace /DeviceRGB /BitsPerComponent 8 /Filter /DCTDecode /Length {2} >>\nstream\n",
+                    page.Width, page.Height, page.Jpeg.Length));
+                output.Write(page.Jpeg, 0, page.Jpeg.Length);
+                WriteAscii(output, "\nendstream\nendobj\n");
+
+                string content = string.Format(CultureInfo.InvariantCulture,
+                    "q\n{0:0.###} 0 0 {1:0.###} 0 0 cm\n/Im0 Do\nQ\n",
+                    pageWidth, pageHeight);
+                byte[] contentBytes = Encoding.ASCII.GetBytes(content);
+                offsets[contentId] = output.Position;
+                WriteAscii(output, contentId.ToString(CultureInfo.InvariantCulture) + " 0 obj\n");
+                WriteAscii(output, "<< /Length " + contentBytes.Length.ToString(CultureInfo.InvariantCulture) + " >>\nstream\n");
+                output.Write(contentBytes, 0, contentBytes.Length);
+                WriteAscii(output, "endstream\nendobj\n");
+            }
+
+            long crossReferenceOffset = output.Position;
+            WriteAscii(output, "xref\n0 " + (objectCount + 1).ToString(CultureInfo.InvariantCulture) +
+                "\n0000000000 65535 f \n");
+            for (int i = 1; i < offsets.Length; i++)
+                WriteAscii(output, offsets[i].ToString("0000000000", CultureInfo.InvariantCulture) + " 00000 n \n");
+            WriteAscii(output, "trailer\n<< /Size " + (objectCount + 1).ToString(CultureInfo.InvariantCulture) +
+                " /Root 1 0 R >>\nstartxref\n");
+            WriteAscii(output, crossReferenceOffset.ToString(CultureInfo.InvariantCulture));
+            WriteAscii(output, "\n%%EOF\n");
+            return output.ToArray();
+        }
+    }
+
     public static byte[] Generate(DataRow receipt)
     {
         using (var regular = new Font("Arial", 20, FontStyle.Regular, GraphicsUnit.Pixel))
@@ -195,7 +417,8 @@ public static class ReceiptPdfGenerator
             lines.Add(new ReceiptLine("CGST: Rs. " + Money(receipt, "CGSTAmount"), regular, false, false));
             lines.Add(new ReceiptLine("SGST: Rs. " + Money(receipt, "SGSTAmount"), regular, false, false));
         }
-        lines.Add(new ReceiptLine("Parvana fee: Rs. " + Money(receipt, "ParvanaFeeAmount"), regular, false, false));
+        if (!isHawker)
+            lines.Add(new ReceiptLine("Parvana fee: Rs. " + Money(receipt, "ParvanaFeeAmount"), regular, false, false));
         if (receipt.Table.Columns.Contains("PreviousPendingAmount") &&
             receipt["PreviousPendingAmount"] != DBNull.Value &&
             Convert.ToDecimal(receipt["PreviousPendingAmount"]) > 0m)

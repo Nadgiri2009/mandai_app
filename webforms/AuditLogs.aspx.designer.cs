@@ -9,6 +9,18 @@ namespace MandaiSystem
         protected System.Web.UI.WebControls.TextBox txtTo;
         protected System.Web.UI.WebControls.DropDownList ddlStatus;
         protected System.Web.UI.WebControls.Button btnSearch;
+        protected System.Web.UI.WebControls.ListBox lstReceiptEmployees;
+        protected System.Web.UI.WebControls.ListBox lstReceiptMarkets;
+        protected System.Web.UI.WebControls.ListBox lstReceiptTypes;
+        protected System.Web.UI.WebControls.ListBox lstReceiptModes;
+        protected System.Web.UI.WebControls.ListBox lstReceiptStatuses;
+        protected System.Web.UI.WebControls.TextBox txtReceiptFrom;
+        protected System.Web.UI.WebControls.TextBox txtReceiptTo;
+        protected System.Web.UI.WebControls.Button btnRunReceiptActivity;
+        protected System.Web.UI.WebControls.Button btnExportReceiptActivityExcel;
+        protected System.Web.UI.WebControls.Button btnExportReceiptActivityPdf;
+        protected System.Web.UI.WebControls.Label lblReceiptActivityMessage;
+        protected System.Web.UI.WebControls.GridView gvReceiptActivity;
         protected System.Web.UI.WebControls.Label lblMessage;
         protected System.Web.UI.WebControls.GridView gvLogs;
         protected System.Web.UI.WebControls.Panel pnlDetails;

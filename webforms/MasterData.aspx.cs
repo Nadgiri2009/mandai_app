@@ -24,9 +24,16 @@ namespace MandaiSystem
         const string Market2PreviewFileNameSession = "MasterData.Market2PreviewFileName";
         const string Market2SourceHashSession = "MasterData.Market2SourceHash";
         static readonly string Market2RowsCte =
-            @";WITH Market2Rows AS
+            @";WITH LatestMarket2Import AS
               (
-                  SELECT h.ImportId,s.WorksheetName AS SourceSheet,s.WorksheetRow AS ExcelRowNumber,
+                  SELECT TOP 1 ImportId,BatchId
+                  FROM dbo.MasterImportHistory
+                  WHERE MasterType='Market2' AND Status='Committed'
+                  ORDER BY ImportId DESC
+              ),
+              Market2Rows AS
+              (
+                  SELECT s.StagingId,h.ImportId,s.WorksheetName AS SourceSheet,s.WorksheetRow AS ExcelRowNumber,
                          JSON_VALUE(s.RecordJson,'$.RecordKind') AS RecordKind,
                          JSON_VALUE(s.RecordJson,'$.SourceId') AS SourceId,
                          JSON_VALUE(s.RecordJson,'$.SrNo') AS SrNo,
@@ -38,6 +45,7 @@ namespace MandaiSystem
                          JSON_VALUE(s.RecordJson,'$.MiddleNameMr') AS MiddleNameMr,
                          JSON_VALUE(s.RecordJson,'$.LastNameMr') AS LastNameMr,
                          JSON_VALUE(s.RecordJson,'$.BusinessType') AS BusinessType,
+                         JSON_VALUE(s.RecordJson,'$.MobileNumber') AS MobileNumber,
                          TRY_CONVERT(DECIMAL(18,2),JSON_VALUE(s.RecordJson,'$.MonthlyRent')) AS MonthlyRent,
                          TRY_CONVERT(DECIMAL(18,2),JSON_VALUE(s.RecordJson,'$.PreviousRent')) AS PreviousRent,
                          TRY_CONVERT(DECIMAL(18,2),JSON_VALUE(s.RecordJson,'$.PreviousCst')) AS PreviousCst,
@@ -53,13 +61,46 @@ namespace MandaiSystem
                          TRY_CONVERT(DECIMAL(18,2),JSON_VALUE(s.RecordJson,'$.CurrentTotal')) AS CurrentTotal,
                          TRY_CONVERT(DECIMAL(18,4),JSON_VALUE(s.RecordJson,'$.GalaArea')) AS GalaArea,
                          JSON_VALUE(s.RecordJson,'$.GalaAreaUnit') AS GalaAreaUnit,
-                         JSON_QUERY(s.RecordJson,'$.RawDataJson') AS RawDataJson
+                         JSON_QUERY(s.RecordJson,'$.RawDataJson') AS RawDataJson,
+                         COUNT(CASE WHEN JSON_VALUE(s.RecordJson,'$.RecordKind') IN ('Gale','Ota','Khulijaga')
+                                    THEN 1 END)
+                             OVER (PARTITION BY h.ImportId,JSON_VALUE(s.RecordJson,'$.PTNNumber')) AS PTNMatchCount
                   FROM dbo.ExcelImportStaging s
                   INNER JOIN dbo.ExcelImportBatch b
                     ON b.BatchId=s.BatchId AND b.Status='Imported'
-                  INNER JOIN dbo.MasterImportHistory h
-                    ON h.BatchId=s.BatchId AND h.MasterType='Market2' AND h.Status='Committed'
+                  INNER JOIN LatestMarket2Import h ON h.BatchId=s.BatchId
                   WHERE s.IsValid=1 AND s.IsImported=1
+              ),
+              GaleCustomerMatches AS
+              (
+                  SELECT PTNNumber,COUNT(*) AS MatchCount,MIN(CustomerMasterId) AS CustomerMasterId
+                  FROM dbo.GaleOtaCustomerMaster
+                  WHERE SourceType='Gale'
+                  GROUP BY PTNNumber
+              ),
+              OtaCustomerMatches AS
+              (
+                  SELECT PTNNumber,GaleOtaNumber,COUNT(*) AS MatchCount,
+                         MIN(CustomerMasterId) AS CustomerMasterId
+                  FROM dbo.GaleOtaCustomerMaster
+                  WHERE SourceType='Ota'
+                  GROUP BY PTNNumber,GaleOtaNumber
+              ),
+              Market2RowsWithCustomerMatches AS
+              (
+                  SELECT r.*,
+                         CASE WHEN r.RecordKind='Gale' THEN COALESCE(g.MatchCount,0)
+                              WHEN r.RecordKind='Ota' THEN COALESCE(o.MatchCount,0)
+                              ELSE 0 END AS MandaiMatchCount,
+                         CASE WHEN r.RecordKind='Gale' THEN g.CustomerMasterId
+                              WHEN r.RecordKind='Ota' THEN o.CustomerMasterId
+                              ELSE NULL END AS MatchedCustomerMasterId
+                  FROM Market2Rows r
+                  LEFT JOIN GaleCustomerMatches g
+                    ON r.RecordKind='Gale' AND r.PTNNumber=g.PTNNumber
+                  LEFT JOIN OtaCustomerMatches o
+                    ON r.RecordKind='Ota' AND r.PTNNumber=o.PTNNumber
+                   AND r.GalaOteNumber=o.GaleOtaNumber
               ) ";
 
         sealed class Market2ReconciliationRow
@@ -908,19 +949,6 @@ namespace MandaiSystem
             PreviewCustomer(fuCustomer.PostedFile.FileName, fuCustomer.PostedFile.InputStream);
         }
 
-        protected void btnImportInitialCustomer_Click(object sender, EventArgs e)
-        {
-            ClearCustomerPreview();
-            string path = Server.MapPath("~/Mandai Ota & Gale Data.xlsx");
-            if (!File.Exists(path))
-            {
-                lblMessage.Text = "The supplied customer workbook is not available.";
-                return;
-            }
-            using (var stream = File.OpenRead(path))
-                PreviewCustomer("Mandai Ota & Gale Data.xlsx", stream);
-        }
-
         void PreviewCustomer(string fileName, Stream stream)
         {
             try
@@ -979,8 +1007,15 @@ namespace MandaiSystem
             ClearMarket2Preview();
             if (!fuMarket2.HasFile)
             {
-                lblMessage.CssClass = "error";
-                lblMessage.Text = "Select a Market-2 .xlsx workbook.";
+                string bundledPath = Server.MapPath("~/Market-2-04-11-2025.xlsx");
+                if (!File.Exists(bundledPath))
+                {
+                    lblMessage.CssClass = "error";
+                    lblMessage.Text = "Select a Market-2 .xlsx workbook. The bundled Market-2 workbook is not available.";
+                    return;
+                }
+                using (var stream = File.OpenRead(bundledPath))
+                    PreviewMarket2("Market-2-04-11-2025.xlsx", stream);
                 return;
             }
             if (!HasXlsxExtension(fuMarket2.PostedFile.FileName) || fuMarket2.PostedFile.ContentLength == 0)
@@ -1103,7 +1138,7 @@ namespace MandaiSystem
                 int mappedMarketId;
                 if (normalizedSourceCode.Length == 0)
                 {
-                    record.MarketMappingStatus = "Missing Mandai_Code";
+                    record.MarketMappingStatus = "No source code; select market at receipt time";
                 }
                 else if (sourceMarketMappings.TryGetValue(normalizedSourceCode, out mappedMarketId) &&
                     activeMarkets.ContainsKey(mappedMarketId))
@@ -1117,15 +1152,15 @@ namespace MandaiSystem
                 }
                 else
                 {
-                    record.MarketMappingStatus = "Unmapped; administrator decision required";
+                    record.MarketMappingStatus = "Unmapped; select market at receipt time";
                 }
 
-                string marketWarning = record.MarketMappingStatus == "Missing Mandai_Code"
-                    ? "Mandai_Code is missing; the market cannot be resolved."
-                    : record.MarketMappingStatus == "Unmapped; administrator decision required"
-                        ? "No verified source-code-to-active-market mapping exists."
+                string marketWarning = record.MarketMappingStatus == "No source code; select market at receipt time"
+                    ? "No source Mandai_Code is present; receipt operators must choose an authorized market."
+                    : record.MarketMappingStatus == "Unmapped; select market at receipt time"
+                        ? "No verified source-code mapping exists; receipt operators must choose an authorized market."
                         : record.MarketMappingStatus == "Mapped market is inactive"
-                            ? "The previously mapped market is inactive; the mapping must be reviewed."
+                            ? "The previous market mapping is inactive; an authorized market must be chosen at receipt time."
                             : null;
                 if (!string.IsNullOrWhiteSpace(marketWarning))
                     record.Warnings = string.IsNullOrWhiteSpace(record.Warnings)
@@ -1195,10 +1230,11 @@ namespace MandaiSystem
                 "SELECT MarketId,MarketCode,MarketName FROM dbo.Markets WHERE IsActive=1 ORDER BY MarketName");
             var report = BuildMarket2ReconciliationReport();
             reportLabel.Text = string.Format(CultureInfo.InvariantCulture,
-                "Reconciliation: {0} total source rows; {1} mapped to an active market and receipt type; " +
-                "{2} PTN/property rows reprocessed and eligible for lookup; {3} exact duplicate records; " +
+                "Reconciliation: {0} total source rows; {1} have a verified market and active receipt type; " +
+                "{2} PTN/property rows are data-ready for lookup (unmapped rows require an authorized market choice at receipt time); " +
+                "{3} exact duplicate records; " +
                 "{4} repeated PTNs across {5} source rows; {6} missing PTNs; " +
-                "{7} missing active-market mappings; {8} missing receipt-type mappings; " +
+                "{7} rows without an optional active-market preselection (not a receipt blocker); {8} missing receipt-type mappings; " +
                 "{9} remaining unresolved rows; Khulijaga GST/fee configuration gaps: {12}/{13}. " +
                 "Raw rows: {10}; legacy receipt rows not imported: {11}.",
                 report["totalSourceRecords"], report["successfullyMappedRecords"],
@@ -1266,7 +1302,7 @@ namespace MandaiSystem
                 else if (mapped)
                 {
                     currentMarket = "Market ID " + mappedMarketId +
-                        " (inactive; mapping blocked)";
+                        " (inactive; select an authorized market at receipt time)";
                 }
                 var kinds = group.Select(row => row.RecordKind)
                     .Distinct(StringComparer.OrdinalIgnoreCase)
@@ -1603,9 +1639,7 @@ namespace MandaiSystem
                     activeReceiptTypes.Contains(row.RecordKind ?? ""));
                 int reprocessed = typedRows.Count(row =>
                 {
-                    if (!row.ResolvedMarketId.HasValue ||
-                        !activeMarketIds.Contains(row.ResolvedMarketId.Value) ||
-                        !activeReceiptTypes.Contains(row.RecordKind ?? "") ||
+                    if (!activeReceiptTypes.Contains(row.RecordKind ?? "") ||
                         string.IsNullOrWhiteSpace(row.PTNNumber))
                         return false;
                     if (string.Equals(row.RecordKind, "Ota", StringComparison.OrdinalIgnoreCase) &&
@@ -1622,10 +1656,14 @@ namespace MandaiSystem
                             row.CurrentGst.HasValue && row.CurrentGst.Value >= 0m;
                         bool hasSourceFee = row.CurrentParvanaFee.HasValue &&
                             row.CurrentParvanaFee.Value >= 0m;
-                        if ((!hasSourceTaxRates &&
-                             !khulijagaTaxConfiguredMarkets.Contains(row.ResolvedMarketId.Value)) ||
-                            (!hasSourceFee &&
-                             !khulijagaFeeConfiguredMarkets.Contains(row.ResolvedMarketId.Value)))
+                        bool hasMarketTaxConfiguration = row.ResolvedMarketId.HasValue &&
+                            activeMarketIds.Contains(row.ResolvedMarketId.Value) &&
+                            khulijagaTaxConfiguredMarkets.Contains(row.ResolvedMarketId.Value);
+                        bool hasMarketFeeConfiguration = row.ResolvedMarketId.HasValue &&
+                            activeMarketIds.Contains(row.ResolvedMarketId.Value) &&
+                            khulijagaFeeConfiguredMarkets.Contains(row.ResolvedMarketId.Value);
+                        if ((!hasSourceTaxRates && !hasMarketTaxConfiguration) ||
+                            (!hasSourceFee && !hasMarketFeeConfiguration))
                             return false;
                     }
                     return true;
@@ -1656,10 +1694,6 @@ namespace MandaiSystem
                 var unresolvedReasons = new Dictionary<string, int>
                 {
                     { "Missing PTN", missingPtn },
-                    { "Missing Mandai_Code", typedRows.Count(row =>
-                        string.IsNullOrWhiteSpace(row.MandaiCode)) },
-                    { "No verified active-market mapping", missingMarket -
-                        typedRows.Count(row => string.IsNullOrWhiteSpace(row.MandaiCode)) },
                     { "Missing active receipt type", missingReceiptType },
                     { "Missing OTA identifier", missingOtaNumber },
                     { "Duplicate PTN/property rows", duplicateRecords },
@@ -1751,6 +1785,7 @@ namespace MandaiSystem
             }
 
             long importId = 0;
+            bool importCommitted = false;
             Guid batchId = Guid.NewGuid();
             string fileName = SafeImportFileName(
                 Convert.ToString(Session[Market2PreviewFileNameSession]), "Market-2-04-11-2025.xlsx");
@@ -1868,6 +1903,7 @@ namespace MandaiSystem
                             { "sourceHash", sourceHashHex }
                         }, true, null);
                     transaction.Commit();
+                    importCommitted = true;
                 }
 
                 ClearMarket2Preview();
@@ -1881,15 +1917,21 @@ namespace MandaiSystem
             }
             catch (Exception ex)
             {
-                AuditLogger.Write(Context, "IMPORT_FAILED", "Market2", importId == 0 ? null : importId.ToString(),
-                    "Market-2 Excel import failed.", null,
+                AuditLogger.Write(Context, importCommitted ? "IMPORT_REFRESH_FAILED" : "IMPORT_FAILED",
+                    "Market2", importId == 0 ? null : importId.ToString(),
+                    importCommitted
+                        ? "Market-2 workbook was imported, but the post-import list refresh failed."
+                        : "Market-2 Excel import failed.", null,
                     new Dictionary<string, object>
                     {
                         { "fileName", fileName },
                         { "sourceHash", sourceHashHex }
                     }, false, ex.Message);
                 lblMessage.CssClass = "error";
-                lblMessage.Text = "Market-2 import failed: " + ex.Message;
+                lblMessage.Text = importCommitted
+                    ? "Market-2 import completed (Import ID " + importId +
+                      "), but the list could not refresh: " + ex.Message
+                    : "Market-2 import failed: " + ex.Message;
             }
         }
 
@@ -2058,7 +2100,7 @@ namespace MandaiSystem
                         history.Parameters.Add("@MasterType", SqlDbType.VarChar, 20).Value = sourceType;
                         history.Parameters.Add("@FileName", SqlDbType.NVarChar, 260).Value =
                             SafeImportFileName(Convert.ToString(Session[CustomerPreviewFileNameSession]),
-                                "Mandai Ota & Gale Data.xlsx");
+                                "Customer-Master.xlsx");
                         history.Parameters.Add("@UserId", SqlDbType.Int).Value = Security.CurrentUserId();
                         history.Parameters.Add("@Total", SqlDbType.Int).Value = preview.TotalCount;
                         history.Parameters.Add("@Valid", SqlDbType.Int).Value = preview.ValidCount;
@@ -2098,7 +2140,7 @@ namespace MandaiSystem
                     {
                         { "fileName", SafeImportFileName(
                             Convert.ToString(Session[CustomerPreviewFileNameSession]),
-                            "Mandai Ota & Gale Data.xlsx") }
+                            "Customer-Master.xlsx") }
                     }, false,
                     "Import transaction did not complete.");
                 lblMessage.CssClass = "error";
@@ -2325,25 +2367,37 @@ namespace MandaiSystem
             LoadMarket2Records();
         }
 
+        static string Market2SearchClause()
+        {
+            return @" WHERE (LOWER(r.SourceSheet) LIKE LOWER(@Search) OR LOWER(r.RecordKind) LIKE LOWER(@Search)
+                         OR LOWER(r.MandaiCode) LIKE LOWER(@Search) OR LOWER(r.GalaOteNumber) LIKE LOWER(@Search)
+                         OR LOWER(r.PTNNumber) LIKE LOWER(@Search) OR LOWER(r.FirstNameMr) LIKE LOWER(@Search)
+                         OR LOWER(r.MiddleNameMr) LIKE LOWER(@Search) OR LOWER(r.LastNameMr) LIKE LOWER(@Search)
+                         OR LOWER(r.BusinessType) LIKE LOWER(@Search) OR LOWER(r.MobileNumber) LIKE LOWER(@Search)
+                         OR LOWER(r.RawDataJson) LIKE LOWER(@Search)
+                         OR LOWER(mandai.FirstNameMr) LIKE LOWER(@Search)
+                         OR LOWER(mandai.MiddleNameMr) LIKE LOWER(@Search)
+                         OR LOWER(mandai.LastNameMr) LIKE LOWER(@Search)
+                         OR LOWER(mandai.BusinessType) LIKE LOWER(@Search))";
+        }
+
         void LoadMarket2Records()
         {
             string sql = Market2RowsCte +
-                @"SELECT r.SourceSheet,r.ExcelRowNumber,r.RecordKind,r.MandaiCode,r.GalaOteNumber,
-                         r.PTNNumber,r.FirstNameMr,r.BusinessType,r.PreviousTotal,r.CurrentTotal,r.GalaArea,
+                @"SELECT r.StagingId,r.SourceSheet,r.ExcelRowNumber,r.RecordKind,r.MandaiCode,r.GalaOteNumber,
+                         r.PTNNumber,r.FirstNameMr,r.BusinessType,r.MobileNumber,r.PreviousTotal,r.CurrentTotal,r.GalaArea,
                          CASE WHEN r.RecordKind NOT IN ('Gale','Ota','Khulijaga') THEN 'Not applicable'
-                              WHEN NULLIF(r.MandaiCode,'') IS NULL THEN 'Missing Mandai_Code'
-                              WHEN mappedMarket.MarketId IS NULL THEN 'Unmapped; administrator decision required'
+                              WHEN NULLIF(r.MandaiCode,'') IS NULL THEN 'No source code; select market at receipt time'
+                              WHEN mappedMarket.MarketId IS NULL THEN 'Unmapped; select market at receipt time'
                               ELSE 'Verified: ' + mappedMarket.MarketName END AS MarketMappingStatus,
                          CASE WHEN r.RecordKind='LegacyReceipt'
                                   THEN 'Legacy receipt lacks market/category and amount-received/payment-status mapping; not imported.'
                               WHEN r.RecordKind='Raw'
                                   THEN 'Raw worksheet row has no supported receipt classification; not imported.'
                               WHEN NULLIF(r.PTNNumber,'') IS NULL THEN 'Missing PTN.'
-                              WHEN NULLIF(r.MandaiCode,'') IS NULL THEN 'Missing Mandai_Code; market cannot be resolved.'
-                              WHEN mappedMarket.MarketId IS NULL THEN 'No verified active-market mapping; receipt lookup is blocked.'
                               WHEN typeMap.ReceiptTypeId IS NULL THEN 'No active receipt-type mapping.'
                               WHEN r.RecordKind='Ota' AND NULLIF(r.GalaOteNumber,'') IS NULL THEN 'Missing Ota identifier.'
-                              WHEN duplicateRows.MatchCount>1 THEN 'PTN occurs in multiple source rows; property/category resolution required.'
+                              WHEN r.PTNMatchCount>1 THEN 'PTN occurs in multiple source rows; property/category resolution required.'
                               WHEN r.RecordKind='Khulijaga' AND
                                    ((NOT (COALESCE(r.CurrentRent,0)>0
                                          AND COALESCE(r.CurrentCst,-1)>=0
@@ -2352,30 +2406,21 @@ namespace MandaiSystem
                                     OR (COALESCE(r.CurrentParvanaFee,-1)<0
                                         AND khulijagaConfig.ConfigId IS NULL))
                                   THEN 'Khulijaga financial values are incomplete; configure verified market-specific rates/fee.'
-                              ELSE 'Market/category mapped; PTN lookup may proceed subject to source data and permissions.'
+                              ELSE 'PTN lookup is available; select an authorized market at receipt time if no mapping exists.'
                          END AS ResolutionStatus,
                          CASE WHEN r.RecordKind NOT IN ('Gale','Ota','Khulijaga') THEN 'Not applicable'
                               WHEN NULLIF(r.PTNNumber,'') IS NULL THEN 'Missing PTN'
                               WHEN r.RecordKind='Ota' AND NULLIF(r.GalaOteNumber,'') IS NULL THEN 'Missing Ota number'
-                              WHEN duplicateRows.MatchCount>1 THEN 'Ambiguous PTN'
-                              WHEN matches.MatchCount=0 THEN 'No exact match'
-                              WHEN matches.MatchCount=1 THEN 'Matched'
+                              WHEN r.PTNMatchCount>1 THEN 'Ambiguous PTN'
+                              WHEN r.MandaiMatchCount=0 THEN 'No exact match'
+                              WHEN r.MandaiMatchCount=1 THEN 'Matched'
                               ELSE 'Ambiguous match' END AS MandaiMatchStatus,
                          mandai.FirstNameMr AS MatchedFirstNameMr,
                          mandai.BusinessType AS MatchedBusinessType
-                  FROM Market2Rows r
-                  OUTER APPLY (
-                      SELECT COUNT(*) AS MatchCount, MIN(c.CustomerMasterId) AS CustomerMasterId
-                      FROM dbo.GaleOtaCustomerMaster c
-                      WHERE (r.RecordKind='Gale' AND c.SourceType='Gale'
-                             AND NULLIF(r.PTNNumber,'') IS NOT NULL AND c.PTNNumber=r.PTNNumber)
-                         OR (r.RecordKind='Ota' AND c.SourceType='Ota'
-                             AND NULLIF(r.PTNNumber,'') IS NOT NULL
-                             AND NULLIF(r.GalaOteNumber,'') IS NOT NULL
-                             AND c.PTNNumber=r.PTNNumber AND c.GaleOtaNumber=r.GalaOteNumber)
-                  ) matches
+                  FROM Market2RowsWithCustomerMatches r
                   LEFT JOIN dbo.GaleOtaCustomerMaster mandai
-                    ON mandai.CustomerMasterId=matches.CustomerMasterId AND matches.MatchCount=1
+                    ON mandai.CustomerMasterId=r.MatchedCustomerMasterId
+                   AND r.MandaiMatchCount=1
                   LEFT JOIN dbo.Markets mappedMarket
                     ON mappedMarket.MarketId=r.ResolvedMarketId AND mappedMarket.IsActive=1
                   OUTER APPLY (
@@ -2392,128 +2437,487 @@ namespace MandaiSystem
                   LEFT JOIN dbo.ReceiptTypes typeMap
                     ON typeMap.IsActive=1
                    AND LOWER(LTRIM(RTRIM(typeMap.TypeName)))=LOWER(LTRIM(RTRIM(r.RecordKind)))
-                  OUTER APPLY (
-                      SELECT COUNT(*) AS MatchCount
-                      FROM Market2Rows duplicateRow
-                      WHERE duplicateRow.ImportId=r.ImportId
-                        AND duplicateRow.PTNNumber=r.PTNNumber
-                        AND duplicateRow.RecordKind IN ('Gale','Ota','Khulijaga')
-                  ) duplicateRows
-                  WHERE r.ImportId=(SELECT TOP 1 ImportId FROM dbo.MasterImportHistory
-                                    WHERE MasterType='Market2' AND Status='Committed'
-                                    ORDER BY ImportId DESC)";
+                  ";
             var parameters = new List<SqlParameter>();
             string search = txtMarket2Search.Text.Trim();
             if (!string.IsNullOrEmpty(search))
             {
-                sql += @" AND (r.SourceSheet LIKE @Search OR r.RecordKind LIKE @Search
-                              OR r.MandaiCode LIKE @Search OR r.GalaOteNumber LIKE @Search
-                              OR r.PTNNumber LIKE @Search OR r.FirstNameMr LIKE @Search
-                              OR r.MiddleNameMr LIKE @Search OR r.LastNameMr LIKE @Search
-                              OR r.BusinessType LIKE @Search OR r.RawDataJson LIKE @Search
-                              OR mandai.FirstNameMr LIKE @Search OR mandai.MiddleNameMr LIKE @Search
-                              OR mandai.LastNameMr LIKE @Search OR mandai.BusinessType LIKE @Search)";
-                parameters.Add(new SqlParameter("@Search", "%" + search + "%"));
+                sql += Market2SearchClause();
+                parameters.Add(new SqlParameter("@Search", SqlDbType.NVarChar, 202)
+                {
+                    Value = "%" + search + "%"
+                });
             }
             sql += " ORDER BY r.SourceSheet,r.ExcelRowNumber";
             BindPagedGrid(gvMarket2Records, lblMarket2PageInfo,
                 Database.Table(sql, parameters.ToArray()));
         }
 
+        protected void btnClearMarket2Search_Click(object sender, EventArgs e)
+        {
+            txtMarket2Search.Text = "";
+            gvMarket2Records.PageIndex = 0;
+            LoadMarket2Records();
+        }
+
+        protected void btnAddMarket2Record_Click(object sender, EventArgs e)
+        {
+            ClearMarket2RecordForm();
+            ltMarket2RecordFormTitle.Text = "Add backend record";
+            pnlMarket2RecordEdit.Visible = true;
+        }
+
+        protected void btnCancelMarket2Record_Click(object sender, EventArgs e)
+        {
+            ClearMarket2RecordForm();
+            pnlMarket2RecordEdit.Visible = false;
+        }
+
+        protected void gvMarket2Records_RowCommand(object sender, GridViewCommandEventArgs e)
+        {
+            if (e.CommandName != "EditMarket2Record" &&
+                e.CommandName != "DeleteMarket2Record")
+                return;
+
+            int stagingId;
+            if (!int.TryParse(Convert.ToString(e.CommandArgument, CultureInfo.InvariantCulture),
+                NumberStyles.Integer, CultureInfo.InvariantCulture, out stagingId) || stagingId <= 0)
+                throw new InvalidOperationException("The selected Market-2 row has an invalid identifier.");
+
+            if (e.CommandName == "DeleteMarket2Record")
+            {
+                DeleteMarket2Record(stagingId);
+                return;
+            }
+
+            DataTable record = LoadMarket2Record(stagingId);
+            if (record.Rows.Count != 1)
+            {
+                lblMessage.CssClass = "error";
+                lblMessage.Text = "That backend record is no longer active. Refresh the list and try again.";
+                LoadMarket2Records();
+                return;
+            }
+            var values = new System.Web.Script.Serialization.JavaScriptSerializer()
+                .Deserialize<Dictionary<string, object>>(
+                    Convert.ToString(record.Rows[0]["RecordJson"], CultureInfo.InvariantCulture));
+            if (values == null)
+                throw new InvalidOperationException("The selected Market-2 record does not contain a JSON object.");
+
+            hfMarket2StagingId.Value = stagingId.ToString(CultureInfo.InvariantCulture);
+            FillMarket2RecordForm(values);
+            ltMarket2RecordFormTitle.Text = "Edit backend record";
+            pnlMarket2RecordEdit.Visible = true;
+        }
+
+        DataTable LoadMarket2Record(int stagingId)
+        {
+            return Database.Table(
+                @"SELECT s.StagingId,s.BatchId,s.WorksheetName,s.WorksheetRow,s.RecordJson
+                  FROM dbo.ExcelImportStaging s
+                  INNER JOIN dbo.ExcelImportBatch b
+                    ON b.BatchId=s.BatchId AND b.Status='Imported'
+                  INNER JOIN (
+                      SELECT TOP 1 BatchId
+                      FROM dbo.MasterImportHistory
+                      WHERE MasterType='Market2' AND Status='Committed'
+                      ORDER BY ImportId DESC
+                  ) latest ON latest.BatchId=s.BatchId
+                  WHERE s.StagingId=@Id AND s.IsValid=1 AND s.IsImported=1",
+                new SqlParameter("@Id", SqlDbType.Int) { Value = stagingId });
+        }
+
+        static object Market2JsonValue(IDictionary<string, object> values, string key)
+        {
+            object value;
+            return values.TryGetValue(key, out value) && value != null ? value : "";
+        }
+
+        void FillMarket2RecordForm(IDictionary<string, object> values)
+        {
+            string recordKind = Convert.ToString(Market2JsonValue(values, "RecordKind"),
+                CultureInfo.InvariantCulture);
+            ddlManagedMarket2Type.ClearSelection();
+            ListItem typeItem = ddlManagedMarket2Type.Items.FindByValue(recordKind);
+            if (typeItem != null) typeItem.Selected = true;
+            txtManagedMarket2Code.Text = Convert.ToString(Market2JsonValue(values, "MandaiCode"), CultureInfo.InvariantCulture);
+            txtManagedMarket2Ptn.Text = Convert.ToString(Market2JsonValue(values, "PTNNumber"), CultureInfo.InvariantCulture);
+            txtManagedMarket2Number.Text = Convert.ToString(Market2JsonValue(values, "GalaOteNumber"), CultureInfo.InvariantCulture);
+            txtManagedMarket2FirstName.Text = Convert.ToString(Market2JsonValue(values, "FirstNameMr"), CultureInfo.InvariantCulture);
+            txtManagedMarket2MiddleName.Text = Convert.ToString(Market2JsonValue(values, "MiddleNameMr"), CultureInfo.InvariantCulture);
+            txtManagedMarket2LastName.Text = Convert.ToString(Market2JsonValue(values, "LastNameMr"), CultureInfo.InvariantCulture);
+            txtManagedMarket2BusinessType.Text = Convert.ToString(Market2JsonValue(values, "BusinessType"), CultureInfo.InvariantCulture);
+            txtManagedMarket2Mobile.Text = Convert.ToString(Market2JsonValue(values, "MobileNumber"), CultureInfo.InvariantCulture);
+            txtManagedMarket2MonthlyRent.Text = Convert.ToString(Market2JsonValue(values, "MonthlyRent"), CultureInfo.InvariantCulture);
+            txtManagedMarket2PreviousRent.Text = Convert.ToString(Market2JsonValue(values, "PreviousRent"), CultureInfo.InvariantCulture);
+            txtManagedMarket2PreviousCst.Text = Convert.ToString(Market2JsonValue(values, "PreviousCst"), CultureInfo.InvariantCulture);
+            txtManagedMarket2PreviousGst.Text = Convert.ToString(Market2JsonValue(values, "PreviousGst"), CultureInfo.InvariantCulture);
+            txtManagedMarket2PreviousFee.Text = Convert.ToString(Market2JsonValue(values, "PreviousParvanaFee"), CultureInfo.InvariantCulture);
+            txtManagedMarket2PreviousSevakar.Text = Convert.ToString(Market2JsonValue(values, "PreviousSevakar"), CultureInfo.InvariantCulture);
+            txtManagedMarket2PreviousTotal.Text = Convert.ToString(Market2JsonValue(values, "PreviousTotal"), CultureInfo.InvariantCulture);
+            txtManagedMarket2CurrentRent.Text = Convert.ToString(Market2JsonValue(values, "CurrentRent"), CultureInfo.InvariantCulture);
+            txtManagedMarket2CurrentCst.Text = Convert.ToString(Market2JsonValue(values, "CurrentCst"), CultureInfo.InvariantCulture);
+            txtManagedMarket2CurrentGst.Text = Convert.ToString(Market2JsonValue(values, "CurrentGst"), CultureInfo.InvariantCulture);
+            txtManagedMarket2CurrentFee.Text = Convert.ToString(Market2JsonValue(values, "CurrentParvanaFee"), CultureInfo.InvariantCulture);
+            txtManagedMarket2CurrentSevakar.Text = Convert.ToString(Market2JsonValue(values, "CurrentSevakar"), CultureInfo.InvariantCulture);
+            txtManagedMarket2CurrentTotal.Text = Convert.ToString(Market2JsonValue(values, "CurrentTotal"), CultureInfo.InvariantCulture);
+            txtManagedMarket2Area.Text = Convert.ToString(Market2JsonValue(values, "GalaArea"), CultureInfo.InvariantCulture);
+            txtManagedMarket2AreaUnit.Text = Convert.ToString(Market2JsonValue(values, "GalaAreaUnit"), CultureInfo.InvariantCulture);
+        }
+
+        static bool TryParseMarket2Amount(TextBox input, string label, out decimal? value, out string error)
+        {
+            value = null;
+            error = null;
+            if (string.IsNullOrWhiteSpace(input.Text)) return true;
+            decimal parsed;
+            if (!decimal.TryParse(input.Text.Trim(), NumberStyles.Number,
+                CultureInfo.InvariantCulture, out parsed) || parsed < 0 ||
+                parsed > (label == "Gala Area" ? 99999999999999.9999M : 9999999999999999.99M))
+            {
+                error = label + " must be a non-negative number.";
+                return false;
+            }
+            value = parsed;
+            return true;
+        }
+
+        protected void btnSaveMarket2Record_Click(object sender, EventArgs e)
+        {
+            string recordKind = ddlManagedMarket2Type.SelectedValue;
+            if (recordKind != "Gale" && recordKind != "Ota" && recordKind != "Khulijaga")
+            {
+                lblMessage.CssClass = "error";
+                lblMessage.Text = "Select a supported receipt type.";
+                return;
+            }
+            string ptn = DbText(txtManagedMarket2Ptn.Text);
+            if (string.IsNullOrWhiteSpace(ptn))
+            {
+                lblMessage.CssClass = "error";
+                lblMessage.Text = "PTN Number is required for a managed receipt record.";
+                return;
+            }
+            if (recordKind == "Ota" && string.IsNullOrWhiteSpace(txtManagedMarket2Number.Text))
+            {
+                lblMessage.CssClass = "error";
+                lblMessage.Text = "Gale/Ota Number is required for an Ota record.";
+                return;
+            }
+            if (ptn.Length > 30 || (txtManagedMarket2Number.Text ?? "").Trim().Length > 30 ||
+                (txtManagedMarket2FirstName.Text ?? "").Trim().Length > 150 ||
+                (txtManagedMarket2MiddleName.Text ?? "").Trim().Length > 150 ||
+                (txtManagedMarket2LastName.Text ?? "").Trim().Length > 150 ||
+                (txtManagedMarket2BusinessType.Text ?? "").Trim().Length > 150 ||
+                (txtManagedMarket2AreaUnit.Text ?? "").Trim().Length > 40)
+            {
+                lblMessage.CssClass = "error";
+                lblMessage.Text = "One or more text fields exceed their allowed length.";
+                return;
+            }
+            string mobile = DbText(txtManagedMarket2Mobile.Text);
+            if (!string.IsNullOrEmpty(mobile) &&
+                (mobile.Length < 7 || mobile.Length > 15 || mobile.Any(c => !char.IsDigit(c))))
+            {
+                lblMessage.CssClass = "error";
+                lblMessage.Text = "Mobile Number must contain 7 to 15 digits.";
+                return;
+            }
+
+            var amounts = new Dictionary<string, decimal?>();
+            TextBox[] amountInputs =
+            {
+                txtManagedMarket2MonthlyRent, txtManagedMarket2PreviousRent,
+                txtManagedMarket2PreviousCst, txtManagedMarket2PreviousGst,
+                txtManagedMarket2PreviousFee, txtManagedMarket2PreviousSevakar,
+                txtManagedMarket2PreviousTotal, txtManagedMarket2CurrentRent,
+                txtManagedMarket2CurrentCst, txtManagedMarket2CurrentGst,
+                txtManagedMarket2CurrentFee, txtManagedMarket2CurrentSevakar,
+                txtManagedMarket2CurrentTotal, txtManagedMarket2Area
+            };
+            string[] amountNames =
+            {
+                "Monthly Rent", "Previous Rent", "Previous CST", "Previous GST",
+                "Previous Parvana Fee", "Previous Sevakar", "Previous Total",
+                "Current Rent", "Current CST", "Current GST", "Current Parvana Fee",
+                "Current Sevakar", "Current Total", "Gala Area"
+            };
+            for (int i = 0; i < amountInputs.Length; i++)
+            {
+                decimal? parsed;
+                string error;
+                if (!TryParseMarket2Amount(amountInputs[i], amountNames[i], out parsed, out error))
+                {
+                    lblMessage.CssClass = "error";
+                    lblMessage.Text = error;
+                    return;
+                }
+                amounts[amountNames[i]] = parsed;
+            }
+
+            int stagingId = 0;
+            if (!string.IsNullOrWhiteSpace(hfMarket2StagingId.Value) &&
+                (!int.TryParse(hfMarket2StagingId.Value, NumberStyles.Integer,
+                    CultureInfo.InvariantCulture, out stagingId) || stagingId <= 0))
+                throw new InvalidOperationException("The selected Market-2 row has an invalid identifier.");
+
+            using (var connection = Database.OpenConnection())
+            using (var transaction = connection.BeginTransaction(IsolationLevel.Serializable))
+            {
+                Guid batchId;
+                using (var command = new SqlCommand(
+                    @"SELECT TOP 1 b.BatchId
+                      FROM dbo.MasterImportHistory h
+                      INNER JOIN dbo.ExcelImportBatch b ON b.BatchId=h.BatchId AND b.Status='Imported'
+                      WHERE h.MasterType='Market2' AND h.Status='Committed'
+                      ORDER BY h.ImportId DESC",
+                    connection, transaction))
+                {
+                    object result = command.ExecuteScalar();
+                    if (result == null || result == DBNull.Value)
+                    {
+                        lblMessage.CssClass = "error";
+                        lblMessage.Text = "Import the Market-2 workbook before managing backend records.";
+                        return;
+                    }
+                    batchId = (Guid)result;
+                }
+
+                string sourceSheet = "Manual";
+                int worksheetRow = 0;
+                string sourceId = "MANUAL-" + Guid.NewGuid().ToString("N");
+                Dictionary<string, object> values;
+                Dictionary<string, object> before = null;
+                if (stagingId > 0)
+                {
+                    DataTable existing = LoadMarket2RecordForUpdate(
+                        connection, transaction, stagingId, batchId);
+                    if (existing.Rows.Count != 1)
+                    {
+                        transaction.Rollback();
+                        lblMessage.CssClass = "error";
+                        lblMessage.Text = "That backend record is no longer active. Refresh the list and try again.";
+                        LoadMarket2Records();
+                        return;
+                    }
+
+                    DataRow existingRow = existing.Rows[0];
+                    sourceSheet = Convert.ToString(existingRow["WorksheetName"], CultureInfo.InvariantCulture);
+                    worksheetRow = Convert.ToInt32(existingRow["WorksheetRow"], CultureInfo.InvariantCulture);
+                    string oldJson = Convert.ToString(existingRow["RecordJson"], CultureInfo.InvariantCulture);
+                    values = new System.Web.Script.Serialization.JavaScriptSerializer()
+                        .Deserialize<Dictionary<string, object>>(oldJson);
+                    if (values == null)
+                        throw new InvalidOperationException("The selected Market-2 record does not contain a JSON object.");
+                    sourceId = Convert.ToString(Market2JsonValue(values, "SourceId"),
+                        CultureInfo.InvariantCulture);
+                    before = new Dictionary<string, object>
+                    {
+                        { "WorksheetName", sourceSheet }, { "WorksheetRow", worksheetRow },
+                        { "IsValid", existingRow["IsValid"] }, { "IsImported", existingRow["IsImported"] },
+                        { "RecordJson", oldJson }
+                    };
+                }
+                else
+                {
+                    using (var command = new SqlCommand(
+                        @"SELECT ISNULL(MAX(WorksheetRow),0)+1
+                          FROM dbo.ExcelImportStaging WITH (UPDLOCK,HOLDLOCK)
+                          WHERE BatchId=@BatchId AND WorksheetName=@Sheet",
+                        connection, transaction))
+                    {
+                        command.Parameters.Add("@BatchId", SqlDbType.UniqueIdentifier).Value = batchId;
+                        command.Parameters.Add("@Sheet", SqlDbType.NVarChar, 128).Value = sourceSheet;
+                        worksheetRow = Convert.ToInt32(command.ExecuteScalar(), CultureInfo.InvariantCulture);
+                    }
+                    values = new Dictionary<string, object>
+                    {
+                        { "SourceId", sourceId },
+                        { "SrNo", worksheetRow.ToString(CultureInfo.InvariantCulture) }
+                    };
+                }
+
+                values["RecordKind"] = recordKind;
+                values["PTNNumber"] = ptn;
+                values["GalaOteNumber"] = DbText(txtManagedMarket2Number.Text);
+                values["FirstNameMr"] = DbText(txtManagedMarket2FirstName.Text);
+                values["MiddleNameMr"] = DbText(txtManagedMarket2MiddleName.Text);
+                values["LastNameMr"] = DbText(txtManagedMarket2LastName.Text);
+                values["BusinessType"] = DbText(txtManagedMarket2BusinessType.Text);
+                values["MobileNumber"] = mobile;
+                values["MonthlyRent"] = amounts["Monthly Rent"];
+                values["PreviousRent"] = amounts["Previous Rent"];
+                values["PreviousCst"] = amounts["Previous CST"];
+                values["PreviousGst"] = amounts["Previous GST"];
+                values["PreviousParvanaFee"] = amounts["Previous Parvana Fee"];
+                values["PreviousSevakar"] = amounts["Previous Sevakar"];
+                values["PreviousTotal"] = amounts["Previous Total"];
+                values["CurrentRent"] = amounts["Current Rent"];
+                values["CurrentCst"] = amounts["Current CST"];
+                values["CurrentGst"] = amounts["Current GST"];
+                values["CurrentParvanaFee"] = amounts["Current Parvana Fee"];
+                values["CurrentSevakar"] = amounts["Current Sevakar"];
+                values["CurrentTotal"] = amounts["Current Total"];
+                values["GalaArea"] = amounts["Gala Area"];
+                values["GalaAreaUnit"] = DbText(txtManagedMarket2AreaUnit.Text);
+                string recordJson = new System.Web.Script.Serialization.JavaScriptSerializer().Serialize(values);
+
+                using (var command = new SqlCommand(stagingId > 0
+                    ? @"UPDATE dbo.ExcelImportStaging
+                        SET RecordJson=@Json,IsValid=1,IsImported=1
+                        WHERE StagingId=@Id AND BatchId=@BatchId AND IsValid=1 AND IsImported=1"
+                    : @"INSERT INTO dbo.ExcelImportStaging
+                            (BatchId,WorksheetName,WorksheetRow,RecordJson,IsValid,IsImported)
+                        VALUES(@BatchId,@Sheet,@Row,@Json,1,1);
+                        SELECT CAST(SCOPE_IDENTITY() AS INT);",
+                    connection, transaction))
+                {
+                    command.Parameters.Add("@BatchId", SqlDbType.UniqueIdentifier).Value = batchId;
+                    command.Parameters.Add("@Json", SqlDbType.NVarChar, -1).Value = recordJson;
+                    if (stagingId > 0)
+                    {
+                        command.Parameters.Add("@Id", SqlDbType.Int).Value = stagingId;
+                        if (command.ExecuteNonQuery() != 1)
+                            throw new InvalidOperationException("The Market-2 record was changed by another user.");
+                    }
+                    else
+                    {
+                        command.Parameters.Add("@Sheet", SqlDbType.NVarChar, 128).Value = sourceSheet;
+                        command.Parameters.Add("@Row", SqlDbType.Int).Value = worksheetRow;
+                        stagingId = Convert.ToInt32(command.ExecuteScalar(), CultureInfo.InvariantCulture);
+                    }
+                }
+
+                var after = new Dictionary<string, object>
+                {
+                    { "StagingId", stagingId }, { "WorksheetName", sourceSheet },
+                    { "WorksheetRow", worksheetRow }, { "IsValid", true },
+                    { "IsImported", true }, { "RecordJson", recordJson }
+                };
+                AuditLogger.Write(connection, transaction, Context,
+                    before == null ? "CREATE" : "UPDATE", "Market2Record",
+                    stagingId.ToString(CultureInfo.InvariantCulture),
+                    before == null
+                        ? "Manually added a managed Market-2 receipt record."
+                        : "Updated a managed Market-2 receipt record while preserving its source row and raw data.",
+                    before, after, true, null);
+                transaction.Commit();
+            }
+
+            ClearMarket2RecordForm();
+            pnlMarket2RecordEdit.Visible = false;
+            gvMarket2Records.PageIndex = 0;
+            lblMessage.CssClass = "success";
+            lblMessage.Text = "Market-2 backend record saved.";
+            LoadMarket2Records();
+        }
+
+        DataTable LoadMarket2RecordForUpdate(SqlConnection connection, SqlTransaction transaction,
+            int stagingId, Guid batchId)
+        {
+            using (var command = new SqlCommand(
+                @"SELECT StagingId,BatchId,WorksheetName,WorksheetRow,RecordJson,IsValid,IsImported
+                  FROM dbo.ExcelImportStaging WITH (UPDLOCK,HOLDLOCK)
+                  WHERE StagingId=@Id AND BatchId=@BatchId AND IsValid=1 AND IsImported=1",
+                connection, transaction))
+            {
+                command.Parameters.Add("@Id", SqlDbType.Int).Value = stagingId;
+                command.Parameters.Add("@BatchId", SqlDbType.UniqueIdentifier).Value = batchId;
+                var table = new DataTable();
+                using (var adapter = new SqlDataAdapter(command))
+                    adapter.Fill(table);
+                return table;
+            }
+        }
+
+        void DeleteMarket2Record(int stagingId)
+        {
+            using (var connection = Database.OpenConnection())
+            using (var transaction = connection.BeginTransaction(IsolationLevel.Serializable))
+            {
+                var before = ReadAuditRow(connection, transaction,
+                    @"SELECT s.StagingId,s.WorksheetName,s.WorksheetRow,s.IsValid,s.IsImported,s.RecordJson
+                      FROM dbo.ExcelImportStaging s WITH (UPDLOCK,HOLDLOCK)
+                      INNER JOIN (
+                          SELECT TOP 1 BatchId FROM dbo.MasterImportHistory
+                          WHERE MasterType='Market2' AND Status='Committed'
+                          ORDER BY ImportId DESC
+                      ) latest ON latest.BatchId=s.BatchId
+                      WHERE s.StagingId=@Id AND s.IsValid=1 AND s.IsImported=1",
+                    stagingId);
+                if (before == null)
+                {
+                    transaction.Rollback();
+                    lblMessage.CssClass = "error";
+                    lblMessage.Text = "That backend record is no longer active. Refresh the list and try again.";
+                    LoadMarket2Records();
+                    return;
+                }
+                using (var command = new SqlCommand(
+                    @"UPDATE dbo.ExcelImportStaging
+                      SET IsValid=0,IsImported=0
+                      WHERE StagingId=@Id AND IsValid=1 AND IsImported=1",
+                    connection, transaction))
+                {
+                    command.Parameters.Add("@Id", SqlDbType.Int).Value = stagingId;
+                    if (command.ExecuteNonQuery() != 1)
+                        throw new InvalidOperationException("The Market-2 record was changed by another user.");
+                }
+                var after = new Dictionary<string, object>(before);
+                after["IsValid"] = false;
+                after["IsImported"] = false;
+                AuditLogger.Write(connection, transaction, Context, "DELETE",
+                    "Market2Record", stagingId.ToString(CultureInfo.InvariantCulture),
+                    "Soft-deleted a managed Market-2 record; source data and audit history were retained.",
+                    before, after, true, null);
+                transaction.Commit();
+            }
+            lblMessage.CssClass = "success";
+            lblMessage.Text = "Market-2 record removed from active backend and receipt searches.";
+            LoadMarket2Records();
+        }
+
+        void ClearMarket2RecordForm()
+        {
+            hfMarket2StagingId.Value = "";
+            ddlManagedMarket2Type.ClearSelection();
+            ddlManagedMarket2Type.Items[0].Selected = true;
+            ddlManagedMarket2Type.Enabled = true;
+            txtManagedMarket2Code.Text = "";
+            txtManagedMarket2Ptn.Text = "";
+            txtManagedMarket2Number.Text = "";
+            txtManagedMarket2FirstName.Text = "";
+            txtManagedMarket2MiddleName.Text = "";
+            txtManagedMarket2LastName.Text = "";
+            txtManagedMarket2BusinessType.Text = "";
+            txtManagedMarket2Mobile.Text = "";
+            txtManagedMarket2MonthlyRent.Text = "";
+            txtManagedMarket2PreviousRent.Text = "";
+            txtManagedMarket2PreviousCst.Text = "";
+            txtManagedMarket2PreviousGst.Text = "";
+            txtManagedMarket2PreviousFee.Text = "";
+            txtManagedMarket2PreviousSevakar.Text = "";
+            txtManagedMarket2PreviousTotal.Text = "";
+            txtManagedMarket2CurrentRent.Text = "";
+            txtManagedMarket2CurrentCst.Text = "";
+            txtManagedMarket2CurrentGst.Text = "";
+            txtManagedMarket2CurrentFee.Text = "";
+            txtManagedMarket2CurrentSevakar.Text = "";
+            txtManagedMarket2CurrentTotal.Text = "";
+            txtManagedMarket2Area.Text = "";
+            txtManagedMarket2AreaUnit.Text = "";
+        }
+
         protected void btnExportMarket2_Click(object sender, EventArgs e)
         {
-            var table = Database.Table(
-                Market2RowsCte +
-                @"SELECT r.ImportId,r.SourceSheet,r.ExcelRowNumber,r.RecordKind,r.SourceId,r.SrNo,r.MandaiCode,
-                         r.GalaOteNumber,r.PTNNumber,r.FirstNameMr,r.MiddleNameMr,r.LastNameMr,r.BusinessType,
-                         r.MonthlyRent,r.PreviousRent,r.PreviousCst,r.PreviousGst,r.PreviousParvanaFee,
-                         r.PreviousSevakar,r.PreviousTotal,r.CurrentRent,r.CurrentCst,r.CurrentGst,
-                         r.CurrentParvanaFee,r.CurrentSevakar,r.CurrentTotal,r.GalaArea,r.GalaAreaUnit,r.RawDataJson,
-                         r.ResolvedMarketId,
-                         CASE WHEN r.RecordKind NOT IN ('Gale','Ota','Khulijaga') THEN 'Not applicable'
-                              WHEN NULLIF(r.MandaiCode,'') IS NULL THEN 'Missing Mandai_Code'
-                              WHEN mappedMarket.MarketId IS NULL THEN 'Unmapped; administrator decision required'
-                              ELSE 'Verified: ' + mappedMarket.MarketName END AS MarketMappingStatus,
-                         CASE WHEN r.RecordKind='LegacyReceipt'
-                                  THEN 'Legacy receipt lacks market/category and amount-received/payment-status mapping; not imported.'
-                              WHEN r.RecordKind='Raw'
-                                  THEN 'Raw worksheet row has no supported receipt classification; not imported.'
-                              WHEN NULLIF(r.PTNNumber,'') IS NULL THEN 'Missing PTN.'
-                              WHEN NULLIF(r.MandaiCode,'') IS NULL THEN 'Missing Mandai_Code; market cannot be resolved.'
-                              WHEN mappedMarket.MarketId IS NULL THEN 'No verified active-market mapping; receipt lookup is blocked.'
-                              WHEN typeMap.ReceiptTypeId IS NULL THEN 'No active receipt-type mapping.'
-                              WHEN r.RecordKind='Ota' AND NULLIF(r.GalaOteNumber,'') IS NULL THEN 'Missing Ota identifier.'
-                              WHEN duplicateRows.MatchCount>1 THEN 'PTN occurs in multiple source rows; property/category resolution required.'
-                              WHEN r.RecordKind='Khulijaga' AND
-                                   ((NOT (COALESCE(r.CurrentRent,0)>0
-                                         AND COALESCE(r.CurrentCst,-1)>=0
-                                         AND COALESCE(r.CurrentGst,-1)>=0)
-                                     AND khulijagaConfig.ConfigId IS NULL)
-                                    OR (COALESCE(r.CurrentParvanaFee,-1)<0
-                                        AND khulijagaConfig.ConfigId IS NULL))
-                                  THEN 'Khulijaga financial values are incomplete; configure verified market-specific rates/fee.'
-                              ELSE 'Market/category mapped; PTN lookup may proceed subject to source data and permissions.'
-                         END AS ResolutionStatus,
-                         CASE WHEN r.RecordKind NOT IN ('Gale','Ota','Khulijaga') THEN 'Not applicable'
-                              WHEN NULLIF(r.PTNNumber,'') IS NULL THEN 'Missing PTN'
-                              WHEN r.RecordKind='Ota' AND NULLIF(r.GalaOteNumber,'') IS NULL THEN 'Missing Ota number'
-                              WHEN duplicateRows.MatchCount>1 THEN 'Ambiguous PTN'
-                              WHEN matches.MatchCount=0 THEN 'No exact match'
-                              WHEN matches.MatchCount=1 THEN 'Matched'
-                              ELSE 'Ambiguous match' END AS MandaiMatchStatus,
-                         mandai.CustomerMasterId AS MatchedCustomerMasterId,
-                         mandai.PTNNumber AS MatchedPTNNumber,
-                         mandai.FirstNameMr AS MatchedFirstNameMr,
-                         mandai.MiddleNameMr AS MatchedMiddleNameMr,
-                         mandai.LastNameMr AS MatchedLastNameMr,
-                         mandai.BusinessType AS MatchedBusinessType
-                  FROM Market2Rows r
-                  OUTER APPLY (
-                      SELECT COUNT(*) AS MatchCount, MIN(c.CustomerMasterId) AS CustomerMasterId
-                      FROM dbo.GaleOtaCustomerMaster c
-                      WHERE (r.RecordKind='Gale' AND c.SourceType='Gale'
-                             AND NULLIF(r.PTNNumber,'') IS NOT NULL AND c.PTNNumber=r.PTNNumber)
-                         OR (r.RecordKind='Ota' AND c.SourceType='Ota'
-                             AND NULLIF(r.PTNNumber,'') IS NOT NULL
-                             AND NULLIF(r.GalaOteNumber,'') IS NOT NULL
-                             AND c.PTNNumber=r.PTNNumber AND c.GaleOtaNumber=r.GalaOteNumber)
-                  ) matches
-                  LEFT JOIN dbo.GaleOtaCustomerMaster mandai
-                    ON mandai.CustomerMasterId=matches.CustomerMasterId AND matches.MatchCount=1
-                  LEFT JOIN dbo.Markets mappedMarket
-                    ON mappedMarket.MarketId=r.ResolvedMarketId AND mappedMarket.IsActive=1
-                  OUTER APPLY (
-                      SELECT TOP 1 g.ConfigId
-                      FROM dbo.GSTConfiguration g
-                      INNER JOIN dbo.ReceiptTypes rt ON rt.ReceiptTypeId=g.ReceiptTypeId
-                      WHERE rt.IsActive=1 AND LOWER(LTRIM(RTRIM(rt.TypeName)))='khulijaga'
-                        AND g.MarketId=mappedMarket.MarketId
-                        AND g.CGSTPercent>=0 AND g.SGSTPercent>=0 AND g.ParvanaFeeAmount>=0
-                        AND g.EffectiveFrom<=CAST(SYSUTCDATETIME() AS DATE)
-                        AND (g.EffectiveTo IS NULL OR g.EffectiveTo>=CAST(SYSUTCDATETIME() AS DATE))
-                      ORDER BY g.EffectiveFrom DESC
-                  ) khulijagaConfig
-                  LEFT JOIN dbo.ReceiptTypes typeMap
-                    ON typeMap.IsActive=1
-                   AND LOWER(LTRIM(RTRIM(typeMap.TypeName)))=LOWER(LTRIM(RTRIM(r.RecordKind)))
-                  OUTER APPLY (
-                      SELECT COUNT(*) AS MatchCount
-                      FROM Market2Rows duplicateRow
-                      WHERE duplicateRow.ImportId=r.ImportId
-                        AND duplicateRow.PTNNumber=r.PTNNumber
-                        AND duplicateRow.RecordKind IN ('Gale','Ota','Khulijaga')
-                  ) duplicateRows
-                  WHERE r.ImportId=(SELECT TOP 1 ImportId FROM dbo.MasterImportHistory
-                                    WHERE MasterType='Market2' AND Status='Committed'
-                                    ORDER BY ImportId DESC)
-                  ORDER BY r.SourceSheet,r.ExcelRowNumber");
+            var table = LoadMarket2ExportData();
             byte[] data = ExcelMasterService.WriteWorkbook("Market2",
                 new[]
                 {
                     "Import ID", "Source Sheet", "Excel Row", "Source Type", "Source ID", "Serial Number",
                     "Mandai Code", "Gala/Ota Number", "PTN Number", "First Name (Marathi)",
-                    "Middle Name (Marathi)", "Last Name (Marathi)", "Business Type", "Monthly Rent",
-                    "Previous Rent", "Previous CST", "Previous GST", "Previous Parvana Fee",
+                    "Middle Name (Marathi)", "Last Name (Marathi)", "Business Type", "Mobile Number",
+                    "Monthly Rent", "Previous Rent", "Previous CST", "Previous GST", "Previous Parvana Fee",
                     "Previous Sevakar", "Previous Total", "Current Rent", "Current CST", "Current GST",
                     "Current Parvana Fee", "Current Sevakar", "Current Total", "Gala Area",
                     "Gala Area Unit", "Raw Source Data (JSON)", "Resolved Market ID",
@@ -2526,9 +2930,113 @@ namespace MandaiSystem
             const string fileName = "Market-2-Backend-Data.xlsx";
             AuditLogger.Write(Context, "EXPORT", "Market2", null,
                 "Market-2 backend data Excel export completed.", null,
-                new Dictionary<string, object> { { "fileName", fileName }, { "recordCount", table.Rows.Count } },
-                true, null);
+                new Dictionary<string, object>
+                {
+                    { "fileName", fileName }, { "recordCount", table.Rows.Count },
+                    { "searchApplied", !string.IsNullOrWhiteSpace(txtMarket2Search.Text) }
+                }, true, null);
             Download(data, fileName);
+        }
+
+        DataTable LoadMarket2ExportData()
+        {
+            string sql = Market2RowsCte +
+                @"SELECT r.ImportId,r.SourceSheet,r.ExcelRowNumber,r.RecordKind,r.SourceId,r.SrNo,r.MandaiCode,
+                         r.GalaOteNumber,r.PTNNumber,r.FirstNameMr,r.MiddleNameMr,r.LastNameMr,r.BusinessType,
+                         r.MobileNumber,
+                         r.MonthlyRent,r.PreviousRent,r.PreviousCst,r.PreviousGst,r.PreviousParvanaFee,
+                         r.PreviousSevakar,r.PreviousTotal,r.CurrentRent,r.CurrentCst,r.CurrentGst,
+                         r.CurrentParvanaFee,r.CurrentSevakar,r.CurrentTotal,r.GalaArea,r.GalaAreaUnit,r.RawDataJson,
+                         r.ResolvedMarketId,
+                         CASE WHEN r.RecordKind NOT IN ('Gale','Ota','Khulijaga') THEN 'Not applicable'
+                              WHEN NULLIF(r.MandaiCode,'') IS NULL THEN 'No source code; select market at receipt time'
+                              WHEN mappedMarket.MarketId IS NULL THEN 'Unmapped; select market at receipt time'
+                              ELSE 'Verified: ' + mappedMarket.MarketName END AS MarketMappingStatus,
+                         CASE WHEN r.RecordKind='LegacyReceipt'
+                                  THEN 'Legacy receipt lacks market/category and amount-received/payment-status mapping; not imported.'
+                              WHEN r.RecordKind='Raw'
+                                  THEN 'Raw worksheet row has no supported receipt classification; not imported.'
+                              WHEN NULLIF(r.PTNNumber,'') IS NULL THEN 'Missing PTN.'
+                              WHEN typeMap.ReceiptTypeId IS NULL THEN 'No active receipt-type mapping.'
+                              WHEN r.RecordKind='Ota' AND NULLIF(r.GalaOteNumber,'') IS NULL THEN 'Missing Ota identifier.'
+                              WHEN r.PTNMatchCount>1 THEN 'PTN occurs in multiple source rows; property/category resolution required.'
+                              WHEN r.RecordKind='Khulijaga' AND
+                                   ((NOT (COALESCE(r.CurrentRent,0)>0
+                                         AND COALESCE(r.CurrentCst,-1)>=0
+                                         AND COALESCE(r.CurrentGst,-1)>=0)
+                                     AND khulijagaConfig.ConfigId IS NULL)
+                                    OR (COALESCE(r.CurrentParvanaFee,-1)<0
+                                        AND khulijagaConfig.ConfigId IS NULL))
+                                  THEN 'Khulijaga financial values are incomplete; configure verified market-specific rates/fee.'
+                              ELSE 'PTN lookup is available; select an authorized market at receipt time when no mapping exists.'
+                         END AS ResolutionStatus,
+                         CASE WHEN r.RecordKind NOT IN ('Gale','Ota','Khulijaga') THEN 'Not applicable'
+                              WHEN NULLIF(r.PTNNumber,'') IS NULL THEN 'Missing PTN'
+                              WHEN r.RecordKind='Ota' AND NULLIF(r.GalaOteNumber,'') IS NULL THEN 'Missing Ota number'
+                              WHEN r.PTNMatchCount>1 THEN 'Ambiguous PTN'
+                              WHEN r.MandaiMatchCount=0 THEN 'No exact match'
+                              WHEN r.MandaiMatchCount=1 THEN 'Matched'
+                              ELSE 'Ambiguous match' END AS MandaiMatchStatus,
+                         mandai.CustomerMasterId AS MatchedCustomerMasterId,
+                         mandai.PTNNumber AS MatchedPTNNumber,
+                         mandai.FirstNameMr AS MatchedFirstNameMr,
+                         mandai.MiddleNameMr AS MatchedMiddleNameMr,
+                         mandai.LastNameMr AS MatchedLastNameMr,
+                         mandai.BusinessType AS MatchedBusinessType
+                  FROM Market2RowsWithCustomerMatches r
+                  LEFT JOIN dbo.GaleOtaCustomerMaster mandai
+                    ON mandai.CustomerMasterId=r.MatchedCustomerMasterId
+                   AND r.MandaiMatchCount=1
+                  LEFT JOIN dbo.Markets mappedMarket
+                    ON mappedMarket.MarketId=r.ResolvedMarketId AND mappedMarket.IsActive=1
+                  OUTER APPLY (
+                      SELECT TOP 1 g.ConfigId
+                      FROM dbo.GSTConfiguration g
+                      INNER JOIN dbo.ReceiptTypes rt ON rt.ReceiptTypeId=g.ReceiptTypeId
+                      WHERE rt.IsActive=1 AND LOWER(LTRIM(RTRIM(rt.TypeName)))='khulijaga'
+                        AND g.MarketId=mappedMarket.MarketId
+                        AND g.CGSTPercent>=0 AND g.SGSTPercent>=0 AND g.ParvanaFeeAmount>=0
+                        AND g.EffectiveFrom<=CAST(SYSUTCDATETIME() AS DATE)
+                        AND (g.EffectiveTo IS NULL OR g.EffectiveTo>=CAST(SYSUTCDATETIME() AS DATE))
+                      ORDER BY g.EffectiveFrom DESC
+                  ) khulijagaConfig
+                  LEFT JOIN dbo.ReceiptTypes typeMap
+                    ON typeMap.IsActive=1
+                   AND LOWER(LTRIM(RTRIM(typeMap.TypeName)))=LOWER(LTRIM(RTRIM(r.RecordKind)))";
+            var parameters = new List<SqlParameter>();
+            string search = txtMarket2Search.Text.Trim();
+            if (!string.IsNullOrEmpty(search))
+            {
+                sql += Market2SearchClause();
+                parameters.Add(new SqlParameter("@Search", SqlDbType.NVarChar, 202)
+                {
+                    Value = "%" + search + "%"
+                });
+            }
+            sql += " ORDER BY r.SourceSheet,r.ExcelRowNumber";
+            return Database.Table(sql, parameters.ToArray());
+        }
+
+        protected void btnExportMarket2Pdf_Click(object sender, EventArgs e)
+        {
+            if (!Security.CanManageMasterData())
+            {
+                lblMessage.CssClass = "error";
+                lblMessage.Text = "You are not authorized to export Market-2 data.";
+                return;
+            }
+            var table = LoadMarket2ExportData();
+            byte[] pdf = ReceiptPdfGenerator.GenerateMarket2Report(
+                table, txtMarket2Search.Text.Trim());
+            const string fileName = "Market-2-Backend-Data.pdf";
+            AuditLogger.Write(Context, "EXPORT", "Market2", null,
+                "Market-2 backend data PDF export completed.", null,
+                new Dictionary<string, object>
+                {
+                    { "fileName", fileName }, { "recordCount", table.Rows.Count },
+                    { "searchApplied", !string.IsNullOrWhiteSpace(txtMarket2Search.Text) }
+                }, true, null);
+            Download(pdf, fileName);
         }
 
         protected void btnSearchZone_Click(object sender, EventArgs e)

@@ -15,6 +15,42 @@
         </asp:DropDownList></div>
         <asp:Button runat="server" ID="btnSearch" CssClass="button" Text="Apply filters" OnClick="btnSearch_Click" />
     </div>
+    <section class="card">
+        <h2>Receipt activity by employee, market and payment mode</h2>
+        <p class="muted">Select one or more values in each list. Leaving a list unselected includes all values.</p>
+        <div class="grid">
+            <div class="field"><asp:Label runat="server" AssociatedControlID="lstReceiptEmployees" Text="Employees" /><asp:ListBox runat="server" ID="lstReceiptEmployees" CssClass="select" SelectionMode="Multiple" Rows="5" /></div>
+            <div class="field"><asp:Label runat="server" AssociatedControlID="lstReceiptMarkets" Text="Markets" /><asp:ListBox runat="server" ID="lstReceiptMarkets" CssClass="select" SelectionMode="Multiple" Rows="5" /></div>
+            <div class="field"><asp:Label runat="server" AssociatedControlID="lstReceiptTypes" Text="Receipt types" /><asp:ListBox runat="server" ID="lstReceiptTypes" CssClass="select" SelectionMode="Multiple" Rows="5" /></div>
+            <div class="field"><asp:Label runat="server" AssociatedControlID="lstReceiptModes" Text="Payment modes" /><asp:ListBox runat="server" ID="lstReceiptModes" CssClass="select" SelectionMode="Multiple" Rows="5" /></div>
+            <div class="field"><asp:Label runat="server" AssociatedControlID="lstReceiptStatuses" Text="Receipt statuses" /><asp:ListBox runat="server" ID="lstReceiptStatuses" CssClass="select" SelectionMode="Multiple" Rows="5" /></div>
+            <div class="field"><asp:Label runat="server" AssociatedControlID="txtReceiptFrom" Text="Receipt date from" /><asp:TextBox runat="server" ID="txtReceiptFrom" TextMode="Date" CssClass="input" /></div>
+            <div class="field"><asp:Label runat="server" AssociatedControlID="txtReceiptTo" Text="Receipt date to" /><asp:TextBox runat="server" ID="txtReceiptTo" TextMode="Date" CssClass="input" /></div>
+        </div>
+        <div class="toolbar">
+            <asp:Button runat="server" ID="btnRunReceiptActivity" CssClass="button" Text="Apply receipt filters" OnClick="btnRunReceiptActivity_Click" />
+            <asp:Button runat="server" ID="btnExportReceiptActivityExcel" CssClass="button secondary" Text="Export Excel" OnClick="btnExportReceiptActivityExcel_Click" />
+            <asp:Button runat="server" ID="btnExportReceiptActivityPdf" CssClass="button secondary" Text="Export PDF" OnClick="btnExportReceiptActivityPdf_Click" />
+        </div>
+        <asp:Label runat="server" ID="lblReceiptActivityMessage" CssClass="muted" />
+        <div class="table-wrap">
+            <asp:GridView runat="server" ID="gvReceiptActivity" AutoGenerateColumns="false">
+                <Columns>
+                    <asp:BoundField DataField="EmployeeName" HeaderText="Employee" />
+                    <asp:BoundField DataField="EmployeeUserId" HeaderText="Employee ID" />
+                    <asp:BoundField DataField="MarketName" HeaderText="Market" />
+                    <asp:BoundField DataField="ReceiptType" HeaderText="Receipt Type" />
+                    <asp:BoundField DataField="PaymentMode" HeaderText="Payment Mode" />
+                    <asp:BoundField DataField="ReceiptStatus" HeaderText="Status" />
+                    <asp:BoundField DataField="ReceiptCount" HeaderText="Receipts" DataFormatString="{0:N0}" />
+                    <asp:BoundField DataField="TotalAmount" HeaderText="Total Payable" DataFormatString="₹{0:N2}" />
+                    <asp:BoundField DataField="AmountReceived" HeaderText="Amount Received" DataFormatString="₹{0:N2}" />
+                    <asp:BoundField DataField="OutstandingAmount" HeaderText="Outstanding" DataFormatString="₹{0:N2}" />
+                </Columns>
+                <EmptyDataTemplate>No receipts match the selected filters.</EmptyDataTemplate>
+            </asp:GridView>
+        </div>
+    </section>
     <asp:Label runat="server" ID="lblMessage" CssClass="error" />
     <div class="card table-wrap audit-log">
         <asp:GridView runat="server" ID="gvLogs" AutoGenerateColumns="false" AllowPaging="true" PageSize="20"

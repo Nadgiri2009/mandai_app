@@ -4,48 +4,55 @@
 </asp:Content>
 <asp:Content ID="Content1" ContentPlaceHolderID="MainContent" runat="server">
     <h1>New Receipt</h1>
-    <p class="muted">Entering a PTN loads its imported Market-2 details and configured rates. GALE/OTA base amounts can be adjusted for the applicable circumstances.</p>
-    <asp:Label runat="server" ID="lblMessage" CssClass="error" />
-    <asp:Panel runat="server" ID="pnlForm" CssClass="card">
-        <div class="receipt-ptn-row">
-            <asp:Panel runat="server" ID="pnlCustomerIdentity" CssClass="field receipt-ptn-top">
-                <asp:Label runat="server" ID="lblPtnField" AssociatedControlID="txtCustomerPtn" Text="PTN Number" />
-                <asp:TextBox runat="server" ID="txtCustomerPtn" CssClass="input" MaxLength="30"
-                    AutoPostBack="true" OnTextChanged="txtCustomerPtn_TextChanged" />
-            </asp:Panel>
-            <asp:Panel runat="server" ID="pnlRecordType" Visible="false" CssClass="field receipt-source-record">
-                <label>Detected Record Type</label>
-                <strong><asp:Literal runat="server" ID="ltRecordType" /></strong>
-                <div class="receipt-source-details"><asp:Literal runat="server" ID="ltRecordSheet" Mode="PassThrough" /></div>
-            </asp:Panel>
-        </div>
-        <div class="grid">
-            <asp:Panel runat="server" ID="pnlMarketField" CssClass="field"><asp:Label runat="server" ID="lblMarketField" AssociatedControlID="ddlMarket" Text="Market Name" /><asp:DropDownList runat="server" ID="ddlMarket" CssClass="select" AutoPostBack="true" OnSelectedIndexChanged="ddlMarket_SelectedIndexChanged" /></asp:Panel>
-            <asp:Panel runat="server" ID="pnlTypeField" CssClass="field"><asp:Label runat="server" ID="lblTypeField" AssociatedControlID="ddlType" Text="Receipt Type" /><asp:DropDownList runat="server" ID="ddlType" CssClass="select" AutoPostBack="true" OnSelectedIndexChanged="ddlType_SelectedIndexChanged" /></asp:Panel>
-            <asp:Panel runat="server" ID="pnlPethField" CssClass="field"><asp:Label runat="server" ID="lblPethField" AssociatedControlID="ddlPeth" Text="Peth (Marathi / English)" /><asp:DropDownList runat="server" ID="ddlPeth" CssClass="select" required="required" /></asp:Panel>
-            <div class="field">
-                <label for="pethSearch">Find Peth</label>
-                <input type="search" id="pethSearch" class="input" placeholder="Marathi or English name" />
+    <p class="muted">Entering a PTN loads its imported Market-2 details and defaults the receipt type to the source classification. The receipt type remains changeable, and GALE/OTA base amounts can be adjusted for the applicable circumstances.</p>
+    <asp:Label runat="server" ID="lblMessage" ClientIDMode="Static" CssClass="error" aria-live="polite" />
+    <asp:Panel runat="server" ID="pnlForm" CssClass="card receipt-form-card">
+        <section class="receipt-form-section receipt-identification-section" aria-labelledby="customer-identification-heading">
+            <h2 id="customer-identification-heading">Customer Identification</h2>
+            <div class="receipt-ptn-row">
+                <asp:Panel runat="server" ID="pnlCustomerIdentity" CssClass="field receipt-ptn-top">
+                    <asp:Label runat="server" ID="lblPtnField" AssociatedControlID="txtCustomerPtn" Text="PTN Number" />
+                    <asp:TextBox runat="server" ID="txtCustomerPtn" CssClass="input" MaxLength="30"
+                        AutoPostBack="true" OnTextChanged="txtCustomerPtn_TextChanged" />
+                </asp:Panel>
+                <asp:Panel runat="server" ID="pnlRecordType" Visible="false" CssClass="field receipt-source-record">
+                    <span class="receipt-source-label">Detected Receipt Type</span>
+                    <strong><asp:Literal runat="server" ID="ltRecordType" /></strong>
+                </asp:Panel>
             </div>
-            <asp:Panel runat="server" ID="pnlZoneField" CssClass="field"><asp:Label runat="server" ID="lblZoneField" AssociatedControlID="ddlZone" Text="Zone (optional)" /><asp:DropDownList runat="server" ID="ddlZone" CssClass="select" /></asp:Panel>
-        </div>
-        <div class="grid">
-            <asp:Panel runat="server" ID="pnlGaleNumber" CssClass="field">
-                <label>Gale Number (where mapped)</label>
-                <asp:TextBox runat="server" ID="txtGaleNumber" CssClass="input" ReadOnly="true" />
-            </asp:Panel>
-            <asp:Panel runat="server" ID="pnlProperty" CssClass="field">
-                <asp:Label runat="server" ID="lblPropertyLabel" AssociatedControlID="txtProperty" Text="Property / Source Number" />
-                <asp:TextBox runat="server" ID="txtProperty" CssClass="input" MaxLength="30" />
-            </asp:Panel>
-            <asp:Panel runat="server" ID="pnlMobileField" CssClass="field"><asp:Label runat="server" ID="lblMobileField" AssociatedControlID="txtMobile" Text="Customer Mobile Number" /><asp:TextBox runat="server" ID="txtMobile" CssClass="input" MaxLength="10" /></asp:Panel>
-            <asp:Panel runat="server" ID="pnlCustomerField" CssClass="field"><asp:Label runat="server" ID="lblCustomerField" AssociatedControlID="txtCustomer" Text="Customer Name" /><asp:TextBox runat="server" ID="txtCustomer" CssClass="input" /></asp:Panel>
-            <asp:Panel runat="server" ID="pnlCustomerBusinessType" CssClass="field">
-                <asp:Label runat="server" ID="lblBusinessTypeField" AssociatedControlID="txtCustomerBusinessType" Text="Business Type" />
-                <asp:TextBox runat="server" ID="txtCustomerBusinessType" CssClass="input" ReadOnly="true" />
-            </asp:Panel>
-            <div class="field"><label>Employee</label><asp:TextBox runat="server" ID="txtEmployee" CssClass="input" ReadOnly="true" /></div>
-        </div>
+            <div class="receipt-source-details"><asp:Literal runat="server" ID="ltRecordSheet" Mode="PassThrough" /></div>
+            <div class="grid">
+                <asp:Panel runat="server" ID="pnlCustomerField" CssClass="field"><asp:Label runat="server" ID="lblCustomerField" AssociatedControlID="txtCustomer" Text="Customer Name" /><asp:TextBox runat="server" ID="txtCustomer" CssClass="input" /></asp:Panel>
+                <asp:Panel runat="server" ID="pnlMobileField" CssClass="field"><asp:Label runat="server" ID="lblMobileField" AssociatedControlID="txtMobile" Text="Customer Mobile Number" /><asp:TextBox runat="server" ID="txtMobile" CssClass="input" MaxLength="10" /></asp:Panel>
+                <asp:Panel runat="server" ID="pnlCustomerBusinessType" CssClass="field">
+                    <asp:Label runat="server" ID="lblBusinessTypeField" AssociatedControlID="txtCustomerBusinessType" Text="Business Type" />
+                    <asp:TextBox runat="server" ID="txtCustomerBusinessType" CssClass="input" ReadOnly="true" />
+                </asp:Panel>
+            </div>
+        </section>
+        <section class="receipt-form-section" aria-labelledby="receipt-details-heading">
+            <h2 id="receipt-details-heading">Receipt Details</h2>
+            <div class="grid">
+                <asp:Panel runat="server" ID="pnlMarketField" CssClass="field"><asp:Label runat="server" ID="lblMarketField" AssociatedControlID="ddlMarket" Text="Market Name" /><asp:DropDownList runat="server" ID="ddlMarket" CssClass="select" AutoPostBack="true" OnSelectedIndexChanged="ddlMarket_SelectedIndexChanged" /></asp:Panel>
+                <asp:Panel runat="server" ID="pnlTypeField" CssClass="field"><asp:Label runat="server" ID="lblTypeField" AssociatedControlID="ddlType" Text="Receipt Type" /><asp:DropDownList runat="server" ID="ddlType" CssClass="select" AutoPostBack="true" OnSelectedIndexChanged="ddlType_SelectedIndexChanged" /></asp:Panel>
+                <asp:Panel runat="server" ID="pnlPethField" CssClass="field"><asp:Label runat="server" ID="lblPethField" AssociatedControlID="ddlPeth" Text="Peth (Marathi / English)" /><asp:DropDownList runat="server" ID="ddlPeth" CssClass="select" required="required" /></asp:Panel>
+                <div class="field">
+                    <label for="pethSearch">Find Peth</label>
+                    <input type="search" id="pethSearch" class="input" placeholder="Marathi or English name" />
+                </div>
+                <asp:Panel runat="server" ID="pnlZoneField" CssClass="field"><asp:Label runat="server" ID="lblZoneField" AssociatedControlID="ddlZone" Text="Zone (optional)" /><asp:DropDownList runat="server" ID="ddlZone" CssClass="select" /></asp:Panel>
+                <asp:Panel runat="server" ID="pnlGaleNumber" CssClass="field">
+                    <label>Gale Number (where mapped)</label>
+                    <asp:TextBox runat="server" ID="txtGaleNumber" CssClass="input" ReadOnly="true" />
+                </asp:Panel>
+                <asp:Panel runat="server" ID="pnlProperty" CssClass="field">
+                    <asp:Label runat="server" ID="lblPropertyLabel" AssociatedControlID="txtProperty" Text="Property / Source Number" />
+                    <asp:TextBox runat="server" ID="txtProperty" CssClass="input" MaxLength="30"
+                        AutoPostBack="true" OnTextChanged="txtProperty_TextChanged" />
+                </asp:Panel>
+                <div class="field"><label>Employee</label><asp:TextBox runat="server" ID="txtEmployee" CssClass="input" ReadOnly="true" /></div>
+            </div>
+        </section>
         <asp:Panel runat="server" ID="pnlFeri" Visible="false" CssClass="card receipt-details-section">
             <h2>Feri Parvana Details</h2>
             <div class="grid">
@@ -59,6 +66,7 @@
                 <div class="field"><label>Particulars</label><asp:TextBox runat="server" ID="txtParticulars" CssClass="input" Text="Feri Parvana Fee" /></div>
             </div>
         </asp:Panel>
+        <section class="receipt-form-section" aria-labelledby="payment-summary-heading">
         <asp:Panel runat="server" ID="pnlPaymentModeField" CssClass="field receipt-payment-field">
             <asp:Label runat="server" ID="lblPaymentModeField" AssociatedControlID="ddlPaymentMode" Text="Payment Mode" />
             <asp:DropDownList runat="server" ID="ddlPaymentMode" CssClass="select">
@@ -67,9 +75,9 @@
             </asp:DropDownList>
         </asp:Panel>
         <div class="card receipt-financial-summary" aria-live="polite">
-            <h2>Rate Calculation &amp; Payment Summary</h2>
+            <h2 id="payment-summary-heading">Rate Calculation &amp; Payment Summary</h2>
             <div class="receipt-financial-subsection">
-                <h3>Rate &amp; Tax Breakdown</h3>
+                <h3>Rate, GST &amp; Fee Breakdown</h3>
                 <table id="rateBreakdownTable" class="receipt-rate-table" hidden="hidden">
                     <thead>
                         <tr><th scope="col">Particulars</th><th scope="col">Amount</th></tr>
@@ -82,7 +90,7 @@
                         <asp:Literal runat="server" ID="ltBreakdown" Mode="PassThrough" />
                     </tbody>
                 </table>
-                <p id="rateBreakdownEmpty" class="receipt-rate-empty">Rate details will appear after a market, PTN, and receipt type are selected.</p>
+                <p id="rateBreakdownEmpty" class="receipt-rate-empty">Rate details load from the matched source record and selected receipt type.</p>
             </div>
             <div class="receipt-financial-subsection">
                 <h3>Previous Balance</h3>
@@ -126,6 +134,7 @@
             </div>
             <asp:Literal runat="server" ID="ltCurrentAmount" Text="0.00" Visible="false" />
         </div>
+        </section>
         <div class="receipt-submit-row"><asp:Button runat="server" ID="btnCreate" CssClass="button" Text="Make Payment" OnClick="btnCreate_Click" /></div>
     </asp:Panel>
     <asp:HiddenField runat="server" ID="hdnRazorpayPaymentId" />
@@ -270,6 +279,11 @@
             }
 
             function updateBreakdown() {
+                var fixedBaseAmount = calculation.getAttribute('data-fixed-base-amount');
+                if (fixedBaseAmount) {
+                    amountInput.value = fixedBaseAmount;
+                    amountInput.readOnly = true;
+                }
                 var baseAmount = Number((amountInput.value || '').replace(/,/g, ''));
                 if (!isFinite(baseAmount) || baseAmount <= 0) {
                     setAmount('cgst', '');
@@ -302,7 +316,7 @@
             amountInput.addEventListener('input', updateBreakdown);
             var initialBaseAmount = Number((amountInput.value || '').replace(/,/g, ''));
             if (isFinite(initialBaseAmount) && initialBaseAmount > 0)
-                amountInput.value = formatAmount(initialBaseAmount);
+                amountInput.value = initialBaseAmount.toFixed(2);
             updateBreakdown();
         })();
     </script>

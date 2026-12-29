@@ -72,9 +72,9 @@ INSERT INTO dbo.ReceiptFieldConfiguration
 SELECT v.FieldKey, v.FieldLabel, v.FieldType, v.IsVisible, v.IsRequired, v.DisplayOrder,
        v.ConditionFieldKey, v.ConditionValue, v.IsSystemRequired
 FROM (VALUES
-    ('PTNNumber', N'PTN Number', 'Text', 1, 1, 10, NULL, NULL, 1),
+    ('PTNNumber', N'PTN Number', 'Text', 1, 0, 10, NULL, NULL, 1),
     ('Market', N'Market', 'Select', 1, 1, 20, NULL, NULL, 1),
-    ('ReceiptType', N'Record Type', 'Select', 1, 1, 30, NULL, NULL, 1),
+    ('ReceiptType', N'Receipt Type', 'Select', 1, 1, 30, NULL, NULL, 1),
     ('Peth', N'Peth', 'Select', 1, 1, 40, NULL, NULL, 1),
     ('Zone', N'Zone', 'Select', 1, 0, 50, NULL, NULL, 0),
     ('SourceNumber', N'Property / Source Number', 'Text', 1, 1, 60, 'ReceiptType', N'GALE|OTA', 1),
@@ -93,6 +93,12 @@ WHERE NOT EXISTS (
 UPDATE dbo.ReceiptFieldConfiguration
 SET ConditionFieldKey=NULL,ConditionValue=NULL
 WHERE FieldKey='PTNNumber' AND ConditionValue=N'GALE|OTA';
+
+UPDATE dbo.ReceiptFieldConfiguration
+SET IsRequired=0,IsSystemRequired=0,ConfigVersion=ConfigVersion+1,
+    UpdatedAt=SYSUTCDATETIME()
+WHERE FieldKey='PTNNumber'
+  AND (IsRequired<>0 OR IsSystemRequired<>0);
 
 UPDATE dbo.ReceiptFieldConfiguration
 SET ConditionFieldKey='ReceiptType',ConditionValue=N'GALE|OTA|HAWKER'

@@ -13,6 +13,8 @@ namespace MandaiSystem
 {
     public partial class NewReceipt : System.Web.UI.Page
     {
+        const decimal HawkerFixedAmount = 25m;
+
         [Serializable]
         private sealed class PendingRazorpayReceipt
         {
@@ -100,8 +102,26 @@ namespace MandaiSystem
         protected override void OnPreRender(EventArgs e)
         {
             if (Security.CanCreateReceipt())
+            {
                 ApplyReceiptFieldConfiguration();
+                ApplyHawkerReceiptRules();
+            }
             base.OnPreRender(e);
+        }
+
+        void ApplyHawkerReceiptRules()
+        {
+            string typeName = ddlType.SelectedItem == null ? "" : ddlType.SelectedItem.Text.Trim();
+            if (!string.Equals(typeName, "Hawker", StringComparison.OrdinalIgnoreCase))
+                return;
+
+            txtBaseAmount.ReadOnly = true;
+            txtBaseAmount.Text = HawkerFixedAmount.ToString("0.00", CultureInfo.InvariantCulture);
+            var baseAmountLabel = FindReceiptControl("lblBaseAmount") as Label;
+            if (baseAmountLabel != null)
+                baseAmountLabel.Text = "Hawker Amount (fixed)";
+            if (!pnlResult.Visible)
+                UpdateBreakdownPreview();
         }
 
         protected void Page_Load(object sender, EventArgs e)
@@ -171,7 +191,8 @@ namespace MandaiSystem
                     ? null
                     : FindReceiptControl(controlId) as WebControl;
 
-                bool required = Convert.ToBoolean(field["IsRequired"]);
+                bool required = !string.Equals(key, "PTNNumber", StringComparison.OrdinalIgnoreCase)
+                    && Convert.ToBoolean(field["IsRequired"]);
                 bool visible = Convert.ToBoolean(field["IsVisible"]) &&
                     ReceiptFieldConditionMatches(field);
                 if (panel != null)
@@ -303,11 +324,7 @@ namespace MandaiSystem
             foreach (DataRow field in requiredFields.Rows)
             {
                 string key = Convert.ToString(field["FieldKey"]);
-                if (key == "PTNNumber" &&
-                    !string.Equals(ddlType.SelectedItem == null ? "" : ddlType.SelectedItem.Text,
-                        "Ota", StringComparison.OrdinalIgnoreCase) &&
-                    !string.Equals(ddlType.SelectedItem == null ? "" : ddlType.SelectedItem.Text,
-                        "Gale", StringComparison.OrdinalIgnoreCase))
+                if (key == "PTNNumber")
                     continue;
                 if (!ReceiptFieldConditionMatches(field))
                     continue;
@@ -433,71 +450,132 @@ namespace MandaiSystem
         {
             if (!RequireReceiptCreationPermission())
                 return;
-            hfPropertyId.Value = "";
+            lblMessage.Text = "";
             SuggestAmount();
-            if (!pnlFeri.Visible && !string.IsNullOrWhiteSpace(txtCustomerPtn.Text))
-                LookupCustomerByPtn();
-            else
-                RefreshCustomerFinancialSummary();
+            RefreshCustomerFinancialSummary();
         }
+
         protected void ddlType_SelectedIndexChanged(object sender, EventArgs e)
         {
             if (!RequireReceiptCreationPermission())
                 return;
-            pnlFeri.Visible = false;
-            pnlProperty.Visible = true;
-            pnlCustomerIdentity.Visible = true;
-            pnlGaleNumber.Visible = true;
-            pnlCustomerBusinessType.Visible = true;
-            SetPropertyFieldLabel("OTA/Gale No.");
-            if (string.IsNullOrEmpty(ddlType.SelectedValue)) { SuggestAmount(); return; }
+            lblMessage.Text = "";
+            if (string.IsNullOrEmpty(ddlType.SelectedValue))
+            {
+                ConfigureReceiptTypeFields(null);
+                SuggestAmount();
+                RefreshCustomerFinancialSummary();
+                return;
+            }
+
             var typeName = Convert.ToString(Database.Scalar(
                 "SELECT TypeName FROM ReceiptTypes WHERE ReceiptTypeId=@Id AND IsActive=1",
                 new SqlParameter("@Id", ddlType.SelectedValue)));
-            if (!Security.CanAccessReceiptType(typeName))
+            string createPermission = !string.IsNullOrWhiteSpace(typeName) &&
+                Security.IsPheriParvanaType(typeName)
+                ? "PheriParvana.Create" : "Receipt.Create";
+            if (string.IsNullOrWhiteSpace(typeName) ||
+                !Security.CanAccessReceiptType(typeName) ||
+                !Security.HasPermission(createPermission))
             {
                 ddlType.ClearSelection();
                 lblMessage.CssClass = "error";
                 lblMessage.Text = "You are not authorized to create this receipt type.";
-                ltBreakdown.Text = "";
+                ConfigureReceiptTypeFields(null);
+                SuggestAmount();
+                RefreshCustomerFinancialSummary();
                 return;
             }
-            var key = (typeName ?? "").Trim().ToLowerInvariant();
-            txtBaseAmount.ReadOnly = key == "hawker" || Security.IsPheriParvanaType(key);
-            pnlFeri.Visible = Security.IsPheriParvanaType(key);
-            pnlProperty.Visible = !pnlFeri.Visible;
-            if (key == "hawker")
-                SetPropertyFieldLabel("Hawker/Property No.");
-            if (key == "ota")
-            {
-                SetPropertyFieldLabel("OTA No.");
-            }
-            if (key == "gale")
-            {
-                SetPropertyFieldLabel("GALE No. (enter the existing source value)");
-            }
-            if (key == "khulijaga")
-            {
-                SetPropertyFieldLabel("Khulijaga No. (enter the existing source value)");
-            }
-            if (pnlFeri.Visible)
-            {
-                pnlCustomerIdentity.Visible = false;
-                pnlGaleNumber.Visible = false;
-                pnlCustomerBusinessType.Visible = false;
-            }
+
+            ConfigureReceiptTypeFields(typeName);
             SuggestAmount();
-            if (!pnlFeri.Visible && !string.IsNullOrWhiteSpace(txtCustomerPtn.Text))
-                LookupCustomerByPtn();
+            RefreshCustomerFinancialSummary();
+        }
+
+        void ConfigureReceiptTypeFields(string typeName)
+        {
+            string key = (typeName ?? "").Trim().ToLowerInvariant();
+            bool isPheriParvana = !string.IsNullOrEmpty(key) &&
+                Security.IsPheriParvanaType(key);
+
+            pnlFeri.Visible = isPheriParvana;
+            pnlProperty.Visible = !isPheriParvana;
+            pnlCustomerIdentity.Visible = !isPheriParvana;
+            pnlGaleNumber.Visible = !isPheriParvana;
+            pnlCustomerBusinessType.Visible = !isPheriParvana;
+            txtBaseAmount.ReadOnly = key == "hawker" || isPheriParvana;
+
+            if (key == "ota")
+                SetPropertyFieldLabel("OTA No.");
+            else if (key == "gale")
+                SetPropertyFieldLabel("GALE No. (enter the existing source value)");
+            else if (key == "khulijaga")
+                SetPropertyFieldLabel("Khulijaga No. (enter the existing source value)");
+            else if (key == "hawker")
+                SetPropertyFieldLabel("Hawker/Property No.");
+            else
+                SetPropertyFieldLabel("OTA/Gale No.");
+        }
+
+        bool TrySelectDefaultReceiptType(string sourceType, out string error)
+        {
+            error = null;
+            object activeTypeId = Database.Scalar(
+                @"SELECT TOP 1 ReceiptTypeId
+                  FROM dbo.ReceiptTypes
+                  WHERE IsActive=1
+                    AND LOWER(LTRIM(RTRIM(TypeName)))=LOWER(@TypeName)
+                  ORDER BY ReceiptTypeId",
+                new SqlParameter("@TypeName", SqlDbType.NVarChar, 100)
+                {
+                    Value = sourceType
+                });
+            ListItem matchingItem = activeTypeId == null || activeTypeId == DBNull.Value
+                ? null
+                : ddlType.Items.FindByValue(Convert.ToString(
+                    activeTypeId, CultureInfo.InvariantCulture));
+            if (matchingItem == null)
+            {
+                error = "The " + sourceType +
+                    " receipt type is not active or is not available to this account.";
+                return false;
+            }
+
+            string permission = Security.IsPheriParvanaType(sourceType)
+                ? "PheriParvana.Create" : "Receipt.Create";
+            if (!Security.CanAccessReceiptType(sourceType) ||
+                !Security.HasPermission(permission))
+            {
+                error = "You are not authorized to create the " + sourceType +
+                    " receipt type for this account.";
+                return false;
+            }
+
+            ddlType.ClearSelection();
+            matchingItem.Selected = true;
+            return true;
+        }
+
+        protected void txtProperty_TextChanged(object sender, EventArgs e)
+        {
+            if (!RequireReceiptCreationPermission())
+                return;
+            lblMessage.Text = "";
+            SuggestAmount();
+            RefreshCustomerFinancialSummary();
         }
 
         void SuggestAmount()
         {
             txtBaseAmount.Text = "";
             ltBreakdown.Text = "";
+            ViewState.Remove("Market2Rate");
+            ViewState.Remove("Market2RateError");
             UpdateFinancialSummaryCurrentAmount(0m);
-            if (string.IsNullOrEmpty(ddlMarket.SelectedValue) || string.IsNullOrEmpty(ddlType.SelectedValue)) return;
-            int marketId = Convert.ToInt32(ddlMarket.SelectedValue);
+            if (string.IsNullOrEmpty(ddlType.SelectedValue)) return;
+            int selectedMarketId;
+            bool hasMarket = int.TryParse(ddlMarket.SelectedValue, out selectedMarketId);
+            int marketId = hasMarket ? selectedMarketId : 0;
             int typeId = Convert.ToInt32(ddlType.SelectedValue);
             DataTable typeTable = Database.Table(
                 "SELECT TypeName,FixedBaseAmount,FixedCGSTAmount,FixedSGSTAmount FROM ReceiptTypes WHERE ReceiptTypeId=@Id AND IsActive=1",
@@ -537,10 +615,42 @@ namespace MandaiSystem
                 UpdateBreakdownPreview();
                 return;
             }
-            if (key == "hawker" &&
-                (row["FixedBaseAmount"] == DBNull.Value ||
-                 Convert.ToDecimal(row["FixedBaseAmount"]) <= 0m))
-                throw new InvalidOperationException("The Hawker amount has not been configured.");
+            if (key == "hawker")
+            {
+                txtBaseAmount.Text = HawkerFixedAmount.ToString("0.00", CultureInfo.InvariantCulture);
+                UpdateBreakdownPreview();
+                return;
+            }
+            if (key == "ota" || key == "gale" || key == "khulijaga")
+            {
+                string sourceType = key == "ota" ? "Ota" :
+                    key == "khulijaga" ? "Khulijaga" : "Gale";
+                string rateLookupError;
+                Market2Rate excelRate = LoadMarket2Rate(
+                    txtCustomerPtn.Text,
+                    sourceType,
+                    txtProperty.Text,
+                    out rateLookupError);
+                ViewState["Market2Rate"] = excelRate;
+                ViewState["Market2RateError"] = rateLookupError;
+                bool hasMarket2Rent = excelRate != null &&
+                    excelRate.CurrentRent.HasValue && excelRate.CurrentRent.Value > 0m;
+                if (hasMarket2Rent)
+                {
+                    txtBaseAmount.Text = excelRate.CurrentRent.Value.ToString(
+                        "0.00", CultureInfo.InvariantCulture);
+                    txtBaseAmount.ReadOnly = false;
+                    UpdateBreakdownPreview();
+                    return;
+                }
+                if (key != "khulijaga" || !hasMarket)
+                {
+                    ShowOtaGaleRateLookupMessage(rateLookupError, typeName);
+                    return;
+                }
+            }
+            if (!hasMarket)
+                return;
             if (row["FixedBaseAmount"] != DBNull.Value)
             {
                 txtBaseAmount.Text = Convert.ToDecimal(row["FixedBaseAmount"]).ToString("0.00");
@@ -566,12 +676,14 @@ namespace MandaiSystem
             decimal baseAmount;
             if (!TryParseBaseAmount(txtBaseAmount.Text, out baseAmount) || baseAmount <= 0)
                 baseAmount = 0m;
-            if (string.IsNullOrEmpty(ddlMarket.SelectedValue) || string.IsNullOrEmpty(ddlType.SelectedValue))
+            if (string.IsNullOrEmpty(ddlType.SelectedValue))
             {
                 UpdateFinancialSummaryCurrentAmount(0m);
                 return;
             }
-            int marketId = Convert.ToInt32(ddlMarket.SelectedValue);
+            int selectedMarketId;
+            bool hasMarket = int.TryParse(ddlMarket.SelectedValue, out selectedMarketId);
+            int marketId = hasMarket ? selectedMarketId : 0;
             int typeId = Convert.ToInt32(ddlType.SelectedValue);
             DataTable typeTable = Database.Table(
                 "SELECT TypeName,FixedBaseAmount,FixedCGSTAmount,FixedSGSTAmount,FixedAccountHeadId FROM ReceiptTypes WHERE ReceiptTypeId=@Id AND IsActive=1",
@@ -592,22 +704,24 @@ namespace MandaiSystem
                 UpdateFinancialSummaryCurrentAmount(0m);
                 return;
             }
+            if (!hasMarket && key != "hawker" && key != "ota" && key != "gale" &&
+                key != "khulijaga" &&
+                !Security.IsPheriParvanaType(key))
+            {
+                lblMessage.CssClass = "error";
+                lblMessage.Text = "Select an authorized market to load this receipt type's rate and tax configuration.";
+                UpdateFinancialSummaryCurrentAmount(0m);
+                return;
+            }
             decimal cgst, sgst, parvana;
             decimal cgstRate = 0m, sgstRate = 0m, fixedCgst = 0m, fixedSgst = 0m;
             bool hasConfiguredCgstRate = false, hasConfiguredSgstRate = false;
             string calculationMode = "percent";
             if (key == "hawker")
             {
-                if (row["FixedBaseAmount"] == DBNull.Value ||
-                    Convert.ToDecimal(row["FixedBaseAmount"]) <= 0m)
-                {
-                    lblMessage.CssClass = "error";
-                    lblMessage.Text = "The Hawker amount has not been configured.";
-                    UpdateFinancialSummaryCurrentAmount(0m);
-                    return;
-                }
-                baseAmount = Convert.ToDecimal(row["FixedBaseAmount"]);
+                baseAmount = HawkerFixedAmount;
                 txtBaseAmount.Text = baseAmount.ToString("0.00", CultureInfo.InvariantCulture);
+                txtBaseAmount.ReadOnly = true;
                 calculationMode = "fixed";
                 cgst = 0m;
                 sgst = 0m;
@@ -617,6 +731,16 @@ namespace MandaiSystem
             else if (key == "ota" || key == "gale" || key == "khulijaga")
             {
                 Market2Rate market2Rate = ViewState["Market2Rate"] as Market2Rate;
+                if ((key == "ota" || key == "gale") &&
+                    (market2Rate == null || !market2Rate.CurrentRent.HasValue ||
+                     market2Rate.CurrentRent.Value <= 0m))
+                {
+                    ShowOtaGaleRateLookupMessage(
+                        Convert.ToString(ViewState["Market2RateError"]),
+                        Convert.ToString(row["TypeName"]));
+                    UpdateFinancialSummaryCurrentAmount(0m);
+                    return;
+                }
                 bool ratesLoaded = key == "khulijaga"
                     ? TryLoadKhulijagaTaxRates(marketId, market2Rate, out cgstRate, out sgstRate)
                     : TryLoadOtaGaleTaxRates(marketId, market2Rate, out cgstRate, out sgstRate);
@@ -709,16 +833,40 @@ namespace MandaiSystem
                 : calculationMode == "percent" && hasConfiguredSgstRate
                     ? "SGST (" + sgstRate.ToString("0.##", CultureInfo.InvariantCulture) + "%)"
                     : "SGST";
-            ltBreakdown.Text = string.Format(CultureInfo.InvariantCulture,
-                "<tr class=\"receipt-rate-detail\" data-calculation-mode=\"{0}\" data-cgst-rate=\"{1:G29}\" data-sgst-rate=\"{2:G29}\" data-fixed-cgst=\"{3:0.00}\" data-fixed-sgst=\"{4:0.00}\" data-fee=\"{5:0.00}\">" +
-                "<th scope=\"row\">{10}</th><td><div class=\"receipt-money-cell\">&#8377;<span data-breakdown-value=\"cgst\" aria-live=\"polite\">{6}</span></div></td></tr>" +
-                "<tr class=\"receipt-rate-detail\"><th scope=\"row\">{11}</th><td><div class=\"receipt-money-cell\">&#8377;<span data-breakdown-value=\"sgst\" aria-live=\"polite\">{7}</span></div></td></tr>" +
-                "<tr class=\"receipt-rate-detail\"><th scope=\"row\">Additional Fee</th><td><div class=\"receipt-money-cell\">&#8377;<span data-breakdown-value=\"fee\" aria-live=\"polite\">{8}</span></div></td></tr>" +
-                "<tr class=\"receipt-rate-subtotal\"><th scope=\"row\">Current Amount</th><td><div class=\"receipt-money-cell\">&#8377;<strong id=\"currentAmountSummary\" data-breakdown-value=\"total\" aria-live=\"polite\">{9}</strong></div></td></tr>",
-                calculationMode, cgstRate, sgstRate, fixedCgst, fixedSgst, parvana,
-                FormatIndianAmount(cgst), FormatIndianAmount(sgst), FormatIndianAmount(parvana),
-                FormatIndianAmount(total), cgstLabel, sgstLabel);
+            if (key == "hawker")
+            {
+                ltBreakdown.Text = string.Format(CultureInfo.InvariantCulture,
+                    "<tr hidden=\"hidden\" data-calculation-mode=\"fixed\" data-fixed-base-amount=\"{0:0.00}\" data-fixed-cgst=\"0.00\" data-fixed-sgst=\"0.00\" data-fee=\"0.00\"><td colspan=\"2\"></td></tr>" +
+                    "<tr class=\"receipt-rate-detail\"><th scope=\"row\">GST</th><td>Not applicable</td></tr>" +
+                    "<tr class=\"receipt-rate-subtotal\"><th scope=\"row\">Current Amount</th><td><div class=\"receipt-money-cell\">&#8377;<strong id=\"currentAmountSummary\" data-breakdown-value=\"total\" aria-live=\"polite\">{1}</strong></div></td></tr>",
+                    HawkerFixedAmount, FormatIndianAmount(total));
+            }
+            else
+            {
+                ltBreakdown.Text = string.Format(CultureInfo.InvariantCulture,
+                    "<tr class=\"receipt-rate-detail\" data-calculation-mode=\"{0}\" data-cgst-rate=\"{1:G29}\" data-sgst-rate=\"{2:G29}\" data-fixed-cgst=\"{3:0.00}\" data-fixed-sgst=\"{4:0.00}\" data-fee=\"{5:0.00}\">" +
+                    "<th scope=\"row\">{10}</th><td><div class=\"receipt-money-cell\">&#8377;<span data-breakdown-value=\"cgst\" aria-live=\"polite\">{6}</span></div></td></tr>" +
+                    "<tr class=\"receipt-rate-detail\"><th scope=\"row\">{11}</th><td><div class=\"receipt-money-cell\">&#8377;<span data-breakdown-value=\"sgst\" aria-live=\"polite\">{7}</span></div></td></tr>" +
+                    "<tr class=\"receipt-rate-detail\"><th scope=\"row\">Additional Fee</th><td><div class=\"receipt-money-cell\">&#8377;<span data-breakdown-value=\"fee\" aria-live=\"polite\">{8}</span></div></td></tr>" +
+                    "<tr class=\"receipt-rate-subtotal\"><th scope=\"row\">Current Amount</th><td><div class=\"receipt-money-cell\">&#8377;<strong id=\"currentAmountSummary\" data-breakdown-value=\"total\" aria-live=\"polite\">{9}</strong></div></td></tr>",
+                    calculationMode, cgstRate, sgstRate, fixedCgst, fixedSgst, parvana,
+                    FormatIndianAmount(cgst), FormatIndianAmount(sgst), FormatIndianAmount(parvana),
+                    FormatIndianAmount(total), cgstLabel, sgstLabel);
+            }
             UpdateFinancialSummaryCurrentAmount(total);
+        }
+
+        void ShowOtaGaleRateLookupMessage(string lookupError, string typeName)
+        {
+            string message = string.IsNullOrWhiteSpace(lookupError)
+                ? "The latest Market-2 import has no valid current rent for the selected " +
+                    typeName + " record. Correct the backend source record before creating this receipt."
+                : lookupError;
+            lblMessage.CssClass = "error";
+            lblMessage.Text = message;
+            ltBreakdown.Text = "<tr><td colspan=\"2\"><span class=\"error\" role=\"alert\">" +
+                System.Web.HttpUtility.HtmlEncode(message) + "</span></td></tr>";
+            btnCreate.Enabled = false;
         }
 
         void ShowOtaGaleFeeConfigurationMessage()
@@ -900,11 +1048,23 @@ namespace MandaiSystem
             return true;
         }
 
-        Market2Rate LoadMarket2Rate(string ptnNumber, string sourceType, string propertyNumber)
+        Market2Rate LoadMarket2Rate(string ptnNumber, string sourceType,
+            string propertyNumber, out string lookupError)
         {
-            if (string.IsNullOrWhiteSpace(ptnNumber) ||
-                !IsMarket2SourceType(sourceType))
+            lookupError = null;
+            if (!IsMarket2SourceType(sourceType) ||
+                (string.IsNullOrWhiteSpace(ptnNumber) &&
+                 string.IsNullOrWhiteSpace(propertyNumber)))
+            {
+                lookupError = "Enter a PTN number or source identification number to load the " +
+                    sourceType + " rate from Market-2.";
                 return null;
+            }
+
+            int selectedMarketId;
+            object marketId = int.TryParse(ddlMarket.SelectedValue, out selectedMarketId)
+                ? (object)selectedMarketId
+                : DBNull.Value;
 
             var matches = Database.Table(
                 @";WITH LatestMarket2Import AS
@@ -916,40 +1076,77 @@ namespace MandaiSystem
                       WHERE h.MasterType='Market2' AND h.Status='Committed'
                       ORDER BY h.ImportId DESC
                   )
+                  ,Market2Rows AS
+                  (
+                      SELECT s.WorksheetRow,
+                             JSON_VALUE(s.RecordJson,'$.RecordKind') AS RecordKind,
+                             NULLIF(LTRIM(RTRIM(JSON_VALUE(s.RecordJson,'$.PTNNumber'))),'') AS PTNNumber,
+                             NULLIF(LTRIM(RTRIM(JSON_VALUE(s.RecordJson,'$.GalaOteNumber'))),'') AS GalaOteNumber,
+                             TRY_CONVERT(INT,JSON_VALUE(s.RecordJson,'$.ResolvedMarketId')) AS ResolvedMarketId,
+                             TRY_CONVERT(DECIMAL(18,2),JSON_VALUE(s.RecordJson,'$.CurrentRent')) AS CurrentRent,
+                             TRY_CONVERT(DECIMAL(18,2),JSON_VALUE(s.RecordJson,'$.CurrentCst')) AS CurrentCst,
+                             TRY_CONVERT(DECIMAL(18,2),JSON_VALUE(s.RecordJson,'$.CurrentGst')) AS CurrentGst,
+                             TRY_CONVERT(DECIMAL(18,2),JSON_VALUE(s.RecordJson,'$.CurrentParvanaFee')) AS CurrentParvanaFee
+                      FROM dbo.ExcelImportStaging s
+                      INNER JOIN dbo.MasterImportHistory h ON h.BatchId=s.BatchId
+                      INNER JOIN LatestMarket2Import latest ON latest.ImportId=h.ImportId
+                      WHERE s.IsValid=1 AND s.IsImported=1 AND h.MasterType='Market2'
+                        AND h.Status='Committed'
+                  )
+                  ,PTNMatches AS
+                  (
+                      SELECT r.*,
+                             COUNT(*) OVER(PARTITION BY r.PTNNumber) AS PTNMatchCount
+                      FROM Market2Rows r
+                      WHERE r.RecordKind=@SourceType
+                  )
                   SELECT TOP 2
-                         TRY_CONVERT(DECIMAL(18,2),JSON_VALUE(s.RecordJson,'$.CurrentRent')) AS CurrentRent,
-                         TRY_CONVERT(DECIMAL(18,2),JSON_VALUE(s.RecordJson,'$.CurrentCst')) AS CurrentCst,
-                         TRY_CONVERT(DECIMAL(18,2),JSON_VALUE(s.RecordJson,'$.CurrentGst')) AS CurrentGst,
-                         TRY_CONVERT(DECIMAL(18,2),JSON_VALUE(s.RecordJson,'$.CurrentParvanaFee')) AS CurrentParvanaFee
-                  FROM dbo.ExcelImportStaging s
-                  INNER JOIN dbo.MasterImportHistory h ON h.BatchId=s.BatchId
-                  INNER JOIN LatestMarket2Import latest ON latest.ImportId=h.ImportId
-                  WHERE s.IsValid=1 AND s.IsImported=1 AND h.MasterType='Market2'
-                    AND h.Status='Committed'
-                    AND JSON_VALUE(s.RecordJson,'$.RecordKind')=@SourceType
-                    AND NULLIF(LTRIM(RTRIM(JSON_VALUE(s.RecordJson,'$.PTNNumber'))),'')=@PTNNumber
-                    AND (@SourceType NOT IN ('Ota','Khulijaga') OR @PropertyNumber IS NULL OR
-                         NULLIF(LTRIM(RTRIM(JSON_VALUE(s.RecordJson,'$.GalaOteNumber'))),'')=@PropertyNumber)
-                  ORDER BY s.WorksheetRow",
+                         r.CurrentRent,r.CurrentCst,r.CurrentGst,r.CurrentParvanaFee
+                  FROM PTNMatches r
+                  WHERE (@PTNNumber IS NULL OR r.PTNNumber=@PTNNumber)
+                    AND (@PropertyNumber IS NULL OR r.GalaOteNumber=@PropertyNumber OR
+                         r.PTNMatchCount=1)
+                    AND (@MarketId IS NULL OR
+                         r.ResolvedMarketId IS NULL OR r.ResolvedMarketId=@MarketId)
+                  ORDER BY r.WorksheetRow",
                 new SqlParameter("@SourceType", SqlDbType.VarChar, 10) { Value = sourceType },
-                new SqlParameter("@PTNNumber", SqlDbType.NVarChar, 30) { Value = ptnNumber.Trim() },
+                new SqlParameter("@PTNNumber", SqlDbType.NVarChar, 30)
+                {
+                    Value = string.IsNullOrWhiteSpace(ptnNumber)
+                        ? (object)DBNull.Value : ptnNumber.Trim()
+                },
                 new SqlParameter("@PropertyNumber", SqlDbType.NVarChar, 30)
                 {
                     Value = string.IsNullOrWhiteSpace(propertyNumber)
                         ? (object)DBNull.Value
                         : propertyNumber.Trim()
-                });
-            if (matches.Rows.Count != 1)
+                },
+                new SqlParameter("@MarketId", SqlDbType.Int) { Value = marketId });
+            if (matches.Rows.Count == 0)
+            {
+                lookupError = "No " + sourceType +
+                    " record in the latest committed Market-2 import matches the entered PTN/source number and selected market.";
                 return null;
+            }
+            if (matches.Rows.Count > 1)
+            {
+                lookupError = "More than one " + sourceType +
+                    " record matches these identifiers. Enter both the PTN and source number to select the correct Excel record.";
+                return null;
+            }
 
             DataRow row = matches.Rows[0];
-            return new Market2Rate
+            var rate = new Market2Rate
             {
                 CurrentRent = DbDecimal(row["CurrentRent"]),
                 CurrentCst = DbDecimal(row["CurrentCst"]),
                 CurrentGst = DbDecimal(row["CurrentGst"]),
                 CurrentParvanaFee = DbDecimal(row["CurrentParvanaFee"])
             };
+            if (!rate.CurrentRent.HasValue || rate.CurrentRent.Value <= 0m)
+                lookupError = "The matched " + sourceType +
+                    " Excel record has no valid Chalu_Rent (current rent). Correct that Market-2 record before creating this receipt.";
+            return rate;
         }
 
         static decimal? DbDecimal(object value)
@@ -980,19 +1177,15 @@ namespace MandaiSystem
             txtCustomerPtn.Text = ptnNumber;
             lblMessage.Text = "";
             ClearCustomerLookupDetails();
+            ddlMarket.Enabled = true;
+            ddlType.Enabled = true;
             if (string.IsNullOrWhiteSpace(ptnNumber))
             {
-                ddlMarket.Enabled = true;
-                ddlType.Enabled = true;
                 return;
             }
-            ddlMarket.ClearSelection();
-            if (ddlMarket.Items.Count > 0) ddlMarket.SelectedIndex = 0;
             ddlType.ClearSelection();
-            if (ddlType.Items.Count > 0) ddlType.SelectedIndex = 0;
-            ddlMarket.Enabled = false;
-            ddlType.Enabled = false;
-
+            if (ddlType.Items.Count > 0)
+                ddlType.Items[0].Selected = true;
             DataTable matches = SearchCustomers(ptnNumber, "PTN");
             DataRow customer = SelectCustomerLookupResult(matches);
             if (customer == null)
@@ -1019,80 +1212,84 @@ namespace MandaiSystem
                 return;
             }
 
+            bool isImportedMarket2Record = matches.Columns.Contains("IsMarket2") &&
+                customer["IsMarket2"] != DBNull.Value &&
+                Convert.ToBoolean(customer["IsMarket2"]);
+            if (!isImportedMarket2Record)
+            {
+                lblMessage.CssClass = "error";
+                lblMessage.Text = "This PTN has no matching record in the latest committed Market-2 import. Verify the imported source data before creating a receipt.";
+                btnCreate.Enabled = false;
+                return;
+            }
+
             string recordType = DbText(customer["SourceType"]);
             if (!IsMarket2SourceType(recordType))
             {
+                ddlType.ClearSelection();
+                ConfigureReceiptTypeFields(null);
                 lblMessage.CssClass = "error";
                 lblMessage.Text = "This PTN has no supported Gale, OTA, or Khulijaga source classification.";
+                btnCreate.Enabled = false;
                 return;
             }
+            string defaultReceiptTypeError;
+            bool defaultReceiptTypeSelected =
+                TrySelectDefaultReceiptType(recordType, out defaultReceiptTypeError);
+            if (!defaultReceiptTypeSelected)
+                ddlType.ClearSelection();
+            ConfigureReceiptTypeFields(defaultReceiptTypeSelected ? recordType : null);
+
             int? mappedMarketId = matches.Columns.Contains("MarketId")
                 ? DbInt(customer["MarketId"])
                 : null;
+            string marketSelectionMessage = null;
             if (!mappedMarketId.HasValue)
             {
                 string mandaiCode = matches.Columns.Contains("MandaiCode")
                     ? DbText(customer["MandaiCode"])
                     : null;
-                lblMessage.CssClass = "error";
-                lblMessage.Text = string.IsNullOrWhiteSpace(mandaiCode)
-                    ? "This PTN does not map to an active market. Verify the source Mandai Code and market mapping."
+                ddlMarket.Enabled = true;
+                bool hasPreselectedMarket = !string.IsNullOrWhiteSpace(ddlMarket.SelectedValue);
+                string marketMessage = hasPreselectedMarket
+                    ? "The selected market will be used; the source data remains unchanged."
+                    : "Select an authorized market for this receipt; the source data remains unchanged.";
+                marketSelectionMessage = string.IsNullOrWhiteSpace(mandaiCode)
+                    ? "No source market is mapped. " + marketMessage
                     : "Source Mandai Code " + System.Web.HttpUtility.HtmlEncode(mandaiCode) +
-                      " does not match an active Market ID. This receipt is blocked until an administrator resolves the mapping.";
-                return;
+                      " is not mapped. " + marketMessage;
             }
-            if (!Security.CanAccessMarket(mappedMarketId.Value))
+            else
             {
-                lblMessage.CssClass = "error";
-                lblMessage.Text = "This PTN belongs to a market you are not authorized to access.";
-                return;
-            }
-            var marketItem = ddlMarket.Items.FindByValue(
-                mappedMarketId.Value.ToString(CultureInfo.InvariantCulture));
-            if (marketItem == null)
-            {
-                lblMessage.CssClass = "error";
-                lblMessage.Text = "The PTN's active market is unavailable to this account.";
-                return;
-            }
-            ddlMarket.SelectedValue = marketItem.Value;
-            for (int i = 0; i < ddlType.Items.Count; i++)
-            {
-                if (string.Equals(ddlType.Items[i].Text, recordType,
-                    StringComparison.OrdinalIgnoreCase))
+                if (!Security.CanAccessMarket(mappedMarketId.Value))
                 {
-                    ddlType.SelectedIndex = i;
-                    break;
+                    lblMessage.CssClass = "error";
+                    lblMessage.Text = "This PTN belongs to a market you are not authorized to access.";
+                    return;
                 }
+                var marketItem = ddlMarket.Items.FindByValue(
+                    mappedMarketId.Value.ToString(CultureInfo.InvariantCulture));
+                if (marketItem == null)
+                {
+                    lblMessage.CssClass = "error";
+                    lblMessage.Text = "The PTN's active market is unavailable to this account.";
+                    return;
+                }
+                ddlMarket.SelectedValue = marketItem.Value;
+                ddlMarket.Enabled = false;
             }
-            if (string.IsNullOrWhiteSpace(ddlType.SelectedValue))
-            {
-                lblMessage.CssClass = "error";
-                lblMessage.Text = "No active receipt type is configured for the detected " + recordType + " source.";
-                return;
-            }
-            txtBaseAmount.ReadOnly = false;
-            pnlFeri.Visible = false;
-            pnlProperty.Visible = true;
-            pnlCustomerIdentity.Visible = true;
-            pnlGaleNumber.Visible = true;
-            pnlCustomerBusinessType.Visible = true;
-            SetPropertyFieldLabel(
-                string.Equals(recordType, "Ota", StringComparison.OrdinalIgnoreCase)
-                    ? "OTA No."
-                    : string.Equals(recordType, "Khulijaga", StringComparison.OrdinalIgnoreCase)
-                        ? "Khulijaga No."
-                        : "GALE No.");
             if (!string.IsNullOrWhiteSpace(recordType))
             {
                 pnlRecordType.Visible = true;
                 ltRecordType.Text = System.Web.HttpUtility.HtmlEncode(recordType);
-                string sourceSheet = matches.Columns.Contains("SourceSheet")
-                    ? DbText(customer["SourceSheet"])
-                    : null;
-                ltRecordSheet.Text = "";
-                ViewState["CustomerSourceSheet"] = sourceSheet;
             }
+            string sourceSheet = matches.Columns.Contains("SourceSheet")
+                ? DbText(customer["SourceSheet"])
+                : null;
+            ltRecordSheet.Text = string.IsNullOrWhiteSpace(sourceSheet)
+                ? ""
+                : "<p class=\"muted\">Source worksheet: " +
+                    System.Web.HttpUtility.HtmlEncode(sourceSheet) + "</p>";
             string mobile = DbText(customer["MobileNumber"]);
             int? customerId = DbInt(customer["CustomerId"]);
             int? propertyId = DbInt(customer["PropertyId"]);
@@ -1121,29 +1318,36 @@ namespace MandaiSystem
             txtMobile.Text = mobile ?? "";
             txtProperty.Text = propertyNumber ?? "";
             txtCustomerBusinessType.Text = DbText(customer["BusinessType"]) ?? "";
-            bool isGale = string.Equals(recordType, "Gale", StringComparison.OrdinalIgnoreCase);
-            DisplayGalePropertyInformation(
-                isGale ? ReadGalePropertySnapshot(propertyId) : null,
-                isGale && !propertyId.HasValue,
-                Convert.ToString(ViewState["CustomerSourceSheet"]), propertyId);
-            ViewState["Market2Rate"] = LoadMarket2Rate(
-                txtCustomerPtn.Text,
-                DbText(customer["SourceType"]),
-                txtProperty.Text);
-            Market2Rate market2Rate = ViewState["Market2Rate"] as Market2Rate;
-            if (market2Rate != null && market2Rate.CurrentRent.HasValue &&
-                market2Rate.CurrentRent.Value > 0m)
-                txtBaseAmount.Text = market2Rate.CurrentRent.Value.ToString("0.00", CultureInfo.InvariantCulture);
             hfCustomerId.Value = customerId.HasValue ? customerId.Value.ToString(CultureInfo.InvariantCulture) : "";
             hfPropertyId.Value = propertyId.HasValue
                 ? propertyId.Value.ToString(CultureInfo.InvariantCulture)
                 : "";
-            int? mappedCustomerId = DbInt(customer["CustomerId"]);
-            LoadFinancialSummary(mappedMarketId.Value, mappedCustomerId, propertyId, txtCustomerPtn.Text);
+            int selectedMarketId;
+            bool hasSelectedMarket = int.TryParse(ddlMarket.SelectedValue, out selectedMarketId);
+            if (hasSelectedMarket && !Security.CanAccessMarket(selectedMarketId))
+            {
+                lblMessage.CssClass = "error";
+                lblMessage.Text = "You are not authorized to create a receipt for the selected market.";
+                btnCreate.Enabled = false;
+                return;
+            }
             if (!customerId.HasValue)
                 hfCustomerId.Value = "";
-            UpdateBreakdownPreview();
+            if (!defaultReceiptTypeSelected)
+            {
+                lblMessage.CssClass = "error";
+                lblMessage.Text = defaultReceiptTypeError;
+            }
+            SuggestAmount();
+            RefreshCustomerFinancialSummary();
+            if (!hasSelectedMarket || !defaultReceiptTypeSelected)
+                btnCreate.Enabled = false;
             string rateConfigurationMessage = btnCreate.Enabled ? null : lblMessage.Text;
+            if (!hasSelectedMarket && string.IsNullOrWhiteSpace(rateConfigurationMessage))
+                rateConfigurationMessage = "Select an authorized market before creating this receipt.";
+            if (!defaultReceiptTypeSelected &&
+                string.IsNullOrWhiteSpace(rateConfigurationMessage))
+                rateConfigurationMessage = defaultReceiptTypeError;
 
             var missingDetails = new List<string>();
             if (string.IsNullOrWhiteSpace(txtCustomer.Text))
@@ -1161,6 +1365,8 @@ namespace MandaiSystem
                     ? "Customer record found. "
                     : "Customer record found. " + string.Join(" ", missingDetails) + " ") +
                     rateConfigurationMessage;
+                if (!string.IsNullOrWhiteSpace(marketSelectionMessage))
+                    lblMessage.Text += " " + marketSelectionMessage;
             }
             else
             {
@@ -1168,15 +1374,18 @@ namespace MandaiSystem
                 lblMessage.Text = missingDetails.Count == 0
                     ? "Customer details loaded."
                     : "Customer record found. " + string.Join(" ", missingDetails);
+                if (!string.IsNullOrWhiteSpace(marketSelectionMessage))
+                    lblMessage.Text += " " + marketSelectionMessage;
             }
         }
 
         void ClearCustomerLookupDetails()
         {
             ViewState.Remove("Market2Rate");
+            ViewState.Remove("Market2RateError");
             pnlRecordType.Visible = false;
             ltRecordType.Text = "";
-            ViewState.Remove("CustomerSourceSheet");
+            ltRecordSheet.Text = "";
             txtGaleNumber.Text = "";
             txtProperty.Text = "";
             txtMobile.Text = "";
@@ -1187,7 +1396,6 @@ namespace MandaiSystem
             btnCreate.Enabled = true;
             hfCustomerId.Value = "";
             hfPropertyId.Value = "";
-            DisplayGalePropertyInformation(null, false, null);
             hfPreviousOutstanding.Value = "0";
             SetFinancialSummary(new FinancialSummary(), 0m);
         }
@@ -1264,82 +1472,6 @@ namespace MandaiSystem
                 return null;
             using (var connection = Database.OpenConnection())
                 return ReadGalePropertySnapshot(connection, null, propertyId);
-        }
-
-        void DisplayGalePropertyInformation(GalePropertySnapshot property, bool unlinked,
-            string sourceSheet, int? propertyId = null)
-        {
-            var html = new StringBuilder();
-            if (!string.IsNullOrWhiteSpace(sourceSheet))
-                html.Append("<p class=\"muted\">Source worksheet: ")
-                    .Append(System.Web.HttpUtility.HtmlEncode(sourceSheet))
-                    .Append("</p>");
-
-            if (property != null || unlinked)
-            {
-                html.Append("<section class=\"receipt-property-information\" aria-label=\"Gale / Property Information\">")
-                    .Append("<h2>Gale / Property Information</h2>");
-                if (unlinked)
-                    html.Append("<p class=\"muted\">No Gale property record is linked to this PTN in the selected market.</p>");
-                html.Append("<dl class=\"receipt-property-grid\">");
-                AppendPropertyInformation(html, "Gale No", property == null ? null : property.GaleNo);
-                AppendPropertyInformation(html, "Gale Location", property == null ? null : property.GaleLocation);
-                AppendPropertyInformation(html, "Gale Owner", property == null ? null : property.GaleOwner);
-                AppendPropertyInformation(html, "Mobile Number", property == null ? null : property.OwnerMobileNumber);
-                AppendPropertyInformation(html, "Address", property == null ? null : property.OwnerAddress, "wide");
-                AppendPropertyInformation(html, "GST Registered",
-                    property == null || !property.GSTRegistered.HasValue
-                        ? null
-                        : property.GSTRegistered.Value ? "Yes" : "No");
-                if (property != null && property.GSTRegistered == true)
-                    AppendPropertyInformation(html, "GSTIN", property.GSTIN);
-                AppendPropertyInformation(html, "Rent Type", property == null ? null : property.RentType);
-                AppendPropertyInformation(html, "Rent Amount",
-                    property != null && property.RentAmount.HasValue
-                        ? "&#8377;" + FormatIndianAmount(property.RentAmount.Value)
-                        : null,
-                    null, true);
-                if (propertyId.HasValue && Security.CanViewSensitivePropertyDetails())
-                    AppendGaleOwnerRestrictedInformation(html, propertyId.Value);
-                html.Append("</dl></section>");
-            }
-            ltRecordSheet.Text = html.ToString();
-        }
-
-        static void AppendGaleOwnerRestrictedInformation(StringBuilder html, int propertyId)
-        {
-            var details = Database.Table(
-                @"SELECT BankAccountNumber,AccountHolderName,IFSCCode,Branch,
-                         OwnerPermanentLocation
-                  FROM dbo.PropertyDetails
-                  WHERE PropertyId=@PropertyId",
-                new SqlParameter("@PropertyId", propertyId));
-            if (details.Rows.Count == 0)
-                return;
-            DataRow row = details.Rows[0];
-            AppendPropertyInformation(html, "Bank Account Number", DbText(row["BankAccountNumber"]));
-            AppendPropertyInformation(html, "Account Holder Name", DbText(row["AccountHolderName"]));
-            AppendPropertyInformation(html, "IFSC Code", DbText(row["IFSCCode"]));
-            AppendPropertyInformation(html, "Branch", DbText(row["Branch"]));
-            AppendPropertyInformation(html, "Gale Owner Permanent Location",
-                DbText(row["OwnerPermanentLocation"]), "wide");
-        }
-
-        static void AppendPropertyInformation(StringBuilder html, string label,
-            string value, string cssClass = null, bool encodedMarkup = false)
-        {
-            html.Append("<div");
-            if (!string.IsNullOrWhiteSpace(cssClass))
-                html.Append(" class=\"").Append(cssClass).Append("\"");
-            html.Append("><dt>").Append(System.Web.HttpUtility.HtmlEncode(label))
-                .Append("</dt><dd>");
-            if (string.IsNullOrWhiteSpace(value))
-                html.Append("Not recorded");
-            else if (encodedMarkup)
-                html.Append(value);
-            else
-                html.Append(System.Web.HttpUtility.HtmlEncode(value.Trim()));
-            html.Append("</dd></div>");
         }
 
         DataRow SelectCustomerLookupResult(DataTable matches)
@@ -1599,7 +1731,8 @@ namespace MandaiSystem
                                  NULLIF(JSON_VALUE(s.RecordJson,'$.FirstNameMr'),'') AS FirstNameMr,
                                  NULLIF(JSON_VALUE(s.RecordJson,'$.MiddleNameMr'),'') AS MiddleNameMr,
                                  NULLIF(JSON_VALUE(s.RecordJson,'$.LastNameMr'),'') AS LastNameMr,
-                                 NULLIF(JSON_VALUE(s.RecordJson,'$.BusinessType'),'') AS BusinessType
+                                 NULLIF(JSON_VALUE(s.RecordJson,'$.BusinessType'),'') AS BusinessType,
+                                 NULLIF(JSON_VALUE(s.RecordJson,'$.MobileNumber'),'') AS MobileNumber
                           FROM dbo.ExcelImportStaging s
                           INNER JOIN LatestMarket2Batch b ON b.BatchId=s.BatchId
                           WHERE s.IsValid=1 AND s.IsImported=1
@@ -1627,7 +1760,7 @@ namespace MandaiSystem
                              COALESCE(r.MiddleNameMr,master.MiddleNameMr) AS MiddleNameMr,
                              COALESCE(r.LastNameMr,master.LastNameMr) AS LastNameMr,
                              COALESCE(r.BusinessType,master.BusinessType) AS BusinessType,
-                             c.MobileNumber,c.FullName,
+                             COALESCE(NULLIF(r.MobileNumber,N''),c.MobileNumber) AS MobileNumber,c.FullName,
                              CASE WHEN r.SourceType='Ota'
                                   THEN COALESCE(property.OtaGaleNo,r.GalaOteNumber,master.GaleOtaNumber)
                                   WHEN r.SourceType='Gale' THEN COALESCE(r.GalaOteNumber,master.GaleOtaNumber)
@@ -1661,8 +1794,8 @@ namespace MandaiSystem
                           SELECT COUNT(*) AS MatchCount,MIN(pd.PropertyId) AS PropertyId,
                                  MIN(pd.CustomerId) AS CustomerId,MIN(pd.OtaGaleNo) AS OtaGaleNo
                           FROM dbo.PropertyDetails pd
-                          WHERE sourceMarket.MarketId IS NOT NULL
-                            AND pd.MarketId=sourceMarket.MarketId
+                          WHERE COALESCE(sourceMarket.MarketId,@MarketId) IS NOT NULL
+                            AND pd.MarketId=COALESCE(sourceMarket.MarketId,@MarketId)
                             AND (
                                  (r.SourceType='Ota' AND NULLIF(r.GalaOteNumber,N'') IS NOT NULL
                                   AND pd.OtaGaleNo=r.GalaOteNumber)
@@ -1831,8 +1964,7 @@ namespace MandaiSystem
                   (
                       SELECT SUM(CASE WHEN pt.Status='Reversal' THEN -pt.Amount ELSE pt.Amount END) AS Amount
                       FROM dbo.Payment pt
-                      WHERE (pt.ReceiptId=r.ReceiptId OR pt.TransactionReference=r.ReceiptNumber)
-                        AND pt.RecordType='PaymentTransaction'
+                      WHERE pt.ReceiptId=r.ReceiptId AND pt.RecordType='PaymentTransaction'
                         AND pt.Status IN ('Success','Reversal')
                   ) transactionPayments
                   OUTER APPLY
@@ -1898,8 +2030,7 @@ namespace MandaiSystem
                   (
                       SELECT SUM(CASE WHEN pt.Status='Reversal' THEN -pt.Amount ELSE pt.Amount END) AS Amount
                       FROM dbo.Payment pt
-                      WHERE (pt.ReceiptId=r.ReceiptId OR pt.TransactionReference=r.ReceiptNumber)
-                        AND pt.RecordType='PaymentTransaction'
+                      WHERE pt.ReceiptId=r.ReceiptId AND pt.RecordType='PaymentTransaction'
                         AND pt.Status IN ('Success','Reversal')
                   ) transactionPayments
                   OUTER APPLY
@@ -2149,10 +2280,9 @@ namespace MandaiSystem
             bool isHawker = key == "hawker";
             if (isHawker)
             {
-                if (tr["FixedBaseAmount"] == DBNull.Value ||
-                    Convert.ToDecimal(tr["FixedBaseAmount"]) <= 0m)
-                { lblMessage.Text = "The Hawker amount has not been configured."; return; }
-                baseAmount = Convert.ToDecimal(tr["FixedBaseAmount"]);
+                baseAmount = HawkerFixedAmount;
+                txtBaseAmount.Text = HawkerFixedAmount.ToString("0.00", CultureInfo.InvariantCulture);
+                txtBaseAmount.ReadOnly = true;
             }
             else if (!TryParseBaseAmount(txtBaseAmount.Text, out baseAmount) ||
                 baseAmount <= 0 || decimal.Round(baseAmount, 2) != baseAmount)
@@ -2163,14 +2293,6 @@ namespace MandaiSystem
             if (string.IsNullOrWhiteSpace(txtCustomer.Text)) { lblMessage.Text = "Customer name is required."; return; }
             if (string.IsNullOrWhiteSpace(txtProperty.Text) && !isPheriParvana)
             { lblMessage.Text = "Enter " + GetPropertyFieldLabel(); return; }
-            if (IsMarket2SourceType(key) &&
-                string.IsNullOrWhiteSpace(txtCustomerPtn.Text))
-            {
-                lblMessage.CssClass = "error";
-                lblMessage.Text = "Enter the PTN Number to verify the source category and market before creating this receipt.";
-                return;
-            }
-
             string ptnSourceType = null;
             if (!string.IsNullOrWhiteSpace(txtCustomerPtn.Text))
             {
@@ -2194,31 +2316,13 @@ namespace MandaiSystem
                 int? sourceMarketId = ptnMatches.Columns.Contains("MarketId")
                     ? DbInt(ptnRecord["MarketId"])
                     : null;
-                if (!sourceMarketId.HasValue)
-                {
-                    string mandaiCode = ptnMatches.Columns.Contains("MandaiCode")
-                        ? DbText(ptnRecord["MandaiCode"])
-                        : null;
-                    lblMessage.CssClass = "error";
-                    lblMessage.Text = string.IsNullOrWhiteSpace(mandaiCode)
-                        ? "The PTN has no active market mapping."
-                        : "Mandai Code " + System.Web.HttpUtility.HtmlEncode(mandaiCode) +
-                          " does not map to an active Market ID.";
-                    return;
-                }
-                if (sourceMarketId.Value != marketId)
+                if (sourceMarketId.HasValue && sourceMarketId.Value != marketId)
                 {
                     lblMessage.CssClass = "error";
                     lblMessage.Text = "The selected market does not match the PTN's mapped market.";
                     return;
                 }
-                if (!string.Equals(key, ptnSourceType, StringComparison.OrdinalIgnoreCase))
-                {
-                    lblMessage.CssClass = "error";
-                    lblMessage.Text = "Receipt type must match the source classification detected for this PTN.";
-                    return;
-                }
-                if (!Security.CanAccessMarket(sourceMarketId.Value))
+                if (sourceMarketId.HasValue && !Security.CanAccessMarket(sourceMarketId.Value))
                 {
                     lblMessage.CssClass = "error";
                     lblMessage.Text = "You are not authorized to create a receipt for this PTN's market.";
@@ -2256,11 +2360,19 @@ namespace MandaiSystem
             }
             else if (key == "ota" || key == "gale" || key == "khulijaga")
             {
-                string sourceType = string.IsNullOrWhiteSpace(ptnSourceType)
-                    ? (key == "ota" ? "Ota" : key == "khulijaga" ? "Khulijaga" : "Gale")
-                    : ptnSourceType;
+                string sourceType = key == "ota" ? "Ota" :
+                    key == "khulijaga" ? "Khulijaga" : "Gale";
+                string rateLookupError;
                 Market2Rate market2Rate = LoadMarket2Rate(
-                    txtCustomerPtn.Text.Trim(), sourceType, txtProperty.Text.Trim());
+                    txtCustomerPtn.Text.Trim(), sourceType, txtProperty.Text.Trim(),
+                    out rateLookupError);
+                if (key != "khulijaga" &&
+                    (market2Rate == null || !market2Rate.CurrentRent.HasValue ||
+                     market2Rate.CurrentRent.Value <= 0m))
+                {
+                    ShowOtaGaleRateLookupMessage(rateLookupError, typeName);
+                    return;
+                }
                 if (market2Rate != null && market2Rate.CurrentRent.HasValue &&
                     market2Rate.CurrentRent.Value > 0m &&
                     market2Rate.CurrentRent.Value != baseAmount)
@@ -2351,10 +2463,14 @@ namespace MandaiSystem
                 lblMessage.Text = targetError;
                 return;
             }
-            FinancialSummary previousSummary = existingCustomerId.HasValue && existingPropertyId.HasValue
-                ? ReadFinancialSummary(marketId, existingCustomerId, existingPropertyId,
-                    txtCustomerPtn.Text.Trim())
-                : ReadFinancialSummary(marketId, null, null, txtCustomerPtn.Text.Trim());
+            FinancialSummary previousSummary;
+            if (isHawker)
+                previousSummary = new FinancialSummary();
+            else if (existingCustomerId.HasValue && existingPropertyId.HasValue)
+                previousSummary = ReadFinancialSummary(marketId, existingCustomerId, existingPropertyId,
+                    txtCustomerPtn.Text.Trim());
+            else
+                previousSummary = ReadFinancialSummary(marketId, null, null, txtCustomerPtn.Text.Trim());
             SetFinancialSummary(previousSummary, currentAmount);
             decimal previousOutstandingAmount = previousSummary.PreviousOutstandingAmount;
             decimal total = currentAmount + previousOutstandingAmount;
@@ -2659,7 +2775,7 @@ namespace MandaiSystem
                             throw new InvalidOperationException(
                                 "The linked Gale property has an invalid GSTIN. Correct the master record before creating this receipt.");
                     }
-                    previousSummary = isPheriParvana
+                    previousSummary = isPheriParvana || isHawker
                         ? new FinancialSummary()
                         : ReadFinancialSummary(connection, transaction, marketId,
                             customerId, propertyId, txtCustomerPtn.Text.Trim());
@@ -3066,7 +3182,8 @@ namespace MandaiSystem
                 AppendReceiptDetail(html, "CGST", "₹" + cgst.ToString("N2"), true);
                 AppendReceiptDetail(html, "SGST", "₹" + sgst.ToString("N2"), true);
             }
-            AppendReceiptDetail(html, "Fee", "₹" + fee.ToString("N2"), true);
+            if (!isHawker)
+                AppendReceiptDetail(html, "Fee", "₹" + fee.ToString("N2"), true);
             AppendReceiptDetail(html, "Current amount", "₹" + currentAmount.ToString("N2"), true);
             html.Append("<div class=\"receipt-detail-row receipt-total\"><dt>Total payable</dt><dd>₹")
                 .Append(total.ToString("N2"))
@@ -3242,13 +3359,10 @@ namespace MandaiSystem
             txtCustomerPtn.Text = receipt.PTNNumber ?? "";
             txtGaleNumber.Text = receipt.GaleNumber ?? "";
             txtCustomerBusinessType.Text = receipt.CustomerBusinessType ?? "";
+            ltRecordSheet.Text = "";
             bool isGale = string.Equals(receipt.TypeName, "Gale", StringComparison.OrdinalIgnoreCase);
             pnlRecordType.Visible = isGale;
             ltRecordType.Text = isGale ? "Gale" : "";
-            DisplayGalePropertyInformation(
-                isGale ? receipt.GaleProperty : null,
-                isGale && receipt.GaleProperty == null,
-                null);
             hfCustomerId.Value = receipt.CustomerId.HasValue
                 ? receipt.CustomerId.Value.ToString(CultureInfo.InvariantCulture)
                 : "";

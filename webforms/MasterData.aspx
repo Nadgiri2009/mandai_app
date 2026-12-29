@@ -7,7 +7,7 @@
             <asp:ListItem Text="Peth Master" Value="Peth" />
             <asp:ListItem Text="Gale Customer Master" Value="Gale" />
             <asp:ListItem Text="Ota Customer Master" Value="Ota" />
-            <asp:ListItem Text="Market-2 Workbook Data" Value="Market2" />
+            <asp:ListItem Text="Excel Data Management" Value="Market2" />
             <asp:ListItem Text="Zone Master" Value="Zone" />
         </asp:DropDownList>
     </div>
@@ -145,7 +145,6 @@
         </asp:Panel>
         <asp:FileUpload runat="server" ID="fuCustomer" accept=".xlsx" />
         <asp:Button runat="server" ID="btnPreviewCustomer" CssClass="button" Text="Preview Excel" OnClick="btnPreviewCustomer_Click" />
-        <asp:Button runat="server" ID="btnImportInitialCustomer" CssClass="button secondary" Text="Import supplied workbook" OnClick="btnImportInitialCustomer_Click" />
         <asp:Button runat="server" ID="btnExportCustomer" CssClass="button secondary" Text="Export Excel" OnClick="btnExportCustomer_Click" />
         <asp:Label runat="server" ID="lblCustomerPreview" CssClass="success" />
         <asp:GridView runat="server" ID="gvCustomerPreview" AutoGenerateColumns="false" CssClass="table-wrap">
@@ -222,10 +221,11 @@
     </asp:Panel>
 
     <asp:Panel runat="server" ID="pnlMarket2" Visible="false" CssClass="card">
-        <h2>Market-2 Workbook Data</h2>
+        <h2>Excel Data Management</h2>
         <p class="muted">
-            Market-2 source records stay in the import staging tables. A PTN is available for receipt
-            lookup only after its Mandai code has an audited, active-market mapping.
+            Uploaded Market-2 rows are managed in the backend. Source codes are preserved; an optional
+            market mapping may preselect a market, otherwise receipt operators choose an authorized market.
+            Upload a workbook to preview it, or leave the upload empty to use the bundled workbook.
         </p>
         <asp:FileUpload runat="server" ID="fuMarket2" accept=".xlsx" />
         <asp:Button runat="server" ID="btnPreviewMarket2" CssClass="button" Text="Preview Market-2 Excel" OnClick="btnPreviewMarket2_Click" />
@@ -234,7 +234,7 @@
             <Columns>
                 <asp:BoundField DataField="SourceSheet" HeaderText="Sheet" />
                 <asp:BoundField DataField="ExcelRow" HeaderText="Excel Row" />
-                <asp:BoundField DataField="RecordKind" HeaderText="Record Type" />
+                <asp:BoundField DataField="RecordKind" HeaderText="Receipt Type" />
                 <asp:BoundField DataField="MandaiCode" HeaderText="Mandai Code" />
                 <asp:BoundField DataField="GalaOteNumber" HeaderText="Gala/Ota Number" />
                 <asp:BoundField DataField="PTNNumber" HeaderText="PTN" />
@@ -251,15 +251,52 @@
         <asp:Button runat="server" ID="btnCommitMarket2" CssClass="button" Text="Confirm Market-2 Import" Visible="false" OnClick="btnCommitMarket2_Click" />
         <asp:Button runat="server" ID="btnCancelMarket2" CssClass="button secondary" Text="Cancel" Visible="false" OnClick="btnCancelMarket2_Click" />
 
+        <asp:Panel runat="server" ID="pnlMarket2RecordEdit" Visible="false" CssClass="card">
+            <h3><asp:Literal runat="server" ID="ltMarket2RecordFormTitle" Text="Add backend record" /></h3>
+            <asp:HiddenField runat="server" ID="hfMarket2StagingId" />
+            <div class="grid">
+                <div class="field"><label>Source type</label><asp:DropDownList runat="server" ID="ddlManagedMarket2Type" CssClass="select"><asp:ListItem Text="Select type..." Value="" /><asp:ListItem Text="Gale" Value="Gale" /><asp:ListItem Text="Ota" Value="Ota" /><asp:ListItem Text="Khulijaga" Value="Khulijaga" /></asp:DropDownList></div>
+                <div class="field"><label>Source Mandai Code (preserved)</label><asp:TextBox runat="server" ID="txtManagedMarket2Code" CssClass="input" ReadOnly="true" /></div>
+                <div class="field"><label>PTN Number</label><asp:TextBox runat="server" ID="txtManagedMarket2Ptn" CssClass="input" MaxLength="30" /></div>
+                <div class="field"><label>Gale/Ota Number</label><asp:TextBox runat="server" ID="txtManagedMarket2Number" CssClass="input" MaxLength="30" /></div>
+                <div class="field"><label>First Name (Marathi)</label><asp:TextBox runat="server" ID="txtManagedMarket2FirstName" CssClass="input" MaxLength="150" /></div>
+                <div class="field"><label>Middle Name (Marathi)</label><asp:TextBox runat="server" ID="txtManagedMarket2MiddleName" CssClass="input" MaxLength="150" /></div>
+                <div class="field"><label>Last Name (Marathi)</label><asp:TextBox runat="server" ID="txtManagedMarket2LastName" CssClass="input" MaxLength="150" /></div>
+                <div class="field"><label>Business Type</label><asp:TextBox runat="server" ID="txtManagedMarket2BusinessType" CssClass="input" MaxLength="150" /></div>
+                <div class="field"><label>Mobile Number</label><asp:TextBox runat="server" ID="txtManagedMarket2Mobile" CssClass="input" MaxLength="10" /></div>
+                <div class="field"><label>Monthly Rent</label><asp:TextBox runat="server" ID="txtManagedMarket2MonthlyRent" CssClass="input" /></div>
+                <div class="field"><label>Previous Rent</label><asp:TextBox runat="server" ID="txtManagedMarket2PreviousRent" CssClass="input" /></div>
+                <div class="field"><label>Previous CST</label><asp:TextBox runat="server" ID="txtManagedMarket2PreviousCst" CssClass="input" /></div>
+                <div class="field"><label>Previous GST</label><asp:TextBox runat="server" ID="txtManagedMarket2PreviousGst" CssClass="input" /></div>
+                <div class="field"><label>Previous Parvana Fee</label><asp:TextBox runat="server" ID="txtManagedMarket2PreviousFee" CssClass="input" /></div>
+                <div class="field"><label>Previous Sevakar</label><asp:TextBox runat="server" ID="txtManagedMarket2PreviousSevakar" CssClass="input" /></div>
+                <div class="field"><label>Current Rent</label><asp:TextBox runat="server" ID="txtManagedMarket2CurrentRent" CssClass="input" /></div>
+                <div class="field"><label>Current CST</label><asp:TextBox runat="server" ID="txtManagedMarket2CurrentCst" CssClass="input" /></div>
+                <div class="field"><label>Current GST</label><asp:TextBox runat="server" ID="txtManagedMarket2CurrentGst" CssClass="input" /></div>
+                <div class="field"><label>Current Parvana Fee</label><asp:TextBox runat="server" ID="txtManagedMarket2CurrentFee" CssClass="input" /></div>
+                <div class="field"><label>Current Sevakar</label><asp:TextBox runat="server" ID="txtManagedMarket2CurrentSevakar" CssClass="input" /></div>
+                <div class="field"><label>Current Total</label><asp:TextBox runat="server" ID="txtManagedMarket2CurrentTotal" CssClass="input" /></div>
+                <div class="field"><label>Previous Total</label><asp:TextBox runat="server" ID="txtManagedMarket2PreviousTotal" CssClass="input" /></div>
+                <div class="field"><label>Gala Area</label><asp:TextBox runat="server" ID="txtManagedMarket2Area" CssClass="input" /></div>
+                <div class="field"><label>Gala Area Unit</label><asp:TextBox runat="server" ID="txtManagedMarket2AreaUnit" CssClass="input" MaxLength="40" /></div>
+            </div>
+            <asp:Button runat="server" ID="btnSaveMarket2Record" CssClass="button" Text="Save record" OnClick="btnSaveMarket2Record_Click" />
+            <asp:Button runat="server" ID="btnCancelMarket2Record" CssClass="button secondary" Text="Cancel" OnClick="btnCancelMarket2Record_Click" />
+        </asp:Panel>
+
         <h3>Current backend records</h3>
         <div class="toolbar">
-            <asp:TextBox runat="server" ID="txtMarket2Search" CssClass="input" Placeholder="Search PTN, market code, number, or name" />
+            <asp:TextBox runat="server" ID="txtMarket2Search" CssClass="input" MaxLength="200" Placeholder="Search source code, PTN, Gale/Ota number, name, mobile, or data" />
             <asp:Button runat="server" ID="btnSearchMarket2" CssClass="button secondary" Text="Search" OnClick="btnSearchMarket2_Click" />
+            <asp:Button runat="server" ID="btnClearMarket2Search" CssClass="button secondary" Text="Clear search" OnClick="btnClearMarket2Search_Click" />
+            <asp:Button runat="server" ID="btnAddMarket2Record" CssClass="button" Text="Add record" OnClick="btnAddMarket2Record_Click" />
             <asp:Button runat="server" ID="btnExportMarket2" CssClass="button secondary" Text="Export all imported data" OnClick="btnExportMarket2_Click" />
+            <asp:Button runat="server" ID="btnExportMarket2Pdf" CssClass="button secondary" Text="Export PDF report" OnClick="btnExportMarket2Pdf_Click" />
         </div>
         <asp:Label runat="server" ID="lblMarket2PageInfo" CssClass="muted" />
         <asp:GridView runat="server" ID="gvMarket2Records" AllowPaging="true" PageSize="10" AutoGenerateColumns="false"
-            CssClass="table-wrap" OnPageIndexChanging="gvMarket2Records_PageIndexChanging">
+            DataKeyNames="StagingId" CssClass="table-wrap" OnPageIndexChanging="gvMarket2Records_PageIndexChanging"
+            OnRowCommand="gvMarket2Records_RowCommand">
             <Columns>
                 <asp:BoundField DataField="SourceSheet" HeaderText="Sheet" />
                 <asp:BoundField DataField="ExcelRowNumber" HeaderText="Excel Row" />
@@ -271,12 +308,23 @@
                 <asp:BoundField DataField="PTNNumber" HeaderText="PTN" />
                 <asp:BoundField DataField="FirstNameMr" HeaderText="First Name (Marathi)" />
                 <asp:BoundField DataField="BusinessType" HeaderText="Business Type" />
+                <asp:BoundField DataField="MobileNumber" HeaderText="Mobile" />
                 <asp:BoundField DataField="MandaiMatchStatus" HeaderText="Mandai Match" />
                 <asp:BoundField DataField="MatchedFirstNameMr" HeaderText="Matched Mandai First Name" />
                 <asp:BoundField DataField="MatchedBusinessType" HeaderText="Matched Mandai Business" />
                 <asp:BoundField DataField="PreviousTotal" HeaderText="Previous Total" DataFormatString="{0:N2}" />
                 <asp:BoundField DataField="CurrentTotal" HeaderText="Current Total" DataFormatString="{0:N2}" />
                 <asp:BoundField DataField="GalaArea" HeaderText="Area" DataFormatString="{0:N2}" />
+                <asp:TemplateField HeaderText="Actions">
+                    <ItemTemplate>
+                        <asp:LinkButton runat="server" CommandName="EditMarket2Record"
+                            CommandArgument='<%# Eval("StagingId") %>' CssClass="button secondary"
+                            Text="Edit" />
+                        <asp:LinkButton runat="server" CommandName="DeleteMarket2Record"
+                            CommandArgument='<%# Eval("StagingId") %>' CssClass="button secondary"
+                            Text="Delete" OnClientClick="return confirm('Remove this record from active backend and receipt searches? Its source and audit history will be retained.');" />
+                    </ItemTemplate>
+                </asp:TemplateField>
             </Columns>
             <EmptyDataTemplate>No Market-2 records have been imported.</EmptyDataTemplate>
         </asp:GridView>
@@ -284,9 +332,9 @@
         <asp:Panel runat="server" ID="pnlMarket2MappingAdmin" Visible="false" CssClass="card">
             <h3>Verified source-code to market mapping</h3>
             <p class="muted">
-                Choose the correct active market only when supported by an authorized business decision.
-                Numeric equality with an internal Market ID is not treated as proof. Every change is audited
-                and re-applied to matching staged rows without changing the original Excel fields.
+                Optional mappings may preselect a receipt market for source codes. They are not required
+                for data lookup or receipt creation. Numeric equality with an internal Market ID is not
+                treated as proof; changes are audited and original source codes remain unchanged.
             </p>
             <asp:Label runat="server" ID="lblMarket2Reconciliation" CssClass="muted" />
             <asp:GridView runat="server" ID="gvMarket2Mappings" AutoGenerateColumns="false"

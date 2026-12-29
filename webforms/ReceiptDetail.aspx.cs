@@ -179,7 +179,8 @@ namespace MandaiSystem
                 AppendAmountRow(details, "CGST", r["CGSTAmount"]);
                 AppendAmountRow(details, "SGST", r["SGSTAmount"]);
             }
-            AppendAmountRow(details, "Parvana fee", r["ParvanaFeeAmount"]);
+            if (!string.Equals(typeName, "Hawker", StringComparison.OrdinalIgnoreCase))
+                AppendAmountRow(details, "Parvana fee", r["ParvanaFeeAmount"]);
             AppendAmountRow(details, "Current amount", r["CurrentAmount"]);
             AppendAmountRow(details, "Amount received this transaction", r["AmountReceived"]);
             details.Append("<div class=\"receipt-total\"><span>Total amount payable</span><strong>&#8377;")

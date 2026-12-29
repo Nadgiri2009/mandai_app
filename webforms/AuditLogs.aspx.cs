@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Data;
 using System.Data.SqlClient;
 using System.Globalization;
@@ -26,6 +27,9 @@ namespace MandaiSystem
             if (!IsPostBack)
             {
                 LoadFilterOptions();
+                LoadReceiptActivityFilterOptions();
+                txtReceiptTo.Text = DateTime.Today.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
+                txtReceiptFrom.Text = DateTime.Today.AddDays(-30).ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
                 LoadLogs();
             }
         }
@@ -64,6 +68,256 @@ namespace MandaiSystem
                 "WHERE NULLIF(LTRIM(RTRIM(" + columnName + ")),N'') IS NOT NULL ORDER BY " + columnName;
             foreach (DataRow row in Database.Table(sql).Rows)
                 list.Items.Add(new ListItem(Convert.ToString(row[0]), Convert.ToString(row[0])));
+        }
+
+        void LoadReceiptActivityFilterOptions()
+        {
+            BindMultiSelect(lstReceiptEmployees,
+                @"SELECT DISTINCT u.UserId, u.FullName
+                  FROM dbo.New_Receipts r
+                  INNER JOIN dbo.Users u ON u.UserId=r.EmployeeUserId
+                  WHERE r.IsDeleted=0 ORDER BY u.FullName",
+                "UserId", "FullName");
+            BindMultiSelect(lstReceiptMarkets,
+                @"SELECT DISTINCT m.MarketId,m.MarketName
+                  FROM dbo.New_Receipts r
+                  INNER JOIN dbo.Markets m ON m.MarketId=r.MarketId
+                  WHERE r.IsDeleted=0 ORDER BY m.MarketName",
+                "MarketId", "MarketName");
+            BindMultiSelect(lstReceiptTypes,
+                @"SELECT DISTINCT rt.ReceiptTypeId,rt.TypeName
+                  FROM dbo.New_Receipts r
+                  INNER JOIN dbo.ReceiptTypes rt ON rt.ReceiptTypeId=r.ReceiptTypeId
+                  WHERE r.IsDeleted=0 ORDER BY rt.TypeName",
+                "ReceiptTypeId", "TypeName");
+            BindMultiSelect(lstReceiptModes,
+                @"SELECT DISTINCT PaymentMode,
+                         CASE WHEN PaymentMode='Cash' THEN 'Cash'
+                              ELSE 'Online - ' + PaymentMode END AS DisplayName
+                  FROM dbo.New_Receipts
+                  WHERE IsDeleted=0 AND NULLIF(LTRIM(RTRIM(PaymentMode)),'') IS NOT NULL
+                  ORDER BY DisplayName",
+                "PaymentMode", "DisplayName");
+            BindMultiSelect(lstReceiptStatuses,
+                @"SELECT DISTINCT Status,Status AS DisplayName
+                  FROM dbo.New_Receipts
+                  WHERE IsDeleted=0 AND NULLIF(LTRIM(RTRIM(Status)),'') IS NOT NULL
+                  ORDER BY DisplayName",
+                "Status", "DisplayName");
+        }
+
+        static void BindMultiSelect(ListBox list, string sql, string valueField, string textField)
+        {
+            list.DataSource = Database.Table(sql);
+            list.DataValueField = valueField;
+            list.DataTextField = textField;
+            list.DataBind();
+        }
+
+        bool TryBuildReceiptActivityQuery(
+            out string sql, out List<SqlParameter> parameters, out string error)
+        {
+            sql = null;
+            parameters = new List<SqlParameter>();
+            error = null;
+            DateTime from = DateTime.MinValue;
+            DateTime to = DateTime.MinValue;
+            if (!string.IsNullOrWhiteSpace(txtReceiptFrom.Text) &&
+                !DateTime.TryParseExact(txtReceiptFrom.Text, "yyyy-MM-dd",
+                    CultureInfo.InvariantCulture, DateTimeStyles.None, out from))
+            {
+                error = "Select a valid receipt start date.";
+                return false;
+            }
+            if (!string.IsNullOrWhiteSpace(txtReceiptTo.Text) &&
+                !DateTime.TryParseExact(txtReceiptTo.Text, "yyyy-MM-dd",
+                    CultureInfo.InvariantCulture, DateTimeStyles.None, out to))
+            {
+                error = "Select a valid receipt end date.";
+                return false;
+            }
+            if (!string.IsNullOrWhiteSpace(txtReceiptFrom.Text) &&
+                !string.IsNullOrWhiteSpace(txtReceiptTo.Text) && from > to)
+            {
+                error = "Receipt start date must not be after the end date.";
+                return false;
+            }
+
+            string where = " WHERE r.IsDeleted=0";
+            if (!string.IsNullOrWhiteSpace(txtReceiptFrom.Text))
+            {
+                where += " AND r.IssueDate>=@ReceiptFrom";
+                parameters.Add(new SqlParameter("@ReceiptFrom", from));
+            }
+            if (!string.IsNullOrWhiteSpace(txtReceiptTo.Text))
+            {
+                where += " AND r.IssueDate<@ReceiptTo";
+                parameters.Add(new SqlParameter("@ReceiptTo", to.AddDays(1)));
+            }
+
+            AppendMultiSelectFilter(lstReceiptEmployees, "r.EmployeeUserId", "@Employee",
+                true, ref where, parameters);
+            AppendMultiSelectFilter(lstReceiptMarkets, "r.MarketId", "@Market",
+                true, ref where, parameters);
+            AppendMultiSelectFilter(lstReceiptTypes, "r.ReceiptTypeId", "@ReceiptType",
+                true, ref where, parameters);
+            AppendMultiSelectFilter(lstReceiptModes, "r.PaymentMode", "@PaymentMode",
+                false, ref where, parameters);
+            AppendMultiSelectFilter(lstReceiptStatuses, "r.Status", "@ReceiptStatus",
+                false, ref where, parameters);
+
+            sql = @"SELECT u.FullName AS EmployeeName,u.UserId AS EmployeeUserId,
+                           m.MarketName,rt.TypeName AS ReceiptType,
+                           r.PaymentMode,r.Status AS ReceiptStatus,COUNT_BIG(*) AS ReceiptCount,
+                           SUM(r.TotalAmount) AS TotalAmount,
+                           SUM(COALESCE(r.AmountReceived,0)) AS AmountReceived,
+                           SUM(COALESCE(r.RemainingPendingAmount,0)) AS OutstandingAmount
+                    FROM dbo.New_Receipts r
+                    INNER JOIN dbo.Users u ON u.UserId=r.EmployeeUserId
+                    INNER JOIN dbo.Markets m ON m.MarketId=r.MarketId
+                    INNER JOIN dbo.ReceiptTypes rt ON rt.ReceiptTypeId=r.ReceiptTypeId" +
+                    where +
+                    @" GROUP BY u.FullName,u.UserId,m.MarketName,rt.TypeName,r.PaymentMode,r.Status
+                       ORDER BY u.FullName,u.UserId,m.MarketName,rt.TypeName,r.PaymentMode,r.Status";
+            return true;
+        }
+
+        static void AppendMultiSelectFilter(ListBox list, string column, string parameterPrefix,
+            bool integerValues, ref string where, List<SqlParameter> parameters)
+        {
+            var names = new List<string>();
+            int selectedIndex = 0;
+            foreach (ListItem item in list.Items)
+            {
+                if (!item.Selected) continue;
+                string name = parameterPrefix + selectedIndex.ToString(CultureInfo.InvariantCulture);
+                names.Add(name);
+                if (integerValues)
+                {
+                    int value;
+                    if (!int.TryParse(item.Value, NumberStyles.Integer,
+                        CultureInfo.InvariantCulture, out value))
+                        throw new InvalidOperationException("An audit report filter contains an invalid identifier.");
+                    parameters.Add(new SqlParameter(name, SqlDbType.Int) { Value = value });
+                }
+                else
+                {
+                    parameters.Add(new SqlParameter(name, SqlDbType.VarChar, 50)
+                    {
+                        Value = item.Value
+                    });
+                }
+                selectedIndex++;
+            }
+            if (names.Count > 0)
+                where += " AND " + column + " IN (" + string.Join(",", names) + ")";
+        }
+
+        protected void btnRunReceiptActivity_Click(object sender, EventArgs e)
+        {
+            if (!Security.CanViewAudit()) return;
+            ShowReceiptActivity();
+        }
+
+        void ShowReceiptActivity()
+        {
+            string sql;
+            string error;
+            List<SqlParameter> parameters;
+            if (!TryBuildReceiptActivityQuery(out sql, out parameters, out error))
+            {
+                lblReceiptActivityMessage.CssClass = "error";
+                lblReceiptActivityMessage.Text = error;
+                gvReceiptActivity.DataSource = null;
+                gvReceiptActivity.DataBind();
+                return;
+            }
+            DataTable rows = Database.Table(sql, parameters.ToArray());
+            gvReceiptActivity.DataSource = rows;
+            gvReceiptActivity.DataBind();
+            lblReceiptActivityMessage.CssClass = "muted";
+            lblReceiptActivityMessage.Text = rows.Rows.Count.ToString(CultureInfo.InvariantCulture) +
+                " employee / market / type / payment groups.";
+        }
+
+        protected void btnExportReceiptActivityExcel_Click(object sender, EventArgs e)
+        {
+            ExportReceiptActivity(false);
+        }
+
+        protected void btnExportReceiptActivityPdf_Click(object sender, EventArgs e)
+        {
+            ExportReceiptActivity(true);
+        }
+
+        void ExportReceiptActivity(bool asPdf)
+        {
+            if (!Security.CanViewAudit())
+            {
+                Response.StatusCode = 403;
+                return;
+            }
+
+            string sql;
+            string error;
+            List<SqlParameter> parameters;
+            if (!TryBuildReceiptActivityQuery(out sql, out parameters, out error))
+            {
+                lblReceiptActivityMessage.CssClass = "error";
+                lblReceiptActivityMessage.Text = error;
+                return;
+            }
+            DataTable rows = Database.Table(sql, parameters.ToArray());
+            byte[] bytes;
+            string fileName;
+            if (asPdf)
+            {
+                bytes = ReceiptPdfGenerator.GenerateReceiptActivityReport(rows,
+                    txtReceiptFrom.Text, txtReceiptTo.Text);
+                fileName = "Receipt-Activity-Report.pdf";
+                Response.ContentType = "application/pdf";
+            }
+            else
+            {
+                bytes = ExcelMasterService.WriteWorkbook("ReceiptActivity",
+                    new[]
+                    {
+                        "Employee", "Employee ID", "Market", "Receipt Type", "Payment Mode", "Status",
+                        "Receipt Count", "Total Payable", "Amount Received", "Outstanding"
+                    },
+                    new ReceiptActivityDataProvider(rows).GetRows());
+                fileName = "Receipt-Activity-Report.xlsx";
+                Response.ContentType = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet";
+            }
+
+            AuditLogger.Write(Context, "EXPORT", "ReceiptActivity", null,
+                "Filtered receipt activity report exported.", null,
+                new Dictionary<string, object>
+                {
+                    { "fileName", fileName }, { "groupCount", rows.Rows.Count },
+                    { "from", txtReceiptFrom.Text }, { "to", txtReceiptTo.Text }
+                }, true, null);
+            Response.Clear();
+            Response.AddHeader("Content-Disposition", "attachment; filename=" + fileName);
+            Response.BinaryWrite(bytes);
+            Response.Flush();
+            Context.ApplicationInstance.CompleteRequest();
+        }
+
+        sealed class ReceiptActivityDataProvider
+        {
+            readonly DataTable table;
+            public ReceiptActivityDataProvider(DataTable table) { this.table = table; }
+            public IEnumerable<IList<object>> GetRows()
+            {
+                foreach (DataRow row in table.Rows)
+                    yield return new object[]
+                    {
+                        row["EmployeeName"], row["EmployeeUserId"], row["MarketName"], row["ReceiptType"],
+                        row["PaymentMode"], row["ReceiptStatus"], row["ReceiptCount"],
+                        row["TotalAmount"], row["AmountReceived"], row["OutstandingAmount"]
+                    };
+            }
         }
 
         void LoadLogs()
@@ -170,7 +424,7 @@ namespace MandaiSystem
             if (!long.TryParse(Convert.ToString(e.CommandArgument), out auditLogId)) return;
             DataTable rows = Database.Table(
                 @"SELECT a.AuditLogId,COALESCE(a.UserNameSnapshot,u.FullName,N'Unknown') AS UserName,
-                         a.UserRoleSnapshot,a.ModuleName,a.PageName,a.Action,a.EntityType,a.EntityId,
+                         a.EmployeeId,a.UserRoleSnapshot,a.ModuleName,a.PageName,a.Action,a.EntityType,a.EntityId,
                          a.Description,a.Timestamp,a.IPAddress,a.DeviceInfo,a.Success,a.FailureReason,
                          a.BeforeJson,a.AfterJson
                   FROM dbo.AuditLogs a LEFT JOIN dbo.Users u ON u.UserId=a.UserId
