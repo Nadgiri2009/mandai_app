@@ -297,7 +297,23 @@ public sealed class CustomerPtnLookupService(SqlDatabase db)
             transaction,
             cancellationToken);
 
-        return masterRows.Concat(identityRows).Concat(market2Rows).ToArray();
+        if (market2Rows.Count > 0)
+        {
+            return market2Rows
+                .DistinctBy(row => new
+                {
+                    row.SourceType,
+                    row.PtnNumber,
+                    row.PropertyNumber,
+                    row.CustomerId,
+                    row.PropertyId,
+                    row.MarketId,
+                    row.MandaiCode
+                })
+                .ToArray();
+        }
+
+        return masterRows.Concat(identityRows).ToArray();
     }
 
     private static bool IsMarket2SourceType(string receiptType) =>
