@@ -393,10 +393,8 @@ class _ReceiptCreateScreenState extends ConsumerState<ReceiptCreateScreen> {
               ? 'Yes'
               : 'No';
           _gstin.text = details.gstin?.trim() ?? '';
-          _bankAccountNumber.text =
-              details.bankAccountNumber?.trim() ?? '';
-          _accountHolderName.text =
-              details.accountHolderName?.trim() ?? '';
+          _bankAccountNumber.text = details.bankAccountNumber?.trim() ?? '';
+          _accountHolderName.text = details.accountHolderName?.trim() ?? '';
           _ifscCode.text = details.ifscCode?.trim() ?? '';
           _branch.text = details.branch?.trim() ?? '';
         });
@@ -1055,7 +1053,14 @@ class _ReceiptCreateScreenState extends ConsumerState<ReceiptCreateScreen> {
                                 labelText: 'Gale Number (where mapped)',
                               ),
                             ),
+                          if (currentType?.isOtaGale == true)
+                            const SizedBox(height: 12),
                           if (currentType?.isOtaGale == true) ...[
+                            const Text(
+                              'GST & Bank Details',
+                              style: TextStyle(fontWeight: FontWeight.w700),
+                            ),
+                            const SizedBox(height: 8),
                             DropdownButtonFormField<String>(
                               key: const Key('receipt-gst-registered'),
                               initialValue: _gstRegistered,
@@ -1076,7 +1081,8 @@ class _ReceiptCreateScreenState extends ConsumerState<ReceiptCreateScreen> {
                                   child: Text('No'),
                                 ),
                               ],
-                              onChanged: _busy ||
+                              onChanged:
+                                  _busy ||
                                       !(session?.user.permissions.contains(
                                             'Property.Sensitive.Manage',
                                           ) ??
@@ -1085,20 +1091,26 @@ class _ReceiptCreateScreenState extends ConsumerState<ReceiptCreateScreen> {
                                   : (value) =>
                                         setState(() => _gstRegistered = value),
                             ),
+                            const SizedBox(height: 12),
                             TextFormField(
                               key: const Key('receipt-gstin'),
                               controller: _gstin,
-                              readOnly: _busy ||
+                              readOnly:
+                                  _busy ||
                                   !(session?.user.permissions.contains(
                                         'Property.Sensitive.Manage',
                                       ) ??
                                       false),
-                              decoration: const InputDecoration(labelText: 'GSTIN'),
+                              decoration: const InputDecoration(
+                                labelText: 'GSTIN',
+                              ),
                             ),
+                            const SizedBox(height: 12),
                             TextFormField(
                               key: const Key('receipt-bank-account'),
                               controller: _bankAccountNumber,
-                              readOnly: _busy ||
+                              readOnly:
+                                  _busy ||
                                   !(session?.user.permissions.contains(
                                         'Property.Sensitive.Manage',
                                       ) ??
@@ -1107,10 +1119,12 @@ class _ReceiptCreateScreenState extends ConsumerState<ReceiptCreateScreen> {
                                 labelText: 'Bank Account Number',
                               ),
                             ),
+                            const SizedBox(height: 12),
                             TextFormField(
                               key: const Key('receipt-account-holder'),
                               controller: _accountHolderName,
-                              readOnly: _busy ||
+                              readOnly:
+                                  _busy ||
                                   !(session?.user.permissions.contains(
                                         'Property.Sensitive.Manage',
                                       ) ??
@@ -1119,10 +1133,12 @@ class _ReceiptCreateScreenState extends ConsumerState<ReceiptCreateScreen> {
                                 labelText: 'Account Holder Name',
                               ),
                             ),
+                            const SizedBox(height: 12),
                             TextFormField(
                               key: const Key('receipt-ifsc-code'),
                               controller: _ifscCode,
-                              readOnly: _busy ||
+                              readOnly:
+                                  _busy ||
                                   !(session?.user.permissions.contains(
                                         'Property.Sensitive.Manage',
                                       ) ??
@@ -1131,15 +1147,19 @@ class _ReceiptCreateScreenState extends ConsumerState<ReceiptCreateScreen> {
                                 labelText: 'IFSC Code',
                               ),
                             ),
+                            const SizedBox(height: 12),
                             TextFormField(
                               key: const Key('receipt-branch'),
                               controller: _branch,
-                              readOnly: _busy ||
+                              readOnly:
+                                  _busy ||
                                   !(session?.user.permissions.contains(
                                         'Property.Sensitive.Manage',
                                       ) ??
                                       false),
-                              decoration: const InputDecoration(labelText: 'Branch'),
+                              decoration: const InputDecoration(
+                                labelText: 'Branch',
+                              ),
                             ),
                           ],
                           if (currentType?.isOtaGale == true)
