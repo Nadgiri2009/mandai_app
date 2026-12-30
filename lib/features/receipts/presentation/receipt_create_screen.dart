@@ -48,6 +48,8 @@ class _ReceiptCreateScreenState extends ConsumerState<ReceiptCreateScreen> {
   final _customerName = TextEditingController();
   final _customerMobile = TextEditingController();
   final _propertyNumber = TextEditingController();
+  final _galeNumber = TextEditingController();
+  final _mappedBusinessType = TextEditingController();
   final _baseAmount = TextEditingController();
   final _address = TextEditingController();
   final _particulars = TextEditingController(text: 'Feri Parvana Fee');
@@ -94,6 +96,8 @@ class _ReceiptCreateScreenState extends ConsumerState<ReceiptCreateScreen> {
     _customerName.dispose();
     _customerMobile.dispose();
     _propertyNumber.dispose();
+    _galeNumber.dispose();
+    _mappedBusinessType.dispose();
     _baseAmount.dispose();
     _address.dispose();
     _particulars.dispose();
@@ -349,6 +353,8 @@ class _ReceiptCreateScreenState extends ConsumerState<ReceiptCreateScreen> {
           _propertyNumber.text = propertyNumber;
         }
         _businessType = businessType;
+        _galeNumber.text = customer.galeNumber?.trim() ?? '';
+        _mappedBusinessType.text = businessType ?? '';
       });
       _loadQuote(types);
     } catch (error) {
@@ -458,6 +464,8 @@ class _ReceiptCreateScreenState extends ConsumerState<ReceiptCreateScreen> {
     setState(() {
       _marketId = marketId;
       _propertyNumber.clear();
+      _galeNumber.clear();
+      _mappedBusinessType.clear();
       _baseAmount.text = selectedType?.isPheriParvana == true
           ? (selectedType!.fixedBaseAmount ?? _defaultPheriBaseAmount)
                 .toStringAsFixed(2)
@@ -486,6 +494,8 @@ class _ReceiptCreateScreenState extends ConsumerState<ReceiptCreateScreen> {
     setState(() {
       _receiptTypeId = receiptTypeId;
       _propertyNumber.clear();
+      _galeNumber.clear();
+      _mappedBusinessType.clear();
       _baseAmount.text = type?.isPheriParvana == true
           ? (type!.fixedBaseAmount ?? _defaultPheriBaseAmount).toStringAsFixed(
               2,
@@ -795,6 +805,8 @@ class _ReceiptCreateScreenState extends ConsumerState<ReceiptCreateScreen> {
                                 _customerName.clear();
                                 _customerMobile.clear();
                                 _propertyNumber.clear();
+                                _galeNumber.clear();
+                                _mappedBusinessType.clear();
                                 _businessType = null;
                                 _quote = null;
                                 _quoteLoading = false;
@@ -971,6 +983,15 @@ class _ReceiptCreateScreenState extends ConsumerState<ReceiptCreateScreen> {
                             ),
                           if (currentType?.isOtaGale == true)
                             TextFormField(
+                              key: const Key('receipt-gale-number'),
+                              controller: _galeNumber,
+                              readOnly: true,
+                              decoration: const InputDecoration(
+                                labelText: 'Gale Number (where mapped)',
+                              ),
+                            ),
+                          if (currentType?.isOtaGale == true)
+                            TextFormField(
                               key: const Key('receipt-property-number'),
                               controller: _propertyNumber,
                               maxLength: 30,
@@ -984,6 +1005,15 @@ class _ReceiptCreateScreenState extends ConsumerState<ReceiptCreateScreen> {
                                   value?.trim().isEmpty ?? true
                                   ? 'Enter the OTA or Gale identification number.'
                                   : null,
+                            ),
+                          if (currentType?.isOtaGale == true)
+                            TextFormField(
+                              key: const Key('receipt-employee-name'),
+                              initialValue: session?.user.fullName ?? '',
+                              readOnly: true,
+                              decoration: const InputDecoration(
+                                labelText: 'Employee Name',
+                              ),
                             ),
                           const SizedBox(height: 12),
                           TextFormField(
@@ -1020,11 +1050,10 @@ class _ReceiptCreateScreenState extends ConsumerState<ReceiptCreateScreen> {
                               return null;
                             },
                           ),
-                          if (_businessType?.isNotEmpty == true &&
-                              currentType?.isOtaGale == true)
+                          if (currentType?.isOtaGale == true)
                             TextFormField(
                               key: const Key('receipt-mapped-business-type'),
-                              initialValue: _businessType,
+                              controller: _mappedBusinessType,
                               readOnly: true,
                               decoration: InputDecoration(
                                 labelText: strings.receiptBusinessType,

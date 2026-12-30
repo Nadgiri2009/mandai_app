@@ -81,6 +81,28 @@ void main() {
     expect(find.text('Vegetables'), findsOneWidget);
     expect(
       tester
+          .widget<TextFormField>(find.byKey(const Key('receipt-gale-number')))
+          .controller!
+          .text,
+      'GALE-17',
+    );
+    expect(
+      tester
+          .widget<TextFormField>(
+            find.byKey(const Key('receipt-mapped-business-type')),
+          )
+          .controller!
+          .text,
+      'Vegetables',
+    );
+    expect(
+      tester
+          .widget<TextFormField>(find.byKey(const Key('receipt-employee-name')))
+          .initialValue,
+      'Test User',
+    );
+    expect(
+      tester
           .widget<TextFormField>(
             find.byKey(const Key('receipt-property-number')),
           )
