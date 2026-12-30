@@ -27,6 +27,12 @@ public sealed record CustomerLookupDto(
     public int IdentityMatchCount { get; init; }
     public bool IsAmbiguous { get; init; }
 }
+public sealed record PropertyDetailsDto(
+    int PropertyId, int MarketId, string OtaGaleNo, string? GaleLocation,
+    string? GaleOwner, string? OwnerAddress, string? OwnerMobileNumber,
+    bool? GstRegistered, string? Gstin, string? BankAccountNumber,
+    string? AccountHolderName, string? IfscCode, string? Branch,
+    string? RentType, decimal? RentAmount);
 public sealed record ReceiptFinancialSummaryDto(
     decimal PreviousAmount, decimal PreviousAmountPaid, decimal PreviousOutstandingBalance,
     decimal CurrentAmount, decimal TotalPayableAmount);
@@ -160,6 +166,18 @@ public sealed record ReceiptDetailDto(long ReceiptId, string ReceiptNumber, Date
     public decimal CurrentAmount { get; init; }
     public decimal AmountReceived { get; init; }
     public decimal RemainingPendingAmount { get; init; }
+    public string? GaleLocation { get; init; }
+    public string? GaleOwner { get; init; }
+    public string? OwnerAddress { get; init; }
+    public string? OwnerMobileNumber { get; init; }
+    public bool? GstRegistered { get; init; }
+    public string? Gstin { get; init; }
+    public string? BankAccountNumber { get; init; }
+    public string? AccountHolderName { get; init; }
+    public string? IfscCode { get; init; }
+    public string? Branch { get; init; }
+    public string? RentType { get; init; }
+    public decimal? RentAmount { get; init; }
 }
 public sealed record CustomerPropertyDto(string OtaGaleNo, string MarketName);
 public sealed record CustomerReceiptDto(long ReceiptId, string ReceiptNumber, DateTime IssueDate,
@@ -184,6 +202,12 @@ public sealed record CreateReceiptRequest(int MarketId, int ReceiptTypeId, strin
 
     /// <summary>The amount paid in this transaction; omitted means full payment.</summary>
     public decimal? AmountReceived { get; init; }
+    public bool? GstRegistered { get; init; }
+    public string? Gstin { get; init; }
+    public string? BankAccountNumber { get; init; }
+    public string? AccountHolderName { get; init; }
+    public string? IfscCode { get; init; }
+    public string? Branch { get; init; }
 }
 public sealed record ReceiptCreatedDto(long ReceiptId, string ReceiptNumber, string FinancialYear,
     decimal BaseAmount, decimal CgstAmount, decimal SgstAmount, decimal ParvanaFeeAmount,

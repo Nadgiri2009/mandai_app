@@ -24,6 +24,14 @@ namespace MandaiSystem
         protected System.Web.UI.WebControls.Literal ltRecordSheet;
         protected System.Web.UI.WebControls.Panel pnlGaleNumber;
         protected System.Web.UI.WebControls.TextBox txtGaleNumber;
+        protected System.Web.UI.WebControls.Panel pnlGstBankDetails;
+        protected System.Web.UI.WebControls.DropDownList ddlGSTRegistered;
+        protected System.Web.UI.WebControls.Panel pnlGSTINField;
+        protected System.Web.UI.WebControls.TextBox txtGSTIN;
+        protected System.Web.UI.WebControls.TextBox txtBankAccountNumber;
+        protected System.Web.UI.WebControls.TextBox txtAccountHolderName;
+        protected System.Web.UI.WebControls.TextBox txtIFSCCode;
+        protected System.Web.UI.WebControls.TextBox txtBranch;
         protected System.Web.UI.WebControls.Panel pnlCustomerBusinessType;
         protected System.Web.UI.WebControls.TextBox txtCustomerBusinessType;
         protected System.Web.UI.WebControls.Literal ltPreviousAmount;

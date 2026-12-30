@@ -148,6 +148,64 @@ public sealed class ApiController(
             : Ok(rows);
     }
 
+    [HttpGet("properties/details")]
+    public async Task<IActionResult> PropertyDetails(
+        [FromQuery] int? propertyId,
+        [FromQuery] int? marketId,
+        [FromQuery] string? sourceNumber,
+        CancellationToken cancellationToken)
+    {
+        if (propertyId is < 1 &&
+            (marketId is < 1 || string.IsNullOrWhiteSpace(sourceNumber)))
+            return BadRequest(new ApiError("invalid_property_details",
+                "Enter a property ID or market and source number."));
+        if (marketId.HasValue &&
+            !await access.CanAccessMarketAsync(User, marketId.Value, cancellationToken))
+            return Forbid();
+        var canViewSensitive = await access.HasPermissionAsync(
+            User, "Property.Sensitive.View", cancellationToken);
+        var rows = await db.QueryAsync<PropertyDetailsDto>(
+            @"SELECT p.PropertyId,p.MarketId,p.OtaGaleNo,p.GaleLocation,p.GaleOwner,
+                     p.OwnerAddress,p.OwnerMobileNumber,p.GSTRegistered,p.GSTIN,
+                     CASE WHEN @CanViewSensitive=1 THEN p.BankAccountNumber ELSE NULL END,
+                     CASE WHEN @CanViewSensitive=1 THEN p.AccountHolderName ELSE NULL END,
+                     CASE WHEN @CanViewSensitive=1 THEN p.IFSCCode ELSE NULL END,
+                     CASE WHEN @CanViewSensitive=1 THEN p.Branch ELSE NULL END,
+                     p.RentType,p.RentAmount
+              FROM dbo.PropertyDetails p
+              WHERE (@PropertyId IS NOT NULL AND p.PropertyId=@PropertyId)
+                 OR (@PropertyId IS NULL AND p.MarketId=@MarketId
+                     AND p.OtaGaleNo=@SourceNumber)",
+            reader => new PropertyDetailsDto(
+                reader.GetInt32(0), reader.GetInt32(1), reader.GetString(2),
+                NullableString(reader, 3), NullableString(reader, 4),
+                NullableString(reader, 5), NullableString(reader, 6),
+                reader.IsDBNull(7) ? null : reader.GetBoolean(7),
+                NullableString(reader, 8), NullableString(reader, 9),
+                NullableString(reader, 10), NullableString(reader, 11),
+                NullableString(reader, 12), NullableString(reader, 13),
+                reader.IsDBNull(14) ? null : reader.GetDecimal(14)),
+            command =>
+            {
+                command.Parameters.Add("@PropertyId", SqlDbType.Int).Value =
+                    (object?)propertyId ?? DBNull.Value;
+                command.Parameters.Add("@MarketId", SqlDbType.Int).Value =
+                    (object?)marketId ?? DBNull.Value;
+                command.Parameters.Add("@SourceNumber", SqlDbType.VarChar, 30).Value =
+                    string.IsNullOrWhiteSpace(sourceNumber)
+                        ? DBNull.Value : sourceNumber.Trim();
+                command.Parameters.Add("@CanViewSensitive", SqlDbType.Bit).Value =
+                    canViewSensitive;
+            }, cancellationToken: cancellationToken);
+        if (rows.Count == 0)
+            return NotFound(new ApiError("property_details_not_found",
+                "No property details were found for this source number."));
+        if (rows[0].MarketId > 0 &&
+            !await access.CanAccessMarketAsync(User, rows[0].MarketId, cancellationToken))
+            return Forbid();
+        return Ok(rows[0]);
+    }
+
     [HttpPost("receipts/quote")]
     [ProducesResponseType(typeof(ReceiptQuoteDto), StatusCodes.Status200OK)]
     public async Task<IActionResult> QuoteReceipt(CreateReceiptRequest request, CancellationToken cancellationToken)
@@ -566,7 +624,11 @@ public sealed class ApiController(
                       COALESCE(r.PreviousAmountPaid,0)+COALESCE(r.PreviousPendingAmount,0),
                       COALESCE(r.PreviousAmountPaid,0),COALESCE(r.PreviousPendingAmount,0),
                       COALESCE(r.CurrentAmount,r.TotalAmount),COALESCE(r.AmountReceived,0),
-                      COALESCE(r.RemainingPendingAmount,0)
+                      COALESCE(r.RemainingPendingAmount,0),
+                      r.GaleLocationSnapshot,r.GaleOwnerSnapshot,r.OwnerAddressSnapshot,
+                      r.OwnerMobileNumberSnapshot,r.GSTRegisteredSnapshot,r.GSTINSnapshot,
+                      r.BankAccountNumberSnapshot,r.AccountHolderNameSnapshot,r.IFSCCodeSnapshot,
+                      r.BranchSnapshot,r.RentTypeSnapshot,r.RentAmountSnapshot
                FROM dbo.New_Receipts r INNER JOIN dbo.Customers c ON c.CustomerId=r.CustomerId
                INNER JOIN dbo.Markets m ON m.MarketId=r.MarketId
                INNER JOIN dbo.ReceiptTypes rt ON rt.ReceiptTypeId=r.ReceiptTypeId
@@ -606,7 +668,19 @@ public sealed class ApiController(
                 PreviousOutstandingBalance = reader.GetDecimal(31),
                 CurrentAmount = reader.GetDecimal(32),
                 AmountReceived = reader.GetDecimal(33),
-                RemainingPendingAmount = reader.GetDecimal(34)
+                RemainingPendingAmount = reader.GetDecimal(34),
+                GaleLocation = NullableString(reader, 35),
+                GaleOwner = NullableString(reader, 36),
+                OwnerAddress = NullableString(reader, 37),
+                OwnerMobileNumber = NullableString(reader, 38),
+                GstRegistered = reader.IsDBNull(39) ? null : reader.GetBoolean(39),
+                Gstin = NullableString(reader, 40),
+                BankAccountNumber = NullableString(reader, 41),
+                AccountHolderName = NullableString(reader, 42),
+                IfscCode = NullableString(reader, 43),
+                Branch = NullableString(reader, 44),
+                RentType = NullableString(reader, 45),
+                RentAmount = reader.IsDBNull(46) ? null : reader.GetDecimal(46)
             },
             command =>
             {
@@ -1267,17 +1341,76 @@ public sealed class ApiController(
             (string.IsNullOrWhiteSpace(paymentId) || string.IsNullOrWhiteSpace(paymentOrderId)))
             throw new InvalidOperationException("The verified Razorpay payment and order identifiers are required.");
         GalePropertySnapshot? galeSnapshot = null;
-        if (typeName.Equals("Gale", StringComparison.OrdinalIgnoreCase))
+        if (typeName.Equals("Gale", StringComparison.OrdinalIgnoreCase) ||
+            typeName.Equals("Ota", StringComparison.OrdinalIgnoreCase))
         {
+            var hasPropertyDetailsUpdate =
+                request.GstRegistered.HasValue ||
+                !string.IsNullOrWhiteSpace(request.Gstin) ||
+                !string.IsNullOrWhiteSpace(request.BankAccountNumber) ||
+                !string.IsNullOrWhiteSpace(request.AccountHolderName) ||
+                !string.IsNullOrWhiteSpace(request.IfscCode) ||
+                !string.IsNullOrWhiteSpace(request.Branch);
+            if (hasPropertyDetailsUpdate &&
+                !await access.HasPermissionAsync(
+                    User, "Property.Sensitive.Manage", cancellationToken))
+                throw new ReceiptValidationException("property_sensitive_manage_forbidden",
+                    "Your role cannot update sensitive Gale property details.");
+            if (hasPropertyDetailsUpdate)
+            {
+                var gstin = request.Gstin?.Trim().ToUpperInvariant();
+                var ifscCode = request.IfscCode?.Trim().ToUpperInvariant();
+                var bankAccountNumber = request.BankAccountNumber?.Trim();
+                if ((request.GstRegistered == true && !IsValidGstin(gstin)) ||
+                    (request.GstRegistered != true && !string.IsNullOrWhiteSpace(gstin)))
+                    throw new ReceiptValidationException("gale_gstin_invalid",
+                        "GSTIN is required when GST Registered is Yes and cannot be stored otherwise.");
+                if (!IsValidIfsc(ifscCode))
+                    throw new ReceiptValidationException("gale_ifsc_invalid",
+                        "Enter a valid 11-character IFSC code, or leave it blank.");
+                if (!IsValidBankAccount(bankAccountNumber))
+                    throw new ReceiptValidationException("gale_bank_account_invalid",
+                        "Enter a valid bank account number, or leave it blank.");
+                await db.ExecuteAsync(
+                    @"UPDATE dbo.PropertyDetails
+                      SET GSTRegistered=@GstRegistered,GSTIN=@Gstin,
+                          BankAccountNumber=@BankAccountNumber,
+                          AccountHolderName=@AccountHolderName,
+                          IFSCCode=@IfscCode,Branch=@Branch
+                      WHERE PropertyId=@PropertyId AND MarketId=@MarketId",
+                    command =>
+                    {
+                        command.Parameters.Add("@GstRegistered", SqlDbType.Bit).Value =
+                            (object?)request.GstRegistered ?? DBNull.Value;
+                        command.Parameters.Add("@Gstin", SqlDbType.VarChar, 15).Value =
+                            string.IsNullOrWhiteSpace(gstin) ? DBNull.Value : gstin;
+                        command.Parameters.Add("@BankAccountNumber", SqlDbType.VarChar, 18).Value =
+                            string.IsNullOrWhiteSpace(bankAccountNumber)
+                                ? DBNull.Value : bankAccountNumber;
+                        command.Parameters.Add("@AccountHolderName", SqlDbType.NVarChar, 150).Value =
+                            string.IsNullOrWhiteSpace(request.AccountHolderName)
+                                ? DBNull.Value : request.AccountHolderName!.Trim();
+                        command.Parameters.Add("@IfscCode", SqlDbType.VarChar, 11).Value =
+                            string.IsNullOrWhiteSpace(ifscCode) ? DBNull.Value : ifscCode;
+                        command.Parameters.Add("@Branch", SqlDbType.NVarChar, 150).Value =
+                            string.IsNullOrWhiteSpace(request.Branch)
+                                ? DBNull.Value : request.Branch!.Trim();
+                        command.Parameters.Add("@PropertyId", SqlDbType.Int).Value = propertyId!.Value;
+                        command.Parameters.Add("@MarketId", SqlDbType.Int).Value = request.MarketId;
+                    }, connection, transaction, cancellationToken);
+            }
             var snapshots = await db.QueryAsync<GalePropertySnapshot>(
                 @"SELECT OtaGaleNo,GaleLocation,GaleOwner,OwnerAddress,OwnerMobileNumber,
-                         GSTRegistered,GSTIN,RentType,RentAmount
+                         GSTRegistered,GSTIN,BankAccountNumber,AccountHolderName,
+                         IFSCCode,Branch,RentType,RentAmount
                   FROM dbo.PropertyDetails WHERE PropertyId=@PropertyId",
                 reader => new GalePropertySnapshot(
                     NullableString(reader, 0), NullableString(reader, 1), NullableString(reader, 2),
                     NullableString(reader, 3), NullableString(reader, 4),
                     reader.IsDBNull(5) ? null : reader.GetBoolean(5), NullableString(reader, 6),
-                    NullableString(reader, 7), reader.IsDBNull(8) ? null : reader.GetDecimal(8)),
+                    NullableString(reader, 7), NullableString(reader, 8),
+                    NullableString(reader, 9), NullableString(reader, 10),
+                    NullableString(reader, 11), reader.IsDBNull(12) ? null : reader.GetDecimal(12)),
                 command => command.Parameters.Add("@PropertyId", SqlDbType.Int).Value = propertyId!.Value,
                 connection, transaction, cancellationToken);
             if (snapshots.Count != 1)
@@ -1331,12 +1464,14 @@ public sealed class ApiController(
                    AmountReceived,RemainingPendingAmount,PethNameSnapshot,Particulars,DetailAmount,MarketLastNumber,
                    GaleNoSnapshot,GaleLocationSnapshot,GaleOwnerSnapshot,OwnerAddressSnapshot,
                    OwnerMobileNumberSnapshot,GSTRegisteredSnapshot,GSTINSnapshot,RentTypeSnapshot,RentAmountSnapshot,
+                   BankAccountNumberSnapshot,AccountHolderNameSnapshot,IFSCCodeSnapshot,BranchSnapshot,
                    IdempotencyKey)
                   OUTPUT INSERTED.ReceiptId
                   VALUES(@Number,@Market,@Type,@Customer,@Property,@User,SYSUTCDATETIME(),@FY,
                    @Base,@OverrideReason,@CGST,@SGST,@Fee,@Total,@Words,@PaymentMode,'Paid',@Permit,@AccountHead,@Address,@Peth,@Zone,
                    @PTN,@PreviousPaid,@Previous,@Current,@TotalPayable,@Received,@Remaining,@PethName,@Particulars,@DetailAmount,@MarketNumber,
                    @GaleNo,@GaleLocation,@GaleOwner,@OwnerAddress,@OwnerMobile,@GstRegistered,@Gstin,@RentType,@RentAmount,
+                   @BankAccountNumber,@AccountHolderName,@IfscCode,@Branch,
                    @IdempotencyKey)",
             command =>
             {
@@ -1400,6 +1535,14 @@ public sealed class ApiController(
                 rentAmount.Precision = 12;
                 rentAmount.Scale = 2;
                 rentAmount.Value = (object?)galeSnapshot?.RentAmount ?? DBNull.Value;
+                command.Parameters.Add("@BankAccountNumber", SqlDbType.VarChar, 18).Value =
+                    (object?)galeSnapshot?.BankAccountNumber ?? DBNull.Value;
+                command.Parameters.Add("@AccountHolderName", SqlDbType.NVarChar, 150).Value =
+                    (object?)galeSnapshot?.AccountHolderName ?? DBNull.Value;
+                command.Parameters.Add("@IfscCode", SqlDbType.VarChar, 11).Value =
+                    (object?)galeSnapshot?.IfscCode ?? DBNull.Value;
+                command.Parameters.Add("@Branch", SqlDbType.NVarChar, 150).Value =
+                    (object?)galeSnapshot?.Branch ?? DBNull.Value;
                 command.Parameters.Add("@IdempotencyKey", SqlDbType.VarChar, 64).Value =
                     (object?)receiptIdempotencyKey ?? DBNull.Value;
             }, connection, transaction, cancellationToken);
@@ -1485,6 +1628,16 @@ public sealed class ApiController(
             value.Trim().ToUpperInvariant(),
             @"^[0-9]{2}[A-Z]{5}[0-9]{4}[A-Z][1-9A-Z]Z[0-9A-Z]$");
 
+    private static bool IsValidIfsc(string? value) =>
+        string.IsNullOrWhiteSpace(value) ||
+        System.Text.RegularExpressions.Regex.IsMatch(
+            value.Trim().ToUpperInvariant(), @"^[A-Z]{4}0[A-Z0-9]{6}$");
+
+    private static bool IsValidBankAccount(string? value) =>
+        string.IsNullOrWhiteSpace(value) ||
+        (value.Trim().Length is >= 6 and <= 18 &&
+         value.Trim().All(char.IsDigit));
+
     private sealed record GalePropertySnapshot(
         string? GaleNo,
         string? GaleLocation,
@@ -1493,6 +1646,10 @@ public sealed class ApiController(
         string? OwnerMobileNumber,
         bool? GstRegistered,
         string? Gstin,
+        string? BankAccountNumber,
+        string? AccountHolderName,
+        string? IfscCode,
+        string? Branch,
         string? RentType,
         decimal? RentAmount);
 

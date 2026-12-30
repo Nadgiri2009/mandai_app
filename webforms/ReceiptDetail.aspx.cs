@@ -53,8 +53,14 @@ namespace MandaiSystem
                          rt.TypeName,p.OtaGaleNo,fp.BusinessType,fp.LicenseValidFrom,fp.LicenseValidTo,
                          pm.PethNameMr,pm.PethNameEn,zm.ZoneName,zm.ZoneNameMr,
                          r.GaleNoSnapshot,r.GaleLocationSnapshot,r.GaleOwnerSnapshot,
-                         r.OwnerAddressSnapshot,r.OwnerMobileNumberSnapshot,r.GSTRegisteredSnapshot,
-                         r.GSTINSnapshot,r.RentTypeSnapshot,r.RentAmountSnapshot,
+                         r.OwnerAddressSnapshot,r.OwnerMobileNumberSnapshot,
+                         COALESCE(r.GSTRegisteredSnapshot,p.GSTRegistered) AS GSTRegisteredSnapshot,
+                         COALESCE(r.GSTINSnapshot,p.GSTIN) AS GSTINSnapshot,
+                         COALESCE(r.BankAccountNumberSnapshot,p.BankAccountNumber) AS BankAccountNumberSnapshot,
+                         COALESCE(r.AccountHolderNameSnapshot,p.AccountHolderName) AS AccountHolderNameSnapshot,
+                         COALESCE(r.IFSCCodeSnapshot,p.IFSCCode) AS IFSCCodeSnapshot,
+                         COALESCE(r.BranchSnapshot,p.Branch) AS BranchSnapshot,
+                         r.RentTypeSnapshot,r.RentAmountSnapshot,
                          transactionDetail.TransactionId,transactionDetail.GatewayPaymentId,
                          transactionDetail.GatewayOrderId
                   FROM New_Receipts r
@@ -141,6 +147,13 @@ namespace MandaiSystem
                 AppendOptionalReceiptRow(details, "Gale Owner", r["GaleOwnerSnapshot"]);
                 AppendOptionalReceiptRow(details, "Owner address", r["OwnerAddressSnapshot"]);
                 AppendOptionalReceiptRow(details, "Owner mobile", r["OwnerMobileNumberSnapshot"]);
+                AppendOptionalReceiptRow(details, "Rent type", r["RentTypeSnapshot"]);
+                if (r["RentAmountSnapshot"] != DBNull.Value)
+                    AppendAmountRow(details, "Applicable rent", r["RentAmountSnapshot"]);
+            }
+            if (string.Equals(typeName, "Gale", StringComparison.OrdinalIgnoreCase) ||
+                string.Equals(typeName, "Ota", StringComparison.OrdinalIgnoreCase))
+            {
                 if (r["GSTRegisteredSnapshot"] != DBNull.Value)
                 {
                     bool gstRegistered = Convert.ToBoolean(r["GSTRegisteredSnapshot"]);
@@ -148,9 +161,12 @@ namespace MandaiSystem
                     if (gstRegistered)
                         AppendOptionalReceiptRow(details, "GSTIN", r["GSTINSnapshot"]);
                 }
-                AppendOptionalReceiptRow(details, "Rent type", r["RentTypeSnapshot"]);
-                if (r["RentAmountSnapshot"] != DBNull.Value)
-                    AppendAmountRow(details, "Applicable rent", r["RentAmountSnapshot"]);
+                AppendOptionalReceiptRow(details, "Bank account number",
+                    r["BankAccountNumberSnapshot"]);
+                AppendOptionalReceiptRow(details, "Account holder name",
+                    r["AccountHolderNameSnapshot"]);
+                AppendOptionalReceiptRow(details, "IFSC code", r["IFSCCodeSnapshot"]);
+                AppendOptionalReceiptRow(details, "Branch", r["BranchSnapshot"]);
             }
             AppendReceiptRow(details, "Payment date", Convert.ToDateTime(r["IssueDate"]).ToString("dd-MM-yyyy"));
             AppendOptionalReceiptRow(details, "Transaction ID",

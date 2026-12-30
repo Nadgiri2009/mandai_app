@@ -151,8 +151,14 @@ namespace MandaiSystem
                          pm.PethNameMr,pm.PethNameEn,zm.ZoneName,zm.ZoneNameMr,
                          fp.LicenseValidFrom,fp.LicenseValidTo,fp.BusinessType,r.ApplicantAddress,
                          r.Particulars AS Particulars,r.GaleNoSnapshot,r.GaleLocationSnapshot,r.GaleOwnerSnapshot,
-                         r.OwnerAddressSnapshot,r.OwnerMobileNumberSnapshot,r.GSTRegisteredSnapshot,
-                         r.GSTINSnapshot,r.RentTypeSnapshot,r.RentAmountSnapshot,
+                         r.OwnerAddressSnapshot,r.OwnerMobileNumberSnapshot,
+                         COALESCE(r.GSTRegisteredSnapshot,p.GSTRegistered) AS GSTRegisteredSnapshot,
+                         COALESCE(r.GSTINSnapshot,p.GSTIN) AS GSTINSnapshot,
+                         COALESCE(r.BankAccountNumberSnapshot,p.BankAccountNumber) AS BankAccountNumberSnapshot,
+                         COALESCE(r.AccountHolderNameSnapshot,p.AccountHolderName) AS AccountHolderNameSnapshot,
+                         COALESCE(r.IFSCCodeSnapshot,p.IFSCCode) AS IFSCCodeSnapshot,
+                         COALESCE(r.BranchSnapshot,p.Branch) AS BranchSnapshot,
+                         r.RentTypeSnapshot,r.RentAmountSnapshot,
                          transactionDetail.TransactionId,transactionDetail.GatewayPaymentId,
                          transactionDetail.GatewayOrderId
                   FROM New_Receipts r

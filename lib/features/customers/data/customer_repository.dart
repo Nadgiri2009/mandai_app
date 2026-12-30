@@ -153,6 +153,63 @@ class CustomerLookup {
   );
 }
 
+class PropertyDetailsLookup {
+  const PropertyDetailsLookup({
+    required this.propertyId,
+    required this.marketId,
+    required this.otaGaleNo,
+    this.galeLocation,
+    this.galeOwner,
+    this.ownerAddress,
+    this.ownerMobileNumber,
+    this.gstRegistered,
+    this.gstin,
+    this.bankAccountNumber,
+    this.accountHolderName,
+    this.ifscCode,
+    this.branch,
+    this.rentType,
+    this.rentAmount,
+  });
+
+  final int propertyId;
+  final int marketId;
+  final String otaGaleNo;
+  final String? galeLocation;
+  final String? galeOwner;
+  final String? ownerAddress;
+  final String? ownerMobileNumber;
+  final bool? gstRegistered;
+  final String? gstin;
+  final String? bankAccountNumber;
+  final String? accountHolderName;
+  final String? ifscCode;
+  final String? branch;
+  final String? rentType;
+  final double? rentAmount;
+
+  factory PropertyDetailsLookup.fromJson(Map<String, dynamic> json) =>
+      PropertyDetailsLookup(
+        propertyId: _requiredInt(json, 'propertyId'),
+        marketId: _requiredInt(json, 'marketId'),
+        otaGaleNo: _requiredString(json, 'otaGaleNo'),
+        galeLocation: _optionalString(json, 'galeLocation'),
+        galeOwner: _optionalString(json, 'galeOwner'),
+        ownerAddress: _optionalString(json, 'ownerAddress'),
+        ownerMobileNumber: _optionalString(json, 'ownerMobileNumber'),
+        gstRegistered: json['gstRegistered'] is bool
+            ? json['gstRegistered'] as bool
+            : null,
+        gstin: _optionalString(json, 'gstin'),
+        bankAccountNumber: _optionalString(json, 'bankAccountNumber'),
+        accountHolderName: _optionalString(json, 'accountHolderName'),
+        ifscCode: _optionalString(json, 'ifscCode'),
+        branch: _optionalString(json, 'branch'),
+        rentType: _optionalString(json, 'rentType'),
+        rentAmount: _optionalDouble(json, 'rentAmount'),
+      );
+}
+
 class CustomerRepository {
   const CustomerRepository(this._apiClient);
 
@@ -245,6 +302,28 @@ class CustomerRepository {
         })
         .toList(growable: false);
   }
+
+  Future<PropertyDetailsLookup> propertyDetails({
+    int? propertyId,
+    int? marketId,
+    String? sourceNumber,
+  }) async {
+    final parameters = <String, dynamic>{};
+    if (propertyId != null) parameters['propertyId'] = propertyId;
+    if (marketId != null) parameters['marketId'] = marketId;
+    if (sourceNumber?.trim().isNotEmpty == true) {
+      parameters['sourceNumber'] = sourceNumber!.trim();
+    }
+    final response = await _apiClient.get<Map<String, dynamic>>(
+      '/api/v1/properties/details',
+      queryParameters: parameters,
+    );
+    final data = response.data;
+    if (data == null) {
+      throw const FormatException('The property details response was empty.');
+    }
+    return PropertyDetailsLookup.fromJson(data);
+  }
 }
 
 List<T> _requiredList<T>(
@@ -290,6 +369,20 @@ int? _optionalInt(Map<String, dynamic> json, String key) {
   final value = json[key];
   if (value == null) return null;
   if (value is int) return value;
+  throw FormatException('The response has an invalid $key.');
+}
+
+String? _optionalString(Map<String, dynamic> json, String key) {
+  final value = json[key];
+  if (value == null) return null;
+  if (value is String) return value;
+  throw FormatException('The response has an invalid $key.');
+}
+
+double? _optionalDouble(Map<String, dynamic> json, String key) {
+  final value = json[key];
+  if (value == null) return null;
+  if (value is num) return value.toDouble();
   throw FormatException('The response has an invalid $key.');
 }
 

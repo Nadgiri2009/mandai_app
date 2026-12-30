@@ -53,6 +53,17 @@
                 <div class="field"><label>Employee</label><asp:TextBox runat="server" ID="txtEmployee" CssClass="input" ReadOnly="true" /></div>
             </div>
         </section>
+        <asp:Panel runat="server" ID="pnlGstBankDetails" Visible="true" CssClass="receipt-form-section">
+            <h2>GST &amp; Bank Details</h2>
+            <div class="grid">
+                <div class="field"><label>GST Registered</label><asp:DropDownList runat="server" ID="ddlGSTRegistered" CssClass="select" onchange="toggleGSTINField()"><asp:ListItem Text="Select..." Value="" /><asp:ListItem Text="Yes" Value="Yes" /><asp:ListItem Text="No" Value="No" /></asp:DropDownList></div>
+                <asp:Panel runat="server" ID="pnlGSTINField" CssClass="field"><asp:Label runat="server" AssociatedControlID="txtGSTIN" Text="GSTIN" /><asp:TextBox runat="server" ID="txtGSTIN" CssClass="input" MaxLength="15" /></asp:Panel>
+                <div class="field"><label>Bank Account Number</label><asp:TextBox runat="server" ID="txtBankAccountNumber" CssClass="input" MaxLength="18" inputmode="numeric" /></div>
+                <div class="field"><label>Account Holder Name</label><asp:TextBox runat="server" ID="txtAccountHolderName" CssClass="input" MaxLength="150" /></div>
+                <div class="field"><label>IFSC Code</label><asp:TextBox runat="server" ID="txtIFSCCode" CssClass="input" MaxLength="11" autocapitalize="characters" /></div>
+                <div class="field"><label>Branch</label><asp:TextBox runat="server" ID="txtBranch" CssClass="input" MaxLength="150" /></div>
+            </div>
+        </asp:Panel>
         <asp:Panel runat="server" ID="pnlFeri" Visible="false" CssClass="card receipt-details-section">
             <h2>Feri Parvana Details</h2>
             <div class="grid">
@@ -164,6 +175,12 @@
         </div>
     </asp:Panel>
     <script type="text/javascript">
+        function toggleGSTINField() {
+            var gst = document.getElementById('<%= ddlGSTRegistered.ClientID %>');
+            var gstin = document.getElementById('<%= pnlGSTINField.ClientID %>');
+            if (gst && gstin) gstin.hidden = gst.value !== 'Yes';
+        }
+        toggleGSTINField();
         (function () {
             var pethSearch = document.getElementById('pethSearch');
             var pethSelect = document.getElementById('<%= ddlPeth.ClientID %>');

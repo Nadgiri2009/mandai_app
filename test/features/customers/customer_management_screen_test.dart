@@ -68,6 +68,13 @@ class _FakeCustomerRepository implements CustomerRepository {
   }) async => const [];
 
   @override
+  Future<PropertyDetailsLookup> propertyDetails({
+    int? propertyId,
+    int? marketId,
+    String? sourceNumber,
+  }) async => throw UnimplementedError();
+
+  @override
   Future<PagedResult<Customer>> searchForManagement(
     String query, {
     int page = 1,

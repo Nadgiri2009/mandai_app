@@ -69,6 +69,14 @@ BEGIN TRY
         ALTER TABLE dbo.New_Receipts ADD GSTRegisteredSnapshot BIT NULL;
     IF COL_LENGTH(N'dbo.New_Receipts', N'GSTINSnapshot') IS NULL
         ALTER TABLE dbo.New_Receipts ADD GSTINSnapshot VARCHAR(15) NULL;
+    IF COL_LENGTH(N'dbo.New_Receipts', N'BankAccountNumberSnapshot') IS NULL
+        ALTER TABLE dbo.New_Receipts ADD BankAccountNumberSnapshot VARCHAR(18) NULL;
+    IF COL_LENGTH(N'dbo.New_Receipts', N'AccountHolderNameSnapshot') IS NULL
+        ALTER TABLE dbo.New_Receipts ADD AccountHolderNameSnapshot NVARCHAR(150) NULL;
+    IF COL_LENGTH(N'dbo.New_Receipts', N'IFSCCodeSnapshot') IS NULL
+        ALTER TABLE dbo.New_Receipts ADD IFSCCodeSnapshot VARCHAR(11) NULL;
+    IF COL_LENGTH(N'dbo.New_Receipts', N'BranchSnapshot') IS NULL
+        ALTER TABLE dbo.New_Receipts ADD BranchSnapshot NVARCHAR(150) NULL;
     IF COL_LENGTH(N'dbo.New_Receipts', N'RentTypeSnapshot') IS NULL
         ALTER TABLE dbo.New_Receipts ADD RentTypeSnapshot VARCHAR(10) NULL;
     IF COL_LENGTH(N'dbo.New_Receipts', N'RentAmountSnapshot') IS NULL

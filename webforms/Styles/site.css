@@ -44,6 +44,7 @@ body { margin:0; font-family:"Segoe UI",Arial,sans-serif; color:#1e293b; backgro
 #lblMessage.success { color:#166534; border-color:#bbf7d0; border-left-color:#16a34a; background:#f0fdf4; }
 #lblMessage.error { color:#9f1239; border-color:#fecdd3; border-left-color:#e11d48; background:#fff1f2; }
 .receipt-payment-field { max-width:320px; margin-top:var(--space-3); }
+#MainContent_pnlGSTINField[hidden] { display:none !important; }
 .receipt-submit-row { margin-top:var(--space-4); }
 .receipt-verification-qr { margin:0 auto 16px; text-align:center; }
 .receipt-verification-image { display:inline-block; width:180px; height:180px; object-fit:contain; }
@@ -142,6 +143,7 @@ table.table-wrap > tbody > tr:last-child > td > table a:hover { background:#f1f5
 .receipt-detail-row { display:grid; grid-template-columns:minmax(105px,.8fr) minmax(0,1.2fr); gap:12px; padding:10px 2px; border-bottom:1px dashed #e2e8f0; }
 .receipt-detail-row dt { margin:0; }
 .receipt-detail-row dd { min-width:0; margin:0; overflow-wrap:anywhere; }
+.receipt-section-heading { grid-column:1/-1; margin:12px 0 4px; padding-top:10px; border-top:1px solid #dbe4ea; color:#334155; font-size:15px; }
 .receipt-detail-row .receipt-money { text-align:right; font-variant-numeric:tabular-nums; }
 .receipt-subvalue { display:block; margin-top:3px; color:#64748b; font-size:12px; }
 .gale-property-admin { margin:10px 0 20px; padding:14px; border:1px solid #e2e8f0; border-radius:5px; background:#f8fafc; }

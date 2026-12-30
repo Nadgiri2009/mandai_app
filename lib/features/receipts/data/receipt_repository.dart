@@ -20,6 +20,12 @@ class ReceiptDraft {
     this.baseAmount,
     this.ptnNumber,
     this.amountReceived,
+    this.gstRegistered,
+    this.gstin,
+    this.bankAccountNumber,
+    this.accountHolderName,
+    this.ifscCode,
+    this.branch,
   });
 
   final int marketId;
@@ -36,6 +42,12 @@ class ReceiptDraft {
   final double? baseAmount;
   final String? ptnNumber;
   final double? amountReceived;
+  final bool? gstRegistered;
+  final String? gstin;
+  final String? bankAccountNumber;
+  final String? accountHolderName;
+  final String? ifscCode;
+  final String? branch;
 
   ReceiptDraft withAmountReceived(double value) => ReceiptDraft(
     marketId: marketId,
@@ -52,6 +64,12 @@ class ReceiptDraft {
     baseAmount: baseAmount,
     ptnNumber: ptnNumber,
     amountReceived: value,
+    gstRegistered: gstRegistered,
+    gstin: gstin,
+    bankAccountNumber: bankAccountNumber,
+    accountHolderName: accountHolderName,
+    ifscCode: ifscCode,
+    branch: branch,
   );
 
   Map<String, dynamic> toJson() => {
@@ -71,6 +89,15 @@ class ReceiptDraft {
     if (ptnNumber != null && ptnNumber!.trim().isNotEmpty)
       'ptnNumber': ptnNumber!.trim(),
     if (amountReceived != null) 'amountReceived': amountReceived,
+    if (gstRegistered != null) 'gstRegistered': gstRegistered,
+    if (gstin != null && gstin!.trim().isNotEmpty) 'gstin': gstin!.trim(),
+    if (bankAccountNumber != null && bankAccountNumber!.trim().isNotEmpty)
+      'bankAccountNumber': bankAccountNumber!.trim(),
+    if (accountHolderName != null && accountHolderName!.trim().isNotEmpty)
+      'accountHolderName': accountHolderName!.trim(),
+    if (ifscCode != null && ifscCode!.trim().isNotEmpty)
+      'ifscCode': ifscCode!.trim(),
+    if (branch != null && branch!.trim().isNotEmpty) 'branch': branch!.trim(),
   };
 }
 
@@ -205,6 +232,18 @@ class ReceiptDetails extends ReceiptListItem {
     this.currentAmount,
     this.amountReceived = 0,
     this.remainingPendingAmount = 0,
+    this.galeLocation,
+    this.galeOwner,
+    this.ownerAddress,
+    this.ownerMobileNumber,
+    this.gstRegistered,
+    this.gstin,
+    this.bankAccountNumber,
+    this.accountHolderName,
+    this.ifscCode,
+    this.branch,
+    this.rentType,
+    this.rentAmount,
   });
 
   final String customerMobile;
@@ -231,6 +270,18 @@ class ReceiptDetails extends ReceiptListItem {
   final double? currentAmount;
   final double amountReceived;
   final double remainingPendingAmount;
+  final String? galeLocation;
+  final String? galeOwner;
+  final String? ownerAddress;
+  final String? ownerMobileNumber;
+  final bool? gstRegistered;
+  final String? gstin;
+  final String? bankAccountNumber;
+  final String? accountHolderName;
+  final String? ifscCode;
+  final String? branch;
+  final String? rentType;
+  final double? rentAmount;
 
   bool get isPheriParvana => isPheriParvanaTypeName(receiptType);
 
@@ -282,6 +333,20 @@ class ReceiptDetails extends ReceiptListItem {
     amountReceived: _optionalDouble(json, 'amountReceived') ?? 0,
     remainingPendingAmount:
         _optionalDouble(json, 'remainingPendingAmount') ?? 0,
+    galeLocation: _optionalString(json, 'galeLocation'),
+    galeOwner: _optionalString(json, 'galeOwner'),
+    ownerAddress: _optionalString(json, 'ownerAddress'),
+    ownerMobileNumber: _optionalString(json, 'ownerMobileNumber'),
+    gstRegistered: json['gstRegistered'] is bool
+        ? json['gstRegistered'] as bool
+        : null,
+    gstin: _optionalString(json, 'gstin'),
+    bankAccountNumber: _optionalString(json, 'bankAccountNumber'),
+    accountHolderName: _optionalString(json, 'accountHolderName'),
+    ifscCode: _optionalString(json, 'ifscCode'),
+    branch: _optionalString(json, 'branch'),
+    rentType: _optionalString(json, 'rentType'),
+    rentAmount: _optionalDouble(json, 'rentAmount'),
   );
 }
 

@@ -293,6 +293,57 @@ class ReceiptDetailsScreen extends ConsumerWidget {
                                 label: 'Particulars',
                                 value: item.particulars!,
                               ),
+                            if (item.galeLocation?.isNotEmpty == true)
+                              _DetailRow(
+                                label: 'Gale location',
+                                value: item.galeLocation!,
+                              ),
+                            if (item.galeOwner?.isNotEmpty == true)
+                              _DetailRow(
+                                label: 'Gale owner',
+                                value: item.galeOwner!,
+                              ),
+                            if (item.ownerAddress?.isNotEmpty == true)
+                              _DetailRow(
+                                label: 'Owner address',
+                                value: item.ownerAddress!,
+                              ),
+                            if (item.ownerMobileNumber?.isNotEmpty == true)
+                              _DetailRow(
+                                label: 'Owner mobile',
+                                value: item.ownerMobileNumber!,
+                              ),
+                            if (item.rentType?.isNotEmpty == true)
+                              _DetailRow(
+                                label: 'Rent type',
+                                value: item.rentType!,
+                              ),
+                            if (item.rentAmount != null)
+                              _DetailRow(
+                                label: 'Applicable rent',
+                                value: _money(context, item.rentAmount!),
+                              ),
+                            if (item.gstRegistered != null)
+                              _DetailRow(
+                                label: 'GST Registered',
+                                value: item.gstRegistered! ? 'Yes' : 'No',
+                              ),
+                            if (item.gstin?.isNotEmpty == true)
+                              _DetailRow(label: 'GSTIN', value: item.gstin!),
+                            if (item.bankAccountNumber?.isNotEmpty == true)
+                              _DetailRow(
+                                label: 'Bank account',
+                                value: item.bankAccountNumber!,
+                              ),
+                            if (item.accountHolderName?.isNotEmpty == true)
+                              _DetailRow(
+                                label: 'Account holder',
+                                value: item.accountHolderName!,
+                              ),
+                            if (item.ifscCode?.isNotEmpty == true)
+                              _DetailRow(label: 'IFSC code', value: item.ifscCode!),
+                            if (item.branch?.isNotEmpty == true)
+                              _DetailRow(label: 'Branch', value: item.branch!),
                             const Divider(height: 28),
                             _DetailRow(
                               label: item.primaryAmountLabel,

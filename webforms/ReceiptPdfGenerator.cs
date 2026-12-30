@@ -325,6 +325,7 @@ public static class ReceiptPdfGenerator
     {
         var lines = new List<ReceiptLine>();
         lines.Add(new ReceiptLine("MANDAI RECEIPT", title, true, false));
+        lines.Add(new ReceiptLine("CUSTOMER DETAILS", bold, false, false));
         lines.Add(new ReceiptLine("Receipt: " + Text(receipt, "ReceiptNumber"), bold, false, false));
         lines.Add(new ReceiptLine("Payment date: " + DateText(receipt, "IssueDate"), regular, false, false));
         lines.Add(new ReceiptLine("", regular, false, true));
@@ -355,12 +356,24 @@ public static class ReceiptPdfGenerator
         if (!isPheriParvana && !string.IsNullOrWhiteSpace(propertyNumber))
             lines.Add(new ReceiptLine((isHawker ? "HAWKER/PROPERTY: " : "OTA/GALE: ") +
                 propertyNumber, regular, false, false));
-        if (string.Equals(Text(receipt, "TypeName"), "Gale", StringComparison.OrdinalIgnoreCase))
+        string receiptType = Text(receipt, "TypeName");
+        bool isGale = string.Equals(receiptType, "Gale", StringComparison.OrdinalIgnoreCase);
+        bool isOta = string.Equals(receiptType, "Ota", StringComparison.OrdinalIgnoreCase);
+        if (isGale)
         {
+            lines.Add(new ReceiptLine("PROPERTY DETAILS", bold, false, false));
             AddOptionalDetail(lines, "Gale location", Text(receipt, "GaleLocationSnapshot"), regular);
             AddOptionalDetail(lines, "Gale owner", Text(receipt, "GaleOwnerSnapshot"), regular);
             AddOptionalDetail(lines, "Owner address", Text(receipt, "OwnerAddressSnapshot"), regular);
             AddOptionalDetail(lines, "Owner mobile", Text(receipt, "OwnerMobileNumberSnapshot"), regular);
+            AddOptionalDetail(lines, "Rent type", Text(receipt, "RentTypeSnapshot"), regular);
+            if (receipt.Table.Columns.Contains("RentAmountSnapshot") &&
+                receipt["RentAmountSnapshot"] != DBNull.Value)
+                lines.Add(new ReceiptLine("Applicable rent: Rs. " +
+                    Money(receipt, "RentAmountSnapshot"), regular, false, false));
+        }
+        if (isGale || isOta)
+        {
             if (receipt.Table.Columns.Contains("GSTRegisteredSnapshot") &&
                 receipt["GSTRegisteredSnapshot"] != DBNull.Value)
             {
@@ -370,11 +383,13 @@ public static class ReceiptPdfGenerator
                 if (gstRegistered)
                     AddOptionalDetail(lines, "GSTIN", Text(receipt, "GSTINSnapshot"), regular);
             }
-            AddOptionalDetail(lines, "Rent type", Text(receipt, "RentTypeSnapshot"), regular);
-            if (receipt.Table.Columns.Contains("RentAmountSnapshot") &&
-                receipt["RentAmountSnapshot"] != DBNull.Value)
-                lines.Add(new ReceiptLine("Applicable rent: Rs. " +
-                    Money(receipt, "RentAmountSnapshot"), regular, false, false));
+            lines.Add(new ReceiptLine("GST & BANK DETAILS", bold, false, false));
+            AddOptionalDetail(lines, "Bank account number",
+                Text(receipt, "BankAccountNumberSnapshot"), regular);
+            AddOptionalDetail(lines, "Account holder name",
+                Text(receipt, "AccountHolderNameSnapshot"), regular);
+            AddOptionalDetail(lines, "IFSC code", Text(receipt, "IFSCCodeSnapshot"), regular);
+            AddOptionalDetail(lines, "Branch", Text(receipt, "BranchSnapshot"), regular);
         }
         if (isPheriParvana)
         {
@@ -395,6 +410,7 @@ public static class ReceiptPdfGenerator
             lines.Add(new ReceiptLine("Valid: " + validFrom + " to " + validTo, regular, false, false));
         }
 
+        lines.Add(new ReceiptLine("PAYMENT DETAILS", bold, false, false));
         lines.Add(new ReceiptLine("Collected by: " + Text(receipt, "EmployeeName"), regular, false, false));
         lines.Add(new ReceiptLine("Payment mode: " + Text(receipt, "PaymentMode"), regular, false, false));
         AddOptionalDetail(lines, "Transaction ID",
@@ -408,7 +424,7 @@ public static class ReceiptPdfGenerator
             Convert.ToDecimal(receipt["RemainingPendingAmount"]) > 0m)
             paymentStatus = "Partially paid";
         lines.Add(new ReceiptLine("Status: " + paymentStatus, regular, false, false));
-        lines.Add(new ReceiptLine("", regular, false, true));
+        lines.Add(new ReceiptLine("AMOUNT DETAILS", bold, false, false));
         lines.Add(new ReceiptLine("Base: Rs. " + Money(receipt, "BaseAmount"), regular, false, false));
         if (isHawker)
             lines.Add(new ReceiptLine("GST: Not applicable", regular, false, false));

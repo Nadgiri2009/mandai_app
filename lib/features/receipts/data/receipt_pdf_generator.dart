@@ -39,6 +39,34 @@ class ReceiptPdfGenerator {
           'Zone: ${_singleLine(receipt.zoneNameMr)} / ${_singleLine(receipt.zoneName)}',
         ),
       _ReceiptPdfLine('Receipt type: ${_singleLine(receipt.receiptType)}'),
+      if (receipt.galeLocation?.isNotEmpty == true)
+        _ReceiptPdfLine('Gale location: ${_singleLine(receipt.galeLocation)}'),
+      if (receipt.galeOwner?.isNotEmpty == true)
+        _ReceiptPdfLine('Gale owner: ${_singleLine(receipt.galeOwner)}'),
+      if (receipt.ownerAddress?.isNotEmpty == true)
+        _ReceiptPdfLine('Owner address: ${_singleLine(receipt.ownerAddress)}'),
+      if (receipt.ownerMobileNumber?.isNotEmpty == true)
+        _ReceiptPdfLine('Owner mobile: ${receipt.ownerMobileNumber}'),
+      if (receipt.rentType?.isNotEmpty == true)
+        _ReceiptPdfLine('Rent type: ${_singleLine(receipt.rentType)}'),
+      if (receipt.rentAmount != null)
+        _ReceiptPdfLine('Applicable rent: Rs. ${_money(receipt.rentAmount!)}'),
+      if (receipt.gstRegistered != null)
+        _ReceiptPdfLine(
+          'GST Registered: ${receipt.gstRegistered! ? 'Yes' : 'No'}',
+        ),
+      if (receipt.gstin?.isNotEmpty == true)
+        _ReceiptPdfLine('GSTIN: ${receipt.gstin}'),
+      if (receipt.bankAccountNumber?.isNotEmpty == true)
+        _ReceiptPdfLine('Bank account: ${receipt.bankAccountNumber}'),
+      if (receipt.accountHolderName?.isNotEmpty == true)
+        _ReceiptPdfLine(
+          'Account holder: ${_singleLine(receipt.accountHolderName)}',
+        ),
+      if (receipt.ifscCode?.isNotEmpty == true)
+        _ReceiptPdfLine('IFSC code: ${receipt.ifscCode}'),
+      if (receipt.branch?.isNotEmpty == true)
+        _ReceiptPdfLine('Branch: ${_singleLine(receipt.branch)}'),
     ];
 
     if (receipt.isPheriParvana) {

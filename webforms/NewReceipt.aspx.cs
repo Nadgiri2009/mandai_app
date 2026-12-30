@@ -65,6 +65,10 @@ namespace MandaiSystem
             public string OwnerMobileNumber { get; set; }
             public bool? GSTRegistered { get; set; }
             public string GSTIN { get; set; }
+            public string BankAccountNumber { get; set; }
+            public string AccountHolderName { get; set; }
+            public string IFSCCode { get; set; }
+            public string Branch { get; set; }
             public string RentType { get; set; }
             public decimal? RentAmount { get; set; }
         }
@@ -451,6 +455,7 @@ namespace MandaiSystem
             if (!RequireReceiptCreationPermission())
                 return;
             lblMessage.Text = "";
+            LoadGstBankDetails();
             SuggestAmount();
             RefreshCustomerFinancialSummary();
         }
@@ -503,6 +508,8 @@ namespace MandaiSystem
             pnlCustomerIdentity.Visible = !isPheriParvana;
             pnlGaleNumber.Visible = !isPheriParvana;
             pnlCustomerBusinessType.Visible = !isPheriParvana;
+            pnlGstBankDetails.Visible = string.IsNullOrEmpty(key) ||
+                key == "ota" || key == "gale" || key == "khulijaga";
             txtBaseAmount.ReadOnly = key == "hawker" || isPheriParvana;
 
             if (key == "ota")
@@ -561,6 +568,7 @@ namespace MandaiSystem
             if (!RequireReceiptCreationPermission())
                 return;
             lblMessage.Text = "";
+            LoadGstBankDetails();
             SuggestAmount();
             RefreshCustomerFinancialSummary();
         }
@@ -1322,6 +1330,7 @@ namespace MandaiSystem
             hfPropertyId.Value = propertyId.HasValue
                 ? propertyId.Value.ToString(CultureInfo.InvariantCulture)
                 : "";
+            LoadGstBankDetails();
             int selectedMarketId;
             bool hasSelectedMarket = int.TryParse(ddlMarket.SelectedValue, out selectedMarketId);
             if (hasSelectedMarket && !Security.CanAccessMarket(selectedMarketId))
@@ -1391,6 +1400,7 @@ namespace MandaiSystem
             txtMobile.Text = "";
             txtCustomer.Text = "";
             txtCustomerBusinessType.Text = "";
+            ClearGstBankDetails();
             txtBaseAmount.Text = "";
             ltBreakdown.Text = "";
             btnCreate.Enabled = true;
@@ -1408,12 +1418,40 @@ namespace MandaiSystem
 
             using (var command = new SqlCommand(
                 @"SELECT OtaGaleNo,GaleLocation,GaleOwner,OwnerAddress,OwnerMobileNumber,
-                         GSTRegistered,GSTIN,RentType,RentAmount
+                         GSTRegistered,GSTIN,BankAccountNumber,AccountHolderName,IFSCCode,
+                         Branch,RentType,RentAmount
                   FROM dbo.PropertyDetails
                   WHERE PropertyId=@PropertyId",
                 connection, transaction))
             {
                 command.Parameters.Add("@PropertyId", SqlDbType.Int).Value = propertyId.Value;
+                using (var reader = command.ExecuteReader(CommandBehavior.SingleRow))
+                {
+                    if (!reader.Read())
+                        return null;
+                    return ReadGalePropertySnapshot(reader);
+                }
+
+            }
+        }
+
+        static GalePropertySnapshot ReadGalePropertySnapshot(SqlConnection connection,
+            SqlTransaction transaction, int marketId, string sourceNumber)
+        {
+            if (marketId <= 0 || string.IsNullOrWhiteSpace(sourceNumber))
+                return null;
+            using (var command = new SqlCommand(
+                @"SELECT TOP 1 OtaGaleNo,GaleLocation,GaleOwner,OwnerAddress,OwnerMobileNumber,
+                         GSTRegistered,GSTIN,BankAccountNumber,AccountHolderName,IFSCCode,
+                         Branch,RentType,RentAmount
+                  FROM dbo.PropertyDetails
+                  WHERE MarketId=@MarketId AND OtaGaleNo=@SourceNumber
+                  ORDER BY PropertyId",
+                connection, transaction))
+            {
+                command.Parameters.Add("@MarketId", SqlDbType.Int).Value = marketId;
+                command.Parameters.Add("@SourceNumber", SqlDbType.VarChar, 30).Value =
+                    sourceNumber.Trim();
                 using (var reader = command.ExecuteReader(CommandBehavior.SingleRow))
                 {
                     if (!reader.Read())
@@ -1434,8 +1472,12 @@ namespace MandaiSystem
                 OwnerMobileNumber = reader.IsDBNull(4) ? null : reader.GetString(4),
                 GSTRegistered = reader.IsDBNull(5) ? (bool?)null : reader.GetBoolean(5),
                 GSTIN = reader.IsDBNull(6) ? null : reader.GetString(6),
-                RentType = reader.IsDBNull(7) ? null : reader.GetString(7),
-                RentAmount = reader.IsDBNull(8) ? (decimal?)null : reader.GetDecimal(8)
+                BankAccountNumber = reader.IsDBNull(7) ? null : reader.GetString(7),
+                AccountHolderName = reader.IsDBNull(8) ? null : reader.GetString(8),
+                IFSCCode = reader.IsDBNull(9) ? null : reader.GetString(9),
+                Branch = reader.IsDBNull(10) ? null : reader.GetString(10),
+                RentType = reader.IsDBNull(11) ? null : reader.GetString(11),
+                RentAmount = reader.IsDBNull(12) ? (decimal?)null : reader.GetDecimal(12)
             };
         }
 
@@ -1457,6 +1499,14 @@ namespace MandaiSystem
                     ? (object)DBNull.Value : property.GSTRegistered.Value;
             command.Parameters.Add("@GSTINSnapshot", SqlDbType.VarChar, 15).Value =
                 property == null ? (object)DBNull.Value : (object)property.GSTIN ?? DBNull.Value;
+            command.Parameters.Add("@BankAccountNumberSnapshot", SqlDbType.VarChar, 18).Value =
+                property == null ? (object)DBNull.Value : (object)property.BankAccountNumber ?? DBNull.Value;
+            command.Parameters.Add("@AccountHolderNameSnapshot", SqlDbType.NVarChar, 150).Value =
+                property == null ? (object)DBNull.Value : (object)property.AccountHolderName ?? DBNull.Value;
+            command.Parameters.Add("@IFSCCodeSnapshot", SqlDbType.VarChar, 11).Value =
+                property == null ? (object)DBNull.Value : (object)property.IFSCCode ?? DBNull.Value;
+            command.Parameters.Add("@BranchSnapshot", SqlDbType.NVarChar, 150).Value =
+                property == null ? (object)DBNull.Value : (object)property.Branch ?? DBNull.Value;
             command.Parameters.Add("@RentTypeSnapshot", SqlDbType.VarChar, 10).Value =
                 property == null ? (object)DBNull.Value : (object)property.RentType ?? DBNull.Value;
             var rentAmount = command.Parameters.Add("@RentAmountSnapshot", SqlDbType.Decimal);
@@ -1472,6 +1522,130 @@ namespace MandaiSystem
                 return null;
             using (var connection = Database.OpenConnection())
                 return ReadGalePropertySnapshot(connection, null, propertyId);
+        }
+
+        GalePropertySnapshot ReadGalePropertySnapshot(int marketId, string sourceNumber)
+        {
+            using (var connection = Database.OpenConnection())
+                return ReadGalePropertySnapshot(connection, null, marketId, sourceNumber);
+        }
+
+        void LoadGstBankDetails()
+        {
+            GalePropertySnapshot property = null;
+            int propertyId;
+            if (int.TryParse(hfPropertyId.Value, out propertyId))
+                property = ReadGalePropertySnapshot(propertyId);
+            int marketId;
+            if (property == null && int.TryParse(ddlMarket.SelectedValue, out marketId))
+                property = ReadGalePropertySnapshot(marketId, txtProperty.Text.Trim());
+            SetGstBankDetails(property);
+        }
+
+        void SetGstBankDetails(GalePropertySnapshot property)
+        {
+            bool canManage = Security.CanManageSensitivePropertyDetails();
+            ddlGSTRegistered.Enabled = canManage;
+            txtGSTIN.ReadOnly = !canManage;
+            txtBankAccountNumber.ReadOnly = !canManage;
+            txtAccountHolderName.ReadOnly = !canManage;
+            txtIFSCCode.ReadOnly = !canManage;
+            txtBranch.ReadOnly = !canManage;
+            ddlGSTRegistered.SelectedValue = property == null || !property.GSTRegistered.HasValue
+                ? "" : property.GSTRegistered.Value ? "Yes" : "No";
+            txtGSTIN.Text = property == null ? "" : property.GSTIN ?? "";
+            bool canViewSensitive = Security.CanViewSensitivePropertyDetails();
+            txtBankAccountNumber.Text = property == null || !canViewSensitive
+                ? "" : property.BankAccountNumber ?? "";
+            txtAccountHolderName.Text = property == null || !canViewSensitive
+                ? "" : property.AccountHolderName ?? "";
+            txtIFSCCode.Text = property == null || !canViewSensitive
+                ? "" : property.IFSCCode ?? "";
+            txtBranch.Text = property == null || !canViewSensitive
+                ? "" : property.Branch ?? "";
+        }
+
+        void ClearGstBankDetails()
+        {
+            SetGstBankDetails(null);
+        }
+
+        bool ValidateGstBankDetails(out bool? gstRegistered, out string gstin,
+            out string bankAccountNumber, out string accountHolderName,
+            out string ifscCode, out string branch)
+        {
+            gstRegistered = ddlGSTRegistered.SelectedValue == "Yes" ? (bool?)true :
+                ddlGSTRegistered.SelectedValue == "No" ? (bool?)false : null;
+            gstin = (txtGSTIN.Text ?? "").Trim().ToUpperInvariant();
+            bankAccountNumber = (txtBankAccountNumber.Text ?? "").Trim();
+            accountHolderName = (txtAccountHolderName.Text ?? "").Trim();
+            ifscCode = (txtIFSCCode.Text ?? "").Trim().ToUpperInvariant();
+            branch = (txtBranch.Text ?? "").Trim();
+            if ((gstRegistered == true && !GalePropertyValidation.IsValidGstin(gstin)) ||
+                (gstRegistered != true && !string.IsNullOrWhiteSpace(gstin)))
+            {
+                lblMessage.CssClass = "error";
+                lblMessage.Text = gstRegistered == true
+                    ? "Enter a valid 15-character GSTIN for GST Registered Yes."
+                    : "GSTIN can be stored only when GST Registered is Yes.";
+                return false;
+            }
+            if (!GalePropertyValidation.IsValidIfsc(ifscCode))
+            {
+                lblMessage.CssClass = "error";
+                lblMessage.Text = "Enter a valid 11-character IFSC code, or leave it blank.";
+                return false;
+            }
+            if (!GalePropertyValidation.IsValidBankAccountNumber(bankAccountNumber))
+            {
+                lblMessage.CssClass = "error";
+                lblMessage.Text = "Enter a 6-18 digit bank account number, or leave it blank.";
+                return false;
+            }
+            if (accountHolderName.Length > 150 || branch.Length > 150)
+            {
+                lblMessage.CssClass = "error";
+                lblMessage.Text = "Account holder name and branch must not exceed 150 characters.";
+                return false;
+            }
+            return true;
+        }
+
+        void UpdateGstBankDetails(SqlConnection connection, SqlTransaction transaction,
+            int propertyId, int marketId)
+        {
+            bool? gstRegistered;
+            string gstin, bankAccountNumber, accountHolderName, ifscCode, branch;
+            if (!ValidateGstBankDetails(out gstRegistered, out gstin,
+                out bankAccountNumber, out accountHolderName, out ifscCode, out branch))
+                throw new InvalidOperationException(lblMessage.Text);
+            using (var command = new SqlCommand(
+                @"UPDATE dbo.PropertyDetails
+                  SET GSTRegistered=@GSTRegistered,GSTIN=@GSTIN,
+                      BankAccountNumber=@BankAccountNumber,
+                      AccountHolderName=@AccountHolderName,
+                      IFSCCode=@IFSCCode,Branch=@Branch
+                  WHERE PropertyId=@PropertyId AND MarketId=@MarketId",
+                connection, transaction))
+            {
+                command.Parameters.Add("@GSTRegistered", SqlDbType.Bit).Value =
+                    gstRegistered.HasValue ? (object)gstRegistered.Value : DBNull.Value;
+                command.Parameters.Add("@GSTIN", SqlDbType.VarChar, 15).Value =
+                    string.IsNullOrWhiteSpace(gstin) ? (object)DBNull.Value : gstin;
+                command.Parameters.Add("@BankAccountNumber", SqlDbType.VarChar, 18).Value =
+                    string.IsNullOrWhiteSpace(bankAccountNumber) ? (object)DBNull.Value : bankAccountNumber;
+                command.Parameters.Add("@AccountHolderName", SqlDbType.NVarChar, 150).Value =
+                    string.IsNullOrWhiteSpace(accountHolderName) ? (object)DBNull.Value : accountHolderName;
+                command.Parameters.Add("@IFSCCode", SqlDbType.VarChar, 11).Value =
+                    string.IsNullOrWhiteSpace(ifscCode) ? (object)DBNull.Value : ifscCode;
+                command.Parameters.Add("@Branch", SqlDbType.NVarChar, 150).Value =
+                    string.IsNullOrWhiteSpace(branch) ? (object)DBNull.Value : branch;
+                command.Parameters.Add("@PropertyId", SqlDbType.Int).Value = propertyId;
+                command.Parameters.Add("@MarketId", SqlDbType.Int).Value = marketId;
+                if (command.ExecuteNonQuery() != 1)
+                    throw new InvalidOperationException(
+                        "The selected property no longer matches this market.");
+            }
         }
 
         DataRow SelectCustomerLookupResult(DataTable matches)
@@ -2526,7 +2700,8 @@ namespace MandaiSystem
                     Particulars = txtParticulars.Text.Trim(),
                     PethId = pethId,
                     ZoneId = zoneId,
-                    GaleProperty = string.Equals(key, "gale", StringComparison.OrdinalIgnoreCase)
+                    GaleProperty = string.Equals(key, "gale", StringComparison.OrdinalIgnoreCase) ||
+                        string.Equals(key, "ota", StringComparison.OrdinalIgnoreCase)
                         ? ReadGalePropertySnapshot(existingPropertyId)
                         : null
                 };
@@ -2763,8 +2938,11 @@ namespace MandaiSystem
                             throw new InvalidOperationException("The verified payment does not match the selected customer and property.");
                         currentAmount = saved.CurrentAmount;
                     }
+                    if ((key == "gale" || key == "ota" || key == "khulijaga") &&
+                        Security.CanManageSensitivePropertyDetails())
+                        UpdateGstBankDetails(connection, transaction, propertyId, marketId);
                     GalePropertySnapshot galePropertySnapshot = null;
-                    if (key == "gale")
+                    if (key == "gale" || key == "ota" || key == "khulijaga")
                     {
                         galePropertySnapshot = isVerifiedOnlinePayment
                             ? verifiedPayment.Receipt.GaleProperty
@@ -2842,6 +3020,8 @@ namespace MandaiSystem
                            MarketLastNumber,TokenCreatedAt,SmsCreatedAt,
                            GaleNoSnapshot,GaleLocationSnapshot,GaleOwnerSnapshot,OwnerAddressSnapshot,
                            OwnerMobileNumberSnapshot,GSTRegisteredSnapshot,GSTINSnapshot,
+                           BankAccountNumberSnapshot,AccountHolderNameSnapshot,IFSCCodeSnapshot,
+                           BranchSnapshot,
                            RentTypeSnapshot,RentAmountSnapshot)
                           OUTPUT INSERTED.ReceiptId
                           VALUES
@@ -2852,6 +3032,8 @@ namespace MandaiSystem
                            @IdempotencyKey,SYSUTCDATETIME(),SYSUTCDATETIME(),@MarketLastNumber,NULL,NULL,
                            @GaleNoSnapshot,@GaleLocationSnapshot,@GaleOwnerSnapshot,@OwnerAddressSnapshot,
                            @OwnerMobileNumberSnapshot,@GSTRegisteredSnapshot,@GSTINSnapshot,
+                           @BankAccountNumberSnapshot,@AccountHolderNameSnapshot,@IFSCCodeSnapshot,
+                           @BranchSnapshot,
                            @RentTypeSnapshot,@RentAmountSnapshot)",
                         connection, transaction))
                     {
@@ -3151,6 +3333,7 @@ namespace MandaiSystem
                 AppendReceiptDetail(html, "PTN number", ptnNumber);
             if (galeProperty != null)
             {
+                html.Append("<h3 class=\"receipt-section-heading\">Property details</h3>");
                 AppendReceiptDetail(html, "Gale No", galeProperty.GaleNo);
                 AppendReceiptDetail(html, "Gale Location", galeProperty.GaleLocation);
                 AppendReceiptDetail(html, "Gale Owner", galeProperty.GaleOwner);
@@ -3162,6 +3345,14 @@ namespace MandaiSystem
                         galeProperty.GSTRegistered.Value ? "Yes" : "No");
                     if (galeProperty.GSTRegistered.Value)
                         AppendReceiptDetail(html, "GSTIN", galeProperty.GSTIN);
+                }
+                if (!isHawker)
+                {
+                    html.Append("<h3 class=\"receipt-section-heading\">GST and bank details</h3>");
+                    AppendReceiptDetail(html, "Bank account number", galeProperty.BankAccountNumber);
+                    AppendReceiptDetail(html, "Account holder name", galeProperty.AccountHolderName);
+                    AppendReceiptDetail(html, "IFSC code", galeProperty.IFSCCode);
+                    AppendReceiptDetail(html, "Branch", galeProperty.Branch);
                 }
                 AppendReceiptDetail(html, "Rent type", galeProperty.RentType);
                 if (galeProperty.RentAmount.HasValue)

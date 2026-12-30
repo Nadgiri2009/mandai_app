@@ -53,6 +53,11 @@ class _ReceiptCreateScreenState extends ConsumerState<ReceiptCreateScreen> {
   final _baseAmount = TextEditingController();
   final _address = TextEditingController();
   final _particulars = TextEditingController(text: 'Feri Parvana Fee');
+  final _gstin = TextEditingController();
+  final _bankAccountNumber = TextEditingController();
+  final _accountHolderName = TextEditingController();
+  final _ifscCode = TextEditingController();
+  final _branch = TextEditingController();
   late final Razorpay _razorpay;
   Timer? _quoteDebounce;
   Timer? _customerLookupDebounce;
@@ -62,6 +67,7 @@ class _ReceiptCreateScreenState extends ConsumerState<ReceiptCreateScreen> {
   int? _zoneId;
   String _pethQuery = '';
   String? _businessType;
+  String? _gstRegistered;
   DateTime? _licenseValidFrom;
   ReceiptQuote? _quote;
   var _quoteLoading = false;
@@ -101,6 +107,11 @@ class _ReceiptCreateScreenState extends ConsumerState<ReceiptCreateScreen> {
     _baseAmount.dispose();
     _address.dispose();
     _particulars.dispose();
+    _gstin.dispose();
+    _bankAccountNumber.dispose();
+    _accountHolderName.dispose();
+    _ifscCode.dispose();
+    _branch.dispose();
     _quoteDebounce?.cancel();
     _customerLookupDebounce?.cancel();
     super.dispose();
@@ -163,6 +174,12 @@ class _ReceiptCreateScreenState extends ConsumerState<ReceiptCreateScreen> {
           : null,
       baseAmount: double.parse(_baseAmount.text.trim()),
       ptnNumber: _ptnNumber.text.trim().isEmpty ? null : _ptnNumber.text.trim(),
+      gstRegistered: _gstRegistered == null ? null : _gstRegistered == 'Yes',
+      gstin: _gstin.text.trim(),
+      bankAccountNumber: _bankAccountNumber.text.trim(),
+      accountHolderName: _accountHolderName.text.trim(),
+      ifscCode: _ifscCode.text.trim(),
+      branch: _branch.text.trim(),
     );
   }
 
@@ -356,6 +373,36 @@ class _ReceiptCreateScreenState extends ConsumerState<ReceiptCreateScreen> {
         _galeNumber.text = customer.galeNumber?.trim() ?? '';
         _mappedBusinessType.text = businessType ?? '';
       });
+      try {
+        if (customer.propertyId == null && marketId == null) {
+          _loadQuote(types);
+          return;
+        }
+        final details = await ref
+            .read(customerRepositoryProvider)
+            .propertyDetails(
+              propertyId: customer.propertyId,
+              marketId: marketId,
+              sourceNumber: propertyNumber,
+            );
+        if (!mounted || requestId != _customerLookupRequestId) return;
+        setState(() {
+          _gstRegistered = details.gstRegistered == null
+              ? null
+              : details.gstRegistered!
+              ? 'Yes'
+              : 'No';
+          _gstin.text = details.gstin?.trim() ?? '';
+          _bankAccountNumber.text =
+              details.bankAccountNumber?.trim() ?? '';
+          _accountHolderName.text =
+              details.accountHolderName?.trim() ?? '';
+          _ifscCode.text = details.ifscCode?.trim() ?? '';
+          _branch.text = details.branch?.trim() ?? '';
+        });
+      } on ApiException catch (error) {
+        if (error.code != 'property_details_not_found') rethrow;
+      }
       _loadQuote(types);
     } catch (error) {
       if (!mounted || requestId != _customerLookupRequestId) return;
@@ -466,6 +513,12 @@ class _ReceiptCreateScreenState extends ConsumerState<ReceiptCreateScreen> {
       _propertyNumber.clear();
       _galeNumber.clear();
       _mappedBusinessType.clear();
+      _gstRegistered = null;
+      _gstin.clear();
+      _bankAccountNumber.clear();
+      _accountHolderName.clear();
+      _ifscCode.clear();
+      _branch.clear();
       _baseAmount.text = selectedType?.isPheriParvana == true
           ? (selectedType!.fixedBaseAmount ?? _defaultPheriBaseAmount)
                 .toStringAsFixed(2)
@@ -496,6 +549,12 @@ class _ReceiptCreateScreenState extends ConsumerState<ReceiptCreateScreen> {
       _propertyNumber.clear();
       _galeNumber.clear();
       _mappedBusinessType.clear();
+      _gstRegistered = null;
+      _gstin.clear();
+      _bankAccountNumber.clear();
+      _accountHolderName.clear();
+      _ifscCode.clear();
+      _branch.clear();
       _baseAmount.text = type?.isPheriParvana == true
           ? (type!.fixedBaseAmount ?? _defaultPheriBaseAmount).toStringAsFixed(
               2,
@@ -807,6 +866,12 @@ class _ReceiptCreateScreenState extends ConsumerState<ReceiptCreateScreen> {
                                 _propertyNumber.clear();
                                 _galeNumber.clear();
                                 _mappedBusinessType.clear();
+                                _gstRegistered = null;
+                                _gstin.clear();
+                                _bankAccountNumber.clear();
+                                _accountHolderName.clear();
+                                _ifscCode.clear();
+                                _branch.clear();
                                 _businessType = null;
                                 _quote = null;
                                 _quoteLoading = false;
@@ -990,6 +1055,93 @@ class _ReceiptCreateScreenState extends ConsumerState<ReceiptCreateScreen> {
                                 labelText: 'Gale Number (where mapped)',
                               ),
                             ),
+                          if (currentType?.isOtaGale == true) ...[
+                            DropdownButtonFormField<String>(
+                              key: const Key('receipt-gst-registered'),
+                              initialValue: _gstRegistered,
+                              decoration: const InputDecoration(
+                                labelText: 'GST Registered',
+                              ),
+                              items: const [
+                                DropdownMenuItem<String>(
+                                  value: null,
+                                  child: Text('Select...'),
+                                ),
+                                DropdownMenuItem<String>(
+                                  value: 'Yes',
+                                  child: Text('Yes'),
+                                ),
+                                DropdownMenuItem<String>(
+                                  value: 'No',
+                                  child: Text('No'),
+                                ),
+                              ],
+                              onChanged: _busy ||
+                                      !(session?.user.permissions.contains(
+                                            'Property.Sensitive.Manage',
+                                          ) ??
+                                          false)
+                                  ? null
+                                  : (value) =>
+                                        setState(() => _gstRegistered = value),
+                            ),
+                            TextFormField(
+                              key: const Key('receipt-gstin'),
+                              controller: _gstin,
+                              readOnly: _busy ||
+                                  !(session?.user.permissions.contains(
+                                        'Property.Sensitive.Manage',
+                                      ) ??
+                                      false),
+                              decoration: const InputDecoration(labelText: 'GSTIN'),
+                            ),
+                            TextFormField(
+                              key: const Key('receipt-bank-account'),
+                              controller: _bankAccountNumber,
+                              readOnly: _busy ||
+                                  !(session?.user.permissions.contains(
+                                        'Property.Sensitive.Manage',
+                                      ) ??
+                                      false),
+                              decoration: const InputDecoration(
+                                labelText: 'Bank Account Number',
+                              ),
+                            ),
+                            TextFormField(
+                              key: const Key('receipt-account-holder'),
+                              controller: _accountHolderName,
+                              readOnly: _busy ||
+                                  !(session?.user.permissions.contains(
+                                        'Property.Sensitive.Manage',
+                                      ) ??
+                                      false),
+                              decoration: const InputDecoration(
+                                labelText: 'Account Holder Name',
+                              ),
+                            ),
+                            TextFormField(
+                              key: const Key('receipt-ifsc-code'),
+                              controller: _ifscCode,
+                              readOnly: _busy ||
+                                  !(session?.user.permissions.contains(
+                                        'Property.Sensitive.Manage',
+                                      ) ??
+                                      false),
+                              decoration: const InputDecoration(
+                                labelText: 'IFSC Code',
+                              ),
+                            ),
+                            TextFormField(
+                              key: const Key('receipt-branch'),
+                              controller: _branch,
+                              readOnly: _busy ||
+                                  !(session?.user.permissions.contains(
+                                        'Property.Sensitive.Manage',
+                                      ) ??
+                                      false),
+                              decoration: const InputDecoration(labelText: 'Branch'),
+                            ),
+                          ],
                           if (currentType?.isOtaGale == true)
                             TextFormField(
                               key: const Key('receipt-property-number'),

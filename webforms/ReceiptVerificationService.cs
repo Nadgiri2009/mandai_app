@@ -141,7 +141,15 @@ public static class ReceiptVerificationService
         }
         else
         {
-            if (requestUrl == null || requestUrl.Scheme != Uri.UriSchemeHttps ||
+            bool isLocalDevelopmentRequest =
+                string.Equals(ConfigurationManager.AppSettings["Login:DevelopmentMode"],
+                    "true", StringComparison.OrdinalIgnoreCase) &&
+                requestUrl != null &&
+                (requestUrl.Scheme == Uri.UriSchemeHttp ||
+                 requestUrl.Scheme == Uri.UriSchemeHttps) &&
+                IsLoopbackHost(requestUrl.Host);
+            if (requestUrl == null ||
+                (requestUrl.Scheme != Uri.UriSchemeHttps && !isLocalDevelopmentRequest) ||
                 !string.IsNullOrEmpty(requestUrl.UserInfo))
                 throw new InvalidOperationException(
                     "Receipt verification requires an HTTPS request or a valid Receipts:PublicBaseUrl.");
@@ -157,6 +165,13 @@ public static class ReceiptVerificationService
 
         return new Uri(baseUri,
             "ReceiptVerification.aspx?token=" + HttpUtility.UrlEncode(token)).AbsoluteUri;
+    }
+
+    static bool IsLoopbackHost(string host)
+    {
+        return string.Equals(host, "localhost", StringComparison.OrdinalIgnoreCase) ||
+            string.Equals(host, "127.0.0.1", StringComparison.Ordinal) ||
+            string.Equals(host, "::1", StringComparison.Ordinal);
     }
 
     static byte[] CreateQrImage(string url)
