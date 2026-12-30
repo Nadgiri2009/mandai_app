@@ -162,6 +162,7 @@ class PropertyDetailsLookup {
     this.galeOwner,
     this.ownerAddress,
     this.ownerMobileNumber,
+    this.ownerPermanentLocation,
     this.gstRegistered,
     this.gstin,
     this.bankAccountNumber,
@@ -179,6 +180,7 @@ class PropertyDetailsLookup {
   final String? galeOwner;
   final String? ownerAddress;
   final String? ownerMobileNumber;
+  final String? ownerPermanentLocation;
   final bool? gstRegistered;
   final String? gstin;
   final String? bankAccountNumber;
@@ -197,6 +199,7 @@ class PropertyDetailsLookup {
         galeOwner: _optionalString(json, 'galeOwner'),
         ownerAddress: _optionalString(json, 'ownerAddress'),
         ownerMobileNumber: _optionalString(json, 'ownerMobileNumber'),
+        ownerPermanentLocation: _optionalString(json, 'ownerPermanentLocation'),
         gstRegistered: json['gstRegistered'] is bool
             ? json['gstRegistered'] as bool
             : null,

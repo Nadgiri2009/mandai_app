@@ -43,13 +43,17 @@ namespace MandaiSystem
         {
             ddlEmployee.Items.Clear();
             ddlEmployee.Items.Add(new ListItem("All employees", ""));
-            foreach (DataRow row in Database.Table(
+            string employeeSql =
                 @"SELECT u.UserId,COALESCE(MAX(a.UserNameSnapshot),u.FullName) AS DisplayName
                   FROM Users u
                   LEFT JOIN AuditLogs a ON a.UserId=u.UserId
-                  WHERE COALESCE(a.UserNameSnapshot,u.FullName) IS NOT NULL
-                  GROUP BY u.UserId,u.FullName
-                  ORDER BY DisplayName").Rows)
+                  WHERE COALESCE(a.UserNameSnapshot,u.FullName) IS NOT NULL";
+            employeeSql += Security.SuperAdminUserExclusionPredicate("u.UserId")
+                .Replace(" AND NOT EXISTS", " AND NOT EXISTS");
+            employeeSql +=
+                @" GROUP BY u.UserId,u.FullName
+                  ORDER BY DisplayName";
+            foreach (DataRow row in Database.Table(employeeSql).Rows)
             {
                 string userId = Convert.ToString(row["UserId"]);
                 if (!string.IsNullOrEmpty(userId))
@@ -72,11 +76,17 @@ namespace MandaiSystem
 
         void LoadReceiptActivityFilterOptions()
         {
+            string employeeFilter = Security.IsMarketScopedRole()
+                ? @" AND NOT EXISTS (
+                         SELECT 1 FROM dbo.Roles sr
+                         INNER JOIN dbo.Users su ON su.RoleId=sr.RoleId
+                         WHERE su.UserId=u.UserId AND sr.RoleName='SuperAdmin')"
+                : "";
             BindMultiSelect(lstReceiptEmployees,
                 @"SELECT DISTINCT u.UserId, u.FullName
                   FROM dbo.New_Receipts r
                   INNER JOIN dbo.Users u ON u.UserId=r.EmployeeUserId
-                  WHERE r.IsDeleted=0 ORDER BY u.FullName",
+                  WHERE r.IsDeleted=0" + employeeFilter + " ORDER BY u.FullName",
                 "UserId", "FullName");
             BindMultiSelect(lstReceiptMarkets,
                 @"SELECT DISTINCT m.MarketId,m.MarketName
@@ -144,6 +154,7 @@ namespace MandaiSystem
             }
 
             string where = " WHERE r.IsDeleted=0";
+            where += Security.SuperAdminUserExclusionPredicate("r.EmployeeUserId");
             if (!string.IsNullOrWhiteSpace(txtReceiptFrom.Text))
             {
                 where += " AND r.IssueDate>=@ReceiptFrom";
@@ -325,6 +336,7 @@ namespace MandaiSystem
             if (!Security.CanViewAudit())
                 return;
             string where = " WHERE 1=1";
+            where += Security.SuperAdminUserExclusionPredicate("a.UserId");
             var parameters = new System.Collections.Generic.List<SqlParameter>();
 
             if (!string.IsNullOrEmpty(ddlEmployee.SelectedValue))

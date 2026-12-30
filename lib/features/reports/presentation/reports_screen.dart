@@ -6,6 +6,7 @@ import '../../../core/network/api_exception.dart';
 import '../../../l10n/generated/app_localizations.dart';
 import '../../markets/application/market_providers.dart';
 import '../../markets/data/market_repository.dart';
+import '../../employees/application/employee_providers.dart';
 import '../application/report_providers.dart';
 import '../data/report_repository.dart';
 
@@ -35,6 +36,8 @@ class _ReportsScreenState extends ConsumerState<ReportsScreen> {
     DateTime? fromDate,
     DateTime? toDate,
     int? marketId,
+    String? roleName,
+    bool clearRole = false,
     bool clearMarket = false,
     int? page,
   }) {
@@ -44,6 +47,7 @@ class _ReportsScreenState extends ConsumerState<ReportsScreen> {
         fromDate: fromDate ?? _query.fromDate,
         toDate: toDate ?? _query.toDate,
         marketId: clearMarket ? null : marketId ?? _query.marketId,
+        roleName: clearRole ? null : roleName ?? _query.roleName,
         page: page ?? 1,
         pageSize: _query.pageSize,
       ),
@@ -71,6 +75,7 @@ class _ReportsScreenState extends ConsumerState<ReportsScreen> {
     final strings = AppLocalizations.of(context)!;
     final report = ref.watch(reportProvider(_query));
     final markets = ref.watch(marketListProvider);
+    final roles = ref.watch(employeeRolesProvider);
     return Scaffold(
       appBar: AppBar(
         title: Text(strings.reports),
@@ -151,6 +156,44 @@ class _ReportsScreenState extends ConsumerState<ReportsScreen> {
                         ),
                       ),
                     ),
+                    roles.when(
+                      loading: () => const SizedBox(
+                        width: 28,
+                        height: 28,
+                        child: CircularProgressIndicator(strokeWidth: 2),
+                      ),
+                      error: (error, stackTrace) => const SizedBox.shrink(),
+                      data: (items) => SizedBox(
+                        width: 190,
+                        child: DropdownButtonFormField<String?>(
+                          initialValue: _query.roleName,
+                          isExpanded: true,
+                          decoration: const InputDecoration(
+                            labelText: 'Employee role',
+                          ),
+                          items: [
+                            const DropdownMenuItem<String?>(
+                              value: null,
+                              child: Text('All employee roles'),
+                            ),
+                            for (final role in items.where(
+                              (item) => item.isActive,
+                            ))
+                              DropdownMenuItem<String?>(
+                                value: role.roleName,
+                                child: Text(
+                                  role.roleName,
+                                  overflow: TextOverflow.ellipsis,
+                                ),
+                              ),
+                          ],
+                          onChanged: (value) => _update(
+                            roleName: value,
+                            clearRole: value == null,
+                          ),
+                        ),
+                      ),
+                    ),
                     OutlinedButton.icon(
                       onPressed: _selectDateRange,
                       icon: const Icon(Icons.date_range),
@@ -162,10 +205,7 @@ class _ReportsScreenState extends ConsumerState<ReportsScreen> {
                   ],
                 );
                 return constraints.maxWidth >= 900
-                    ? Align(
-                        alignment: Alignment.centerLeft,
-                        child: filters,
-                      )
+                    ? Align(alignment: Alignment.centerLeft, child: filters)
                     : filters;
               },
             ),
@@ -250,9 +290,7 @@ class _ReportsScreenState extends ConsumerState<ReportsScreen> {
                                         ),
                                         DataCell(
                                           Text(
-                                            currency.format(
-                                              record.totalAmount,
-                                            ),
+                                            currency.format(record.totalAmount),
                                           ),
                                         ),
                                         DataCell(

@@ -30,7 +30,7 @@ public sealed record CustomerLookupDto(
 public sealed record PropertyDetailsDto(
     int PropertyId, int MarketId, string OtaGaleNo, string? GaleLocation,
     string? GaleOwner, string? OwnerAddress, string? OwnerMobileNumber,
-    bool? GstRegistered, string? Gstin, string? BankAccountNumber,
+    string? OwnerPermanentLocation, bool? GstRegistered, string? Gstin, string? BankAccountNumber,
     string? AccountHolderName, string? IfscCode, string? Branch,
     string? RentType, decimal? RentAmount);
 public sealed record ReceiptFinancialSummaryDto(
@@ -170,6 +170,7 @@ public sealed record ReceiptDetailDto(long ReceiptId, string ReceiptNumber, Date
     public string? GaleOwner { get; init; }
     public string? OwnerAddress { get; init; }
     public string? OwnerMobileNumber { get; init; }
+    public string? OwnerPermanentLocation { get; init; }
     public bool? GstRegistered { get; init; }
     public string? Gstin { get; init; }
     public string? BankAccountNumber { get; init; }

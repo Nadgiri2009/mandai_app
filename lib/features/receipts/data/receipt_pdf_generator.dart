@@ -47,6 +47,10 @@ class ReceiptPdfGenerator {
         _ReceiptPdfLine('Owner address: ${_singleLine(receipt.ownerAddress)}'),
       if (receipt.ownerMobileNumber?.isNotEmpty == true)
         _ReceiptPdfLine('Owner mobile: ${receipt.ownerMobileNumber}'),
+      if (receipt.ownerPermanentLocation?.isNotEmpty == true)
+        _ReceiptPdfLine(
+          'Owner permanent location: ${_singleLine(receipt.ownerPermanentLocation)}',
+        ),
       if (receipt.rentType?.isNotEmpty == true)
         _ReceiptPdfLine('Rent type: ${_singleLine(receipt.rentType)}'),
       if (receipt.rentAmount != null)

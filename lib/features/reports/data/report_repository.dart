@@ -23,6 +23,8 @@ class ReportQuery {
     required this.fromDate,
     required this.toDate,
     this.marketId,
+    this.employeeId,
+    this.roleName,
     this.page = 1,
     this.pageSize = 25,
   });
@@ -31,6 +33,8 @@ class ReportQuery {
   final DateTime fromDate;
   final DateTime toDate;
   final int? marketId;
+  final int? employeeId;
+  final String? roleName;
   final int page;
   final int pageSize;
 
@@ -39,6 +43,8 @@ class ReportQuery {
     fromDate: fromDate,
     toDate: toDate,
     marketId: marketId,
+    employeeId: employeeId,
+    roleName: roleName,
     page: page,
     pageSize: pageSize,
   );
@@ -50,12 +56,22 @@ class ReportQuery {
       other.fromDate == fromDate &&
       other.toDate == toDate &&
       other.marketId == marketId &&
+      other.employeeId == employeeId &&
+      other.roleName == roleName &&
       other.page == page &&
       other.pageSize == pageSize;
 
   @override
-  int get hashCode =>
-      Object.hash(type, fromDate, toDate, marketId, page, pageSize);
+  int get hashCode => Object.hash(
+    type,
+    fromDate,
+    toDate,
+    marketId,
+    employeeId,
+    roleName,
+    page,
+    pageSize,
+  );
 }
 
 class ReportRecord {
@@ -123,12 +139,16 @@ class ReportResult {
       throw const FormatException('The report response is missing items.');
     }
     return ReportResult(
-      records: rawItems.map((item) {
-        if (item is! Map<String, dynamic>) {
-          throw const FormatException('The report contains an invalid row.');
-        }
-        return ReportRecord.fromJson(item);
-      }).toList(growable: false),
+      records: rawItems
+          .map((item) {
+            if (item is! Map<String, dynamic>) {
+              throw const FormatException(
+                'The report contains an invalid row.',
+              );
+            }
+            return ReportRecord.fromJson(item);
+          })
+          .toList(growable: false),
       totalCount: _requiredInt(json, 'totalCount'),
       page: _requiredInt(json, 'page'),
       pageSize: _requiredInt(json, 'pageSize'),
@@ -151,6 +171,10 @@ class ReportRepository {
       'pageSize': query.pageSize,
     };
     if (query.marketId != null) parameters['marketId'] = query.marketId;
+    if (query.employeeId != null) parameters['employeeId'] = query.employeeId;
+    if (query.roleName?.trim().isNotEmpty == true) {
+      parameters['roleName'] = query.roleName!.trim();
+    }
     final response = await _apiClient.get<Map<String, dynamic>>(
       '/api/v1/reports',
       queryParameters: parameters,

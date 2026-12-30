@@ -38,9 +38,13 @@ namespace MandaiSystem
         {
             ddlEmployee.Items.Clear();
             ddlEmployee.Items.Add(new ListItem("All employees", ""));
-            string sql = "SELECT UserId,FullName FROM dbo.Users";
+            string sql = "SELECT u.UserId,u.FullName FROM dbo.Users u";
+            if (Security.IsMarketScopedRole())
+                sql += @" WHERE NOT EXISTS (SELECT 1 FROM dbo.Roles sr
+                           INNER JOIN dbo.Users su ON su.RoleId=sr.RoleId
+                           WHERE su.UserId=u.UserId AND sr.RoleName='SuperAdmin')";
             if (Security.CurrentRole() == "Employee")
-                sql += " WHERE UserId=@UserId";
+                sql += (Security.IsMarketScopedRole() ? " AND" : " WHERE") + " u.UserId=@UserId";
             sql += " ORDER BY FullName";
             var parameters = Security.CurrentRole() == "Employee"
                 ? new[] { new SqlParameter("@UserId", Security.CurrentUserId()) }
@@ -64,6 +68,7 @@ namespace MandaiSystem
                         WHERE r.IsDeleted=0 AND " + Security.ReceiptTypeVisibilityPredicate();
             var parameters = new List<SqlParameter>();
             sql += Security.ReceiptMarketScopePredicate();
+            sql += Security.SuperAdminUserExclusionPredicate("r.EmployeeUserId");
             if (Security.IsMarketScopedRole())
                 parameters.Add(new SqlParameter("@UserId", Security.CurrentUserId()));
             if (!string.IsNullOrEmpty(ddlEmployee.SelectedValue))

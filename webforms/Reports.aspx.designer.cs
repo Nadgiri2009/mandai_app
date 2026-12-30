@@ -8,6 +8,9 @@ namespace MandaiSystem
         protected System.Web.UI.WebControls.TextBox txtFrom;
         protected System.Web.UI.WebControls.Button btnRun;
         protected System.Web.UI.WebControls.DropDownList ddlGroup;
+        protected System.Web.UI.WebControls.DropDownList ddlRole;
+        protected System.Web.UI.WebControls.Button btnExportPdf;
+        protected System.Web.UI.WebControls.Button btnExportExcel;
         protected System.Web.UI.WebControls.TextBox txtTo;
     }
 }

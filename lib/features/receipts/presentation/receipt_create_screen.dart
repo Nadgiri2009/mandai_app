@@ -58,6 +58,13 @@ class _ReceiptCreateScreenState extends ConsumerState<ReceiptCreateScreen> {
   final _accountHolderName = TextEditingController();
   final _ifscCode = TextEditingController();
   final _branch = TextEditingController();
+  final _galeLocation = TextEditingController();
+  final _galeOwner = TextEditingController();
+  final _ownerAddress = TextEditingController();
+  final _ownerMobileNumber = TextEditingController();
+  final _ownerPermanentLocation = TextEditingController();
+  final _rentType = TextEditingController();
+  final _rentAmount = TextEditingController();
   late final Razorpay _razorpay;
   Timer? _quoteDebounce;
   Timer? _customerLookupDebounce;
@@ -112,6 +119,13 @@ class _ReceiptCreateScreenState extends ConsumerState<ReceiptCreateScreen> {
     _accountHolderName.dispose();
     _ifscCode.dispose();
     _branch.dispose();
+    _galeLocation.dispose();
+    _galeOwner.dispose();
+    _ownerAddress.dispose();
+    _ownerMobileNumber.dispose();
+    _ownerPermanentLocation.dispose();
+    _rentType.dispose();
+    _rentAmount.dispose();
     _quoteDebounce?.cancel();
     _customerLookupDebounce?.cancel();
     super.dispose();
@@ -397,6 +411,36 @@ class _ReceiptCreateScreenState extends ConsumerState<ReceiptCreateScreen> {
           _accountHolderName.text = details.accountHolderName?.trim() ?? '';
           _ifscCode.text = details.ifscCode?.trim() ?? '';
           _branch.text = details.branch?.trim() ?? '';
+          _galeLocation.text = details.galeLocation?.trim() ?? '';
+          _galeOwner.text = details.galeOwner?.trim() ?? '';
+          _ownerAddress.text = details.ownerAddress?.trim() ?? '';
+          _ownerMobileNumber.text = details.ownerMobileNumber?.trim() ?? '';
+          _ownerPermanentLocation.text =
+              details.ownerPermanentLocation?.trim() ?? '';
+          _rentType.text = details.rentType?.trim() ?? '';
+          _rentAmount.text = details.rentAmount == null
+              ? ''
+              : details.rentAmount!.toStringAsFixed(2);
+          _galeLocation.text = details.galeLocation?.trim() ?? '';
+          _galeOwner.text = details.galeOwner?.trim() ?? '';
+          _ownerAddress.text = details.ownerAddress?.trim() ?? '';
+          _ownerMobileNumber.text = details.ownerMobileNumber?.trim() ?? '';
+          _ownerPermanentLocation.text =
+              details.ownerPermanentLocation?.trim() ?? '';
+          _rentType.text = details.rentType?.trim() ?? '';
+          _rentAmount.text = details.rentAmount == null
+              ? ''
+              : details.rentAmount!.toStringAsFixed(2);
+          _galeLocation.text = details.galeLocation?.trim() ?? '';
+          _galeOwner.text = details.galeOwner?.trim() ?? '';
+          _ownerAddress.text = details.ownerAddress?.trim() ?? '';
+          _ownerMobileNumber.text = details.ownerMobileNumber?.trim() ?? '';
+          _ownerPermanentLocation.text =
+              details.ownerPermanentLocation?.trim() ?? '';
+          _rentType.text = details.rentType?.trim() ?? '';
+          _rentAmount.text = details.rentAmount == null
+              ? ''
+              : details.rentAmount!.toStringAsFixed(2);
         });
       } on ApiException catch (error) {
         if (error.code != 'property_details_not_found') rethrow;
@@ -517,6 +561,13 @@ class _ReceiptCreateScreenState extends ConsumerState<ReceiptCreateScreen> {
       _accountHolderName.clear();
       _ifscCode.clear();
       _branch.clear();
+      _galeLocation.clear();
+      _galeOwner.clear();
+      _ownerAddress.clear();
+      _ownerMobileNumber.clear();
+      _ownerPermanentLocation.clear();
+      _rentType.clear();
+      _rentAmount.clear();
       _baseAmount.text = selectedType?.isPheriParvana == true
           ? (selectedType!.fixedBaseAmount ?? _defaultPheriBaseAmount)
                 .toStringAsFixed(2)
@@ -553,6 +604,13 @@ class _ReceiptCreateScreenState extends ConsumerState<ReceiptCreateScreen> {
       _accountHolderName.clear();
       _ifscCode.clear();
       _branch.clear();
+      _galeLocation.clear();
+      _galeOwner.clear();
+      _ownerAddress.clear();
+      _ownerMobileNumber.clear();
+      _ownerPermanentLocation.clear();
+      _rentType.clear();
+      _rentAmount.clear();
       _baseAmount.text = type?.isPheriParvana == true
           ? (type!.fixedBaseAmount ?? _defaultPheriBaseAmount).toStringAsFixed(
               2,
@@ -870,6 +928,13 @@ class _ReceiptCreateScreenState extends ConsumerState<ReceiptCreateScreen> {
                                 _accountHolderName.clear();
                                 _ifscCode.clear();
                                 _branch.clear();
+                                _galeLocation.clear();
+                                _galeOwner.clear();
+                                _ownerAddress.clear();
+                                _ownerMobileNumber.clear();
+                                _ownerPermanentLocation.clear();
+                                _rentType.clear();
+                                _rentAmount.clear();
                                 _businessType = null;
                                 _quote = null;
                                 _quoteLoading = false;
@@ -1056,6 +1121,132 @@ class _ReceiptCreateScreenState extends ConsumerState<ReceiptCreateScreen> {
                           if (currentType?.isOtaGale == true)
                             const SizedBox(height: 12),
                           if (currentType?.isOtaGale == true) ...[
+                            const Text(
+                              'Property Details',
+                              style: TextStyle(fontWeight: FontWeight.w700),
+                            ),
+                            const SizedBox(height: 8),
+                            TextFormField(
+                              controller: _galeLocation,
+                              readOnly: true,
+                              decoration: const InputDecoration(
+                                labelText: 'Gale Location',
+                              ),
+                            ),
+                            const SizedBox(height: 12),
+                            TextFormField(
+                              controller: _galeOwner,
+                              readOnly: true,
+                              decoration: const InputDecoration(
+                                labelText: 'Gale Owner',
+                              ),
+                            ),
+                            const SizedBox(height: 12),
+                            TextFormField(
+                              controller: _ownerAddress,
+                              readOnly: true,
+                              decoration: const InputDecoration(
+                                labelText: 'Owner Address',
+                              ),
+                            ),
+                            const SizedBox(height: 12),
+                            TextFormField(
+                              controller: _ownerMobileNumber,
+                              readOnly: true,
+                              decoration: const InputDecoration(
+                                labelText: 'Owner Mobile Number',
+                              ),
+                            ),
+                            const SizedBox(height: 12),
+                            TextFormField(
+                              controller: _ownerPermanentLocation,
+                              readOnly: true,
+                              decoration: const InputDecoration(
+                                labelText: 'Owner Permanent Location',
+                              ),
+                            ),
+                            const SizedBox(height: 12),
+                            TextFormField(
+                              controller: _rentType,
+                              readOnly: true,
+                              decoration: const InputDecoration(
+                                labelText: 'Rent Type',
+                              ),
+                            ),
+                            const SizedBox(height: 12),
+                            TextFormField(
+                              controller: _rentAmount,
+                              readOnly: true,
+                              decoration: const InputDecoration(
+                                labelText: 'Applicable Rent',
+                              ),
+                            ),
+                            const SizedBox(height: 12),
+                          ],
+                          if (currentType?.isOtaGale == true) ...[
+                            const Text(
+                              'Property Details',
+                              style: TextStyle(fontWeight: FontWeight.w700),
+                            ),
+                            const SizedBox(height: 8),
+                            TextFormField(
+                              controller: _galeLocation,
+                              readOnly: true,
+                              decoration: const InputDecoration(
+                                labelText: 'Gale Location',
+                              ),
+                            ),
+                            const SizedBox(height: 12),
+                            TextFormField(
+                              controller: _galeOwner,
+                              readOnly: true,
+                              decoration: const InputDecoration(
+                                labelText: 'Gale Owner',
+                              ),
+                            ),
+                            const SizedBox(height: 12),
+                            TextFormField(
+                              controller: _ownerAddress,
+                              readOnly: true,
+                              maxLines: 2,
+                              decoration: const InputDecoration(
+                                labelText: 'Owner Address',
+                              ),
+                            ),
+                            const SizedBox(height: 12),
+                            TextFormField(
+                              controller: _ownerMobileNumber,
+                              readOnly: true,
+                              decoration: const InputDecoration(
+                                labelText: 'Owner Mobile Number',
+                              ),
+                            ),
+                            const SizedBox(height: 12),
+                            TextFormField(
+                              controller: _ownerPermanentLocation,
+                              readOnly: true,
+                              maxLines: 2,
+                              decoration: const InputDecoration(
+                                labelText: 'Owner Permanent Location',
+                              ),
+                            ),
+                            const SizedBox(height: 12),
+                            TextFormField(
+                              controller: _rentType,
+                              readOnly: true,
+                              decoration: const InputDecoration(
+                                labelText: 'Rent Type',
+                              ),
+                            ),
+                            const SizedBox(height: 12),
+                            TextFormField(
+                              controller: _rentAmount,
+                              readOnly: true,
+                              decoration: const InputDecoration(
+                                labelText: 'Applicable Rent',
+                              ),
+                            ),
+                            const SizedBox(height: 12),
                             const Text(
                               'GST & Bank Details',
                               style: TextStyle(fontWeight: FontWeight.w700),

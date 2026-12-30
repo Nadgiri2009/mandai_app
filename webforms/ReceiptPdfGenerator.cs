@@ -54,6 +54,18 @@ public static class ReceiptPdfGenerator
             "Receipt Activity Report", period);
     }
 
+    public static byte[] GenerateCollectionSummaryReport(
+        DataTable table, string groupName, string from, string to)
+    {
+        string[] columns = { "SummaryKey", "TotalAmount", "ReceiptCount" };
+        string[] headings = { groupName, "Amount", "Receipt Count" };
+        int[] widths = { 700, 280, 180 };
+        string period = "From " + (string.IsNullOrWhiteSpace(from) ? "beginning" : from) +
+            " to " + (string.IsNullOrWhiteSpace(to) ? "today" : to);
+        return GenerateTabularReport(table, columns, headings, widths,
+            "Mandai Collection Report", period);
+    }
+
     static byte[] GenerateTabularReport(DataTable table, string[] columns, string[] headings,
         int[] widths, string titleText, string subtitleText)
     {

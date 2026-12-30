@@ -313,6 +313,11 @@ class ReceiptDetailsScreen extends ConsumerWidget {
                                 label: 'Owner mobile',
                                 value: item.ownerMobileNumber!,
                               ),
+                            if (item.ownerPermanentLocation?.isNotEmpty == true)
+                              _DetailRow(
+                                label: 'Owner permanent location',
+                                value: item.ownerPermanentLocation!,
+                              ),
                             if (item.rentType?.isNotEmpty == true)
                               _DetailRow(
                                 label: 'Rent type',
@@ -341,7 +346,10 @@ class ReceiptDetailsScreen extends ConsumerWidget {
                                 value: item.accountHolderName!,
                               ),
                             if (item.ifscCode?.isNotEmpty == true)
-                              _DetailRow(label: 'IFSC code', value: item.ifscCode!),
+                              _DetailRow(
+                                label: 'IFSC code',
+                                value: item.ifscCode!,
+                              ),
                             if (item.branch?.isNotEmpty == true)
                               _DetailRow(label: 'Branch', value: item.branch!),
                             const Divider(height: 28),

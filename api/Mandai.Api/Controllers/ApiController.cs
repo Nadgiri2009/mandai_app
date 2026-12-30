@@ -166,7 +166,7 @@ public sealed class ApiController(
             User, "Property.Sensitive.View", cancellationToken);
         var rows = await db.QueryAsync<PropertyDetailsDto>(
             @"SELECT p.PropertyId,p.MarketId,p.OtaGaleNo,p.GaleLocation,p.GaleOwner,
-                     p.OwnerAddress,p.OwnerMobileNumber,p.GSTRegistered,p.GSTIN,
+                     p.OwnerAddress,p.OwnerMobileNumber,p.OwnerPermanentLocation,p.GSTRegistered,p.GSTIN,
                      CASE WHEN @CanViewSensitive=1 THEN p.BankAccountNumber ELSE NULL END,
                      CASE WHEN @CanViewSensitive=1 THEN p.AccountHolderName ELSE NULL END,
                      CASE WHEN @CanViewSensitive=1 THEN p.IFSCCode ELSE NULL END,
@@ -180,11 +180,12 @@ public sealed class ApiController(
                 reader.GetInt32(0), reader.GetInt32(1), reader.GetString(2),
                 NullableString(reader, 3), NullableString(reader, 4),
                 NullableString(reader, 5), NullableString(reader, 6),
-                reader.IsDBNull(7) ? null : reader.GetBoolean(7),
-                NullableString(reader, 8), NullableString(reader, 9),
-                NullableString(reader, 10), NullableString(reader, 11),
-                NullableString(reader, 12), NullableString(reader, 13),
-                reader.IsDBNull(14) ? null : reader.GetDecimal(14)),
+                NullableString(reader, 7),
+                reader.IsDBNull(8) ? null : reader.GetBoolean(8),
+                NullableString(reader, 9), NullableString(reader, 10),
+                NullableString(reader, 11), NullableString(reader, 12),
+                NullableString(reader, 13), NullableString(reader, 14),
+                reader.IsDBNull(15) ? null : reader.GetDecimal(15)),
             command =>
             {
                 command.Parameters.Add("@PropertyId", SqlDbType.Int).Value =
@@ -626,7 +627,7 @@ public sealed class ApiController(
                       COALESCE(r.CurrentAmount,r.TotalAmount),COALESCE(r.AmountReceived,0),
                       COALESCE(r.RemainingPendingAmount,0),
                       r.GaleLocationSnapshot,r.GaleOwnerSnapshot,r.OwnerAddressSnapshot,
-                      r.OwnerMobileNumberSnapshot,r.GSTRegisteredSnapshot,r.GSTINSnapshot,
+                      r.OwnerMobileNumberSnapshot,r.OwnerPermanentLocationSnapshot,r.GSTRegisteredSnapshot,r.GSTINSnapshot,
                       r.BankAccountNumberSnapshot,r.AccountHolderNameSnapshot,r.IFSCCodeSnapshot,
                       r.BranchSnapshot,r.RentTypeSnapshot,r.RentAmountSnapshot
                FROM dbo.New_Receipts r INNER JOIN dbo.Customers c ON c.CustomerId=r.CustomerId
@@ -673,14 +674,15 @@ public sealed class ApiController(
                 GaleOwner = NullableString(reader, 36),
                 OwnerAddress = NullableString(reader, 37),
                 OwnerMobileNumber = NullableString(reader, 38),
-                GstRegistered = reader.IsDBNull(39) ? null : reader.GetBoolean(39),
-                Gstin = NullableString(reader, 40),
-                BankAccountNumber = NullableString(reader, 41),
-                AccountHolderName = NullableString(reader, 42),
-                IfscCode = NullableString(reader, 43),
-                Branch = NullableString(reader, 44),
-                RentType = NullableString(reader, 45),
-                RentAmount = reader.IsDBNull(46) ? null : reader.GetDecimal(46)
+                OwnerPermanentLocation = NullableString(reader, 39),
+                GstRegistered = reader.IsDBNull(40) ? null : reader.GetBoolean(40),
+                Gstin = NullableString(reader, 41),
+                BankAccountNumber = NullableString(reader, 42),
+                AccountHolderName = NullableString(reader, 43),
+                IfscCode = NullableString(reader, 44),
+                Branch = NullableString(reader, 45),
+                RentType = NullableString(reader, 46),
+                RentAmount = reader.IsDBNull(47) ? null : reader.GetDecimal(47)
             },
             command =>
             {
@@ -1029,7 +1031,7 @@ public sealed class ApiController(
     [HttpGet("reports")]
     public async Task<IActionResult> Reports([FromQuery] DateOnly? from, [FromQuery] DateOnly? to,
         [FromQuery] string reportType = "date-wise", [FromQuery] int? marketId = null,
-        [FromQuery] int? employeeId = null, [FromQuery] int page = 1,
+        [FromQuery] int? employeeId = null, [FromQuery] string? roleName = null, [FromQuery] int page = 1,
         [FromQuery] int pageSize = 25, CancellationToken cancellationToken = default)
     {
         if (!from.HasValue || !to.HasValue || !ValidDateRange(from, to) ||
@@ -1068,6 +1070,11 @@ public sealed class ApiController(
         if (scope.Sql.Length > 0) filters.Add(scope.Sql[5..]);
         if (marketId.HasValue) filters.Add("r.MarketId=@MarketId");
         if (employeeId.HasValue) filters.Add("r.EmployeeUserId=@EmployeeId");
+        if (!string.IsNullOrWhiteSpace(roleName))
+            filters.Add(@"EXISTS (
+                SELECT 1 FROM dbo.Users ru
+                INNER JOIN dbo.Roles rr ON rr.RoleId=ru.RoleId
+                WHERE ru.UserId=r.EmployeeUserId AND rr.RoleName=@RoleName)");
         if (type == "cash-collection") filters.Add("r.PaymentMode='Cash'");
         if (type == "online-collection") filters.Add("r.PaymentMode<>'Cash'");
         if (type == "parvana-collection")
@@ -1084,6 +1091,8 @@ public sealed class ApiController(
                 command.Parameters.Add("@MarketId", SqlDbType.Int).Value = marketId.Value;
             if (employeeId.HasValue)
                 command.Parameters.Add("@EmployeeId", SqlDbType.Int).Value = employeeId.Value;
+            if (!string.IsNullOrWhiteSpace(roleName))
+                command.Parameters.Add("@RoleName", SqlDbType.NVarChar, 50).Value = roleName.Trim();
             BindScope(command, scope, uid);
         };
         var totalAmount = await db.ScalarAsync<decimal>(
@@ -1401,16 +1410,19 @@ public sealed class ApiController(
             }
             var snapshots = await db.QueryAsync<GalePropertySnapshot>(
                 @"SELECT OtaGaleNo,GaleLocation,GaleOwner,OwnerAddress,OwnerMobileNumber,
+                         OwnerPermanentLocation,
                          GSTRegistered,GSTIN,BankAccountNumber,AccountHolderName,
                          IFSCCode,Branch,RentType,RentAmount
                   FROM dbo.PropertyDetails WHERE PropertyId=@PropertyId",
                 reader => new GalePropertySnapshot(
                     NullableString(reader, 0), NullableString(reader, 1), NullableString(reader, 2),
                     NullableString(reader, 3), NullableString(reader, 4),
-                    reader.IsDBNull(5) ? null : reader.GetBoolean(5), NullableString(reader, 6),
-                    NullableString(reader, 7), NullableString(reader, 8),
-                    NullableString(reader, 9), NullableString(reader, 10),
-                    NullableString(reader, 11), reader.IsDBNull(12) ? null : reader.GetDecimal(12)),
+                    NullableString(reader, 5),
+                    reader.IsDBNull(6) ? null : reader.GetBoolean(6), NullableString(reader, 7),
+                    NullableString(reader, 8), NullableString(reader, 9),
+                    NullableString(reader, 10), NullableString(reader, 11),
+                    NullableString(reader, 12), NullableString(reader, 13),
+                    reader.IsDBNull(13) ? null : reader.GetDecimal(13)),
                 command => command.Parameters.Add("@PropertyId", SqlDbType.Int).Value = propertyId!.Value,
                 connection, transaction, cancellationToken);
             if (snapshots.Count != 1)
@@ -1463,14 +1475,14 @@ public sealed class ApiController(
                    PTNNumber,PreviousAmountPaid,PreviousPendingAmount,CurrentAmount,TotalPayableAmount,
                    AmountReceived,RemainingPendingAmount,PethNameSnapshot,Particulars,DetailAmount,MarketLastNumber,
                    GaleNoSnapshot,GaleLocationSnapshot,GaleOwnerSnapshot,OwnerAddressSnapshot,
-                   OwnerMobileNumberSnapshot,GSTRegisteredSnapshot,GSTINSnapshot,RentTypeSnapshot,RentAmountSnapshot,
+                   OwnerMobileNumberSnapshot,OwnerPermanentLocationSnapshot,GSTRegisteredSnapshot,GSTINSnapshot,RentTypeSnapshot,RentAmountSnapshot,
                    BankAccountNumberSnapshot,AccountHolderNameSnapshot,IFSCCodeSnapshot,BranchSnapshot,
                    IdempotencyKey)
                   OUTPUT INSERTED.ReceiptId
                   VALUES(@Number,@Market,@Type,@Customer,@Property,@User,SYSUTCDATETIME(),@FY,
                    @Base,@OverrideReason,@CGST,@SGST,@Fee,@Total,@Words,@PaymentMode,'Paid',@Permit,@AccountHead,@Address,@Peth,@Zone,
                    @PTN,@PreviousPaid,@Previous,@Current,@TotalPayable,@Received,@Remaining,@PethName,@Particulars,@DetailAmount,@MarketNumber,
-                   @GaleNo,@GaleLocation,@GaleOwner,@OwnerAddress,@OwnerMobile,@GstRegistered,@Gstin,@RentType,@RentAmount,
+                   @GaleNo,@GaleLocation,@GaleOwner,@OwnerAddress,@OwnerMobile,@OwnerPermanentLocation,@GstRegistered,@Gstin,@RentType,@RentAmount,
                    @BankAccountNumber,@AccountHolderName,@IfscCode,@Branch,
                    @IdempotencyKey)",
             command =>
@@ -1525,6 +1537,8 @@ public sealed class ApiController(
                     (object?)galeSnapshot?.OwnerAddress ?? DBNull.Value;
                 command.Parameters.Add("@OwnerMobile", SqlDbType.VarChar, 10).Value =
                     (object?)galeSnapshot?.OwnerMobileNumber ?? DBNull.Value;
+                command.Parameters.Add("@OwnerPermanentLocation", SqlDbType.NVarChar, 500).Value =
+                    (object?)galeSnapshot?.OwnerPermanentLocation ?? DBNull.Value;
                 command.Parameters.Add("@GstRegistered", SqlDbType.Bit).Value =
                     (object?)galeSnapshot?.GstRegistered ?? DBNull.Value;
                 command.Parameters.Add("@Gstin", SqlDbType.VarChar, 15).Value =
@@ -1644,6 +1658,7 @@ public sealed class ApiController(
         string? GaleOwner,
         string? OwnerAddress,
         string? OwnerMobileNumber,
+        string? OwnerPermanentLocation,
         bool? GstRegistered,
         string? Gstin,
         string? BankAccountNumber,

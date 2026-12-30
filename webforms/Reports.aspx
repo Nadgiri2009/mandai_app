@@ -5,7 +5,10 @@
         <div class="field"><label>From</label><asp:TextBox runat="server" ID="txtFrom" TextMode="Date" CssClass="input" /></div>
         <div class="field"><label>To</label><asp:TextBox runat="server" ID="txtTo" TextMode="Date" CssClass="input" /></div>
         <div class="field"><label>Group by</label><asp:DropDownList runat="server" ID="ddlGroup" CssClass="select"><asp:ListItem Text="Date" Value="date" /><asp:ListItem Text="Employee" Value="employee" /><asp:ListItem Text="Market" Value="market" /></asp:DropDownList></div>
+        <div class="field"><label>Employee role</label><asp:DropDownList runat="server" ID="ddlRole" CssClass="select" /></div>
         <asp:Button runat="server" ID="btnRun" CssClass="button" Text="Run Report" OnClick="btnRun_Click" />
+        <asp:Button runat="server" ID="btnExportPdf" CssClass="button secondary" Text="Export PDF" OnClick="btnExportPdf_Click" />
+        <asp:Button runat="server" ID="btnExportExcel" CssClass="button secondary" Text="Export Excel" OnClick="btnExportExcel_Click" />
     </div>
     <asp:Label runat="server" ID="lblMessage" CssClass="error" />
     <div class="card table-wrap">

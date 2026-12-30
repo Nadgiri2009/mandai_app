@@ -221,6 +221,17 @@ public static class Security
         return predicate;
     }
 
+    public static string SuperAdminUserExclusionPredicate(string userIdExpression)
+    {
+        if (!IsMarketScopedRole())
+            return "";
+        return @" AND NOT EXISTS (
+                   SELECT 1 FROM dbo.Users su
+                   INNER JOIN dbo.Roles sr ON sr.RoleId=su.RoleId
+                   WHERE su.UserId=" + userIdExpression +
+                       @" AND sr.RoleName='SuperAdmin')";
+    }
+
     public static bool CanAccessMarket(int marketId)
     {
         if (CurrentUserId() == 0 || marketId <= 0)
