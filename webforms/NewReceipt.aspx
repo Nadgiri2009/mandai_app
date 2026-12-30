@@ -158,8 +158,11 @@
     <asp:Button runat="server" ID="btnVerifyRazorpay" CssClass="postback-trigger" UseSubmitBehavior="false" CausesValidation="false" OnClick="btnVerifyRazorpay_Click" />
     <asp:Button runat="server" ID="btnCancelRazorpay" CssClass="postback-trigger" UseSubmitBehavior="false" CausesValidation="false" OnClick="btnCancelRazorpay_Click" />
     <asp:Panel runat="server" ID="pnlResult" Visible="false" CssClass="card print-receipt">
-        <div class="receipt-verification-qr"><asp:Literal runat="server" ID="ltVerificationQr" /></div>
-        <h2>Receipt Generated</h2>
+        <div class="receipt-thermal-header">
+            <img class="receipt-smc-logo" src="<%= ResolveUrl("~/assets/SMC.png") %>" alt="Solapur Municipal Corporation" />
+            <div class="receipt-verification-qr"><asp:Literal runat="server" ID="ltVerificationQr" /></div>
+        </div>
+        <h2>Mandai Receipt</h2>
         <p class="receipt-number"><span>Receipt No.</span><strong><asp:Literal runat="server" ID="ltReceiptNumber" /></strong></p>
         <asp:Literal runat="server" ID="ltResultDetails" />
         <div class="receipt-actions">

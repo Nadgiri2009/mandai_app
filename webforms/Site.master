@@ -5,7 +5,7 @@
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <title>Mandai Receipt &amp; Audit System</title>
-    <link rel="stylesheet" href="<%= ResolveUrl("~/Styles/site.css") %>?v=20261224-1" />
+    <link rel="stylesheet" href="<%= ResolveUrl("~/Styles/site.css") %>?v=20261224-2" />
     <asp:ContentPlaceHolder ID="HeadContent" runat="server" />
 </head>
 <body>
@@ -17,34 +17,34 @@
                     <span>Receipt &amp; Audit Management</span>
                 </div>
                 <nav>
-                    <asp:HyperLink runat="server" NavigateUrl="~/Dashboard.aspx" Text="Dashboard" />
+                    <asp:HyperLink runat="server" ID="DashboardNav" NavigateUrl="~/Dashboard.aspx" Text="Dashboard" />
                     <asp:HyperLink runat="server" ID="ReceiptNav" NavigateUrl="~/NewReceipt.aspx" Text="Receipt" />
                     <asp:HyperLink runat="server" ID="ReceiptsNav" NavigateUrl="~/Receipts.aspx" Text="Receipts" />
                     <asp:Panel runat="server" ID="AuditNav">
-                        <asp:HyperLink runat="server" NavigateUrl="~/AuditLogs.aspx" Text="Audit Logs" />
+                        <asp:HyperLink runat="server" ID="AuditLogsNav" NavigateUrl="~/AuditLogs.aspx" Text="Audit Logs" />
                     </asp:Panel>
                     <asp:HyperLink runat="server" ID="CustomersNav" NavigateUrl="~/Customers.aspx" Text="Customers" />
                     <asp:HyperLink runat="server" ID="ReportsNav" NavigateUrl="~/Reports.aspx" Text="Reports" />
                     <asp:Panel runat="server" ID="MasterNav">
                         <div class="master-entry">
-                            <asp:HyperLink runat="server" NavigateUrl="~/Masters.aspx?section=employees" Text="Master" />
+                            <asp:HyperLink runat="server" ID="MasterManagementNav" NavigateUrl="~/Masters.aspx" Text="Master Management" />
                             <button type="button" id="masterToggle" class="master-toggle" aria-expanded="false" aria-controls="masterSubmenu" onclick="toggleMasterMenu(this);return false;">
                                 <span aria-hidden="true">+</span>
                             </button>
                         </div>
                         <div id="masterSubmenu" class="master-submenu">
-                            <asp:HyperLink runat="server" NavigateUrl="~/Masters.aspx?section=employees" Text="Employees" />
-                            <asp:HyperLink runat="server" NavigateUrl="~/Masters.aspx?section=markets" Text="Markets" />
-                            <asp:HyperLink runat="server" NavigateUrl="~/Masters.aspx?section=types" Text="Receipt Types" />
-                            <asp:HyperLink runat="server" NavigateUrl="~/Masters.aspx?section=gst" Text="GST Configuration" />
-                            <asp:HyperLink runat="server" NavigateUrl="~/Masters.aspx?section=ota-gale-fee" Text="OTA/Gale Parvana Fee" />
+                            <asp:HyperLink runat="server" ID="EmployeesNav" NavigateUrl="~/Masters.aspx?section=employees" Text="Employees" />
+                            <asp:HyperLink runat="server" ID="MarketsNav" NavigateUrl="~/Masters.aspx?section=markets" Text="Markets" />
+                            <asp:HyperLink runat="server" ID="ReceiptTypesNav" NavigateUrl="~/Masters.aspx?section=types" Text="Receipt Types" />
+                            <asp:HyperLink runat="server" ID="GstConfigurationNav" NavigateUrl="~/Masters.aspx?section=gst" Text="GST Configuration" />
+                            <asp:HyperLink runat="server" ID="OtaGaleFeeNav" NavigateUrl="~/Masters.aspx?section=ota-gale-fee" Text="OTA/Gale Parvana Fee" />
                             <asp:HyperLink runat="server" ID="RolePermissionsNav" NavigateUrl="~/RolePermissions.aspx" Text="Role Permissions" />
                             <asp:HyperLink runat="server" ID="ReceiptFieldConfigurationNav" NavigateUrl="~/ReceiptFieldConfiguration.aspx" Text="Receipt Field Configuration" />
-                            <asp:HyperLink runat="server" NavigateUrl="~/MasterData.aspx?section=Peth" Text="Peth Master" />
-                            <asp:HyperLink runat="server" NavigateUrl="~/MasterData.aspx?section=Gale" Text="Gale Master" />
-                            <asp:HyperLink runat="server" NavigateUrl="~/MasterData.aspx?section=Ota" Text="Ota Master" />
-                            <asp:HyperLink runat="server" NavigateUrl="~/MasterData.aspx?section=Zone" Text="Zone Master" />
-                            <asp:HyperLink runat="server" NavigateUrl="~/MasterData.aspx?section=Market2" Text="Excel Data Management" />
+                            <asp:HyperLink runat="server" ID="PethMasterNav" NavigateUrl="~/MasterData.aspx?section=Peth" Text="Peth Master" />
+                            <asp:HyperLink runat="server" ID="GaleMasterNav" NavigateUrl="~/MasterData.aspx?section=Gale" Text="Gale Master" />
+                            <asp:HyperLink runat="server" ID="OtaMasterNav" NavigateUrl="~/MasterData.aspx?section=Ota" Text="Ota Master" />
+                            <asp:HyperLink runat="server" ID="ZoneMasterNav" NavigateUrl="~/MasterData.aspx?section=Zone" Text="Zone Master" />
+                            <asp:HyperLink runat="server" ID="ExcelDataManagementNav" NavigateUrl="~/MasterData.aspx?section=Market2" Text="Excel Data Management" />
                         </div>
                     </asp:Panel>
                 </nav>
@@ -81,6 +81,14 @@ function closeMasterMenu() {
 document.addEventListener('DOMContentLoaded', function () {
     var submenu = document.getElementById('masterSubmenu');
     if (!submenu) return;
+    if (submenu.querySelector('a.active')) {
+        submenu.classList.add('open');
+        var toggle = document.getElementById('masterToggle');
+        if (toggle) {
+            toggle.setAttribute('aria-expanded', 'true');
+            toggle.querySelector('span').textContent = '-';
+        }
+    }
     for (var i = 0; i < submenu.querySelectorAll('a').length; i++) {
         submenu.querySelectorAll('a')[i].addEventListener('click', closeMasterMenu);
     }

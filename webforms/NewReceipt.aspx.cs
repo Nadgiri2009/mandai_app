@@ -402,7 +402,7 @@ namespace MandaiSystem
 
         void LoadTypes()
         {
-            string query = Security.IsPheriParvanaAuthorized()
+            string query = Security.HasPermission("PheriParvana.Create")
                 ? @"SELECT ReceiptTypeId,
                            CASE WHEN LOWER(LTRIM(RTRIM(TypeName))) IN ('receipt','pheri parvana','feri parvana')
                                 THEN 'Pheri Parvana' ELSE TypeName END AS TypeName
@@ -2218,7 +2218,8 @@ namespace MandaiSystem
                           AND r.CustomerId=@CustomerId AND r.PropertyId=@PropertyId)
                          OR (@PTNNumber IS NOT NULL AND r.PTNNumber=@PTNNumber))
                     AND r.Status='Paid' AND r.IsDeleted=0 AND r.DeletedAt IS NULL
-                  ORDER BY r.IssueDate DESC,r.ReceiptId DESC",
+                  " + Security.SuperAdminUserExclusionPredicate("r.EmployeeUserId") +
+                " ORDER BY r.IssueDate DESC,r.ReceiptId DESC",
                 new SqlParameter("@MarketId", marketId),
                 new SqlParameter("@CustomerId", SqlDbType.Int)
                 {
@@ -3766,7 +3767,7 @@ namespace MandaiSystem
                 pendingReceipt.UserId != Security.CurrentUserId() ||
                 !Security.CanAccessReceiptType(pendingReceipt.TypeName) ||
                 (Security.IsPheriParvanaType(pendingReceipt.TypeName) &&
-                 !Security.IsPheriParvanaAuthorized()))
+                 !Security.HasPermission("PheriParvana.Create")))
             {
                 AuditLogger.Write(Context, "ACCESS_DENIED", "OnlinePayment", orderId,
                     "Unauthorized attempt to complete an online receipt.", null, null, false,

@@ -50,10 +50,16 @@ namespace MandaiSystem
                   WHERE COALESCE(a.UserNameSnapshot,u.FullName) IS NOT NULL";
             employeeSql += Security.SuperAdminUserExclusionPredicate("u.UserId")
                 .Replace(" AND NOT EXISTS", " AND NOT EXISTS");
+            var employeeParameters = new List<SqlParameter>();
+            if (Security.IsMarketScopedRole())
+            {
+                employeeSql += " AND u.UserId=@CurrentUserId";
+                employeeParameters.Add(new SqlParameter("@CurrentUserId", Security.CurrentUserId()));
+            }
             employeeSql +=
                 @" GROUP BY u.UserId,u.FullName
                   ORDER BY DisplayName";
-            foreach (DataRow row in Database.Table(employeeSql).Rows)
+            foreach (DataRow row in Database.Table(employeeSql, employeeParameters.ToArray()).Rows)
             {
                 string userId = Convert.ToString(row["UserId"]);
                 if (!string.IsNullOrEmpty(userId))
@@ -76,49 +82,50 @@ namespace MandaiSystem
 
         void LoadReceiptActivityFilterOptions()
         {
-            string employeeFilter = Security.IsMarketScopedRole()
-                ? @" AND NOT EXISTS (
-                         SELECT 1 FROM dbo.Roles sr
-                         INNER JOIN dbo.Users su ON su.RoleId=sr.RoleId
-                         WHERE su.UserId=u.UserId AND sr.RoleName='SuperAdmin')"
-                : "";
+            string scope = Security.ReceiptMarketScopePredicate();
+            string visibleTypes = Security.ReceiptTypeVisibilityPredicate();
+            string adminExclusion = Security.SuperAdminUserExclusionPredicate("r.EmployeeUserId");
+            var parameters = Security.IsMarketScopedRole()
+                ? new[] { new SqlParameter("@UserId", Security.CurrentUserId()) }
+                : new SqlParameter[0];
             BindMultiSelect(lstReceiptEmployees,
                 @"SELECT DISTINCT u.UserId, u.FullName
                   FROM dbo.New_Receipts r
                   INNER JOIN dbo.Users u ON u.UserId=r.EmployeeUserId
-                  WHERE r.IsDeleted=0" + employeeFilter + " ORDER BY u.FullName",
-                "UserId", "FullName");
+                  WHERE r.IsDeleted=0 AND " + visibleTypes + scope + adminExclusion + " ORDER BY u.FullName",
+                "UserId", "FullName", parameters);
             BindMultiSelect(lstReceiptMarkets,
                 @"SELECT DISTINCT m.MarketId,m.MarketName
                   FROM dbo.New_Receipts r
                   INNER JOIN dbo.Markets m ON m.MarketId=r.MarketId
-                  WHERE r.IsDeleted=0 ORDER BY m.MarketName",
-                "MarketId", "MarketName");
+                  WHERE r.IsDeleted=0 AND " + visibleTypes + scope + adminExclusion + " ORDER BY m.MarketName",
+                "MarketId", "MarketName", parameters);
             BindMultiSelect(lstReceiptTypes,
                 @"SELECT DISTINCT rt.ReceiptTypeId,rt.TypeName
                   FROM dbo.New_Receipts r
                   INNER JOIN dbo.ReceiptTypes rt ON rt.ReceiptTypeId=r.ReceiptTypeId
-                  WHERE r.IsDeleted=0 ORDER BY rt.TypeName",
-                "ReceiptTypeId", "TypeName");
+                  WHERE r.IsDeleted=0 AND " + visibleTypes + scope + adminExclusion + " ORDER BY rt.TypeName",
+                "ReceiptTypeId", "TypeName", parameters);
             BindMultiSelect(lstReceiptModes,
-                @"SELECT DISTINCT PaymentMode,
-                         CASE WHEN PaymentMode='Cash' THEN 'Cash'
-                              ELSE 'Online - ' + PaymentMode END AS DisplayName
-                  FROM dbo.New_Receipts
-                  WHERE IsDeleted=0 AND NULLIF(LTRIM(RTRIM(PaymentMode)),'') IS NOT NULL
-                  ORDER BY DisplayName",
-                "PaymentMode", "DisplayName");
+                @"SELECT DISTINCT r.PaymentMode,
+                         CASE WHEN r.PaymentMode='Cash' THEN 'Cash'
+                              ELSE 'Online - ' + r.PaymentMode END AS DisplayName
+                  FROM dbo.New_Receipts r
+                  WHERE r.IsDeleted=0 AND NULLIF(LTRIM(RTRIM(r.PaymentMode)),'') IS NOT NULL
+                    AND " + visibleTypes + scope + adminExclusion + " ORDER BY DisplayName",
+                "PaymentMode", "DisplayName", parameters);
             BindMultiSelect(lstReceiptStatuses,
-                @"SELECT DISTINCT Status,Status AS DisplayName
-                  FROM dbo.New_Receipts
-                  WHERE IsDeleted=0 AND NULLIF(LTRIM(RTRIM(Status)),'') IS NOT NULL
-                  ORDER BY DisplayName",
-                "Status", "DisplayName");
+                @"SELECT DISTINCT r.Status,r.Status AS DisplayName
+                  FROM dbo.New_Receipts r
+                  WHERE r.IsDeleted=0 AND NULLIF(LTRIM(RTRIM(r.Status)),'') IS NOT NULL
+                    AND " + visibleTypes + scope + adminExclusion + " ORDER BY DisplayName",
+                "Status", "DisplayName", parameters);
         }
 
-        static void BindMultiSelect(ListBox list, string sql, string valueField, string textField)
+        static void BindMultiSelect(ListBox list, string sql, string valueField, string textField,
+            params SqlParameter[] parameters)
         {
-            list.DataSource = Database.Table(sql);
+            list.DataSource = Database.Table(sql, parameters);
             list.DataValueField = valueField;
             list.DataTextField = textField;
             list.DataBind();
@@ -154,7 +161,11 @@ namespace MandaiSystem
             }
 
             string where = " WHERE r.IsDeleted=0";
+            where += " AND " + Security.ReceiptTypeVisibilityPredicate();
+            where += Security.ReceiptMarketScopePredicate();
             where += Security.SuperAdminUserExclusionPredicate("r.EmployeeUserId");
+            if (Security.IsMarketScopedRole())
+                parameters.Add(new SqlParameter("@UserId", Security.CurrentUserId()));
             if (!string.IsNullOrWhiteSpace(txtReceiptFrom.Text))
             {
                 where += " AND r.IssueDate>=@ReceiptFrom";
@@ -227,6 +238,7 @@ namespace MandaiSystem
         protected void btnRunReceiptActivity_Click(object sender, EventArgs e)
         {
             if (!Security.CanViewAudit()) return;
+            gvReceiptActivity.PageIndex = 0;
             ShowReceiptActivity();
         }
 
@@ -243,12 +255,21 @@ namespace MandaiSystem
                 gvReceiptActivity.DataBind();
                 return;
             }
+
             DataTable rows = Database.Table(sql, parameters.ToArray());
             gvReceiptActivity.DataSource = rows;
             gvReceiptActivity.DataBind();
             lblReceiptActivityMessage.CssClass = "muted";
             lblReceiptActivityMessage.Text = rows.Rows.Count.ToString(CultureInfo.InvariantCulture) +
                 " employee / market / type / payment groups.";
+        }
+
+        protected void gvReceiptActivity_PageIndexChanging(object sender, GridViewPageEventArgs e)
+        {
+            if (!Security.CanViewAudit())
+                return;
+            gvReceiptActivity.PageIndex = e.NewPageIndex;
+            ShowReceiptActivity();
         }
 
         protected void btnExportReceiptActivityExcel_Click(object sender, EventArgs e)
@@ -338,6 +359,11 @@ namespace MandaiSystem
             string where = " WHERE 1=1";
             where += Security.SuperAdminUserExclusionPredicate("a.UserId");
             var parameters = new System.Collections.Generic.List<SqlParameter>();
+            if (Security.IsMarketScopedRole())
+            {
+                where += " AND a.UserId=@CurrentUserId";
+                parameters.Add(new SqlParameter("@CurrentUserId", Security.CurrentUserId()));
+            }
 
             if (!string.IsNullOrEmpty(ddlEmployee.SelectedValue))
             {
@@ -381,6 +407,18 @@ namespace MandaiSystem
                 parameters.Add(new SqlParameter("@Success", ddlStatus.SelectedValue == "1"));
             }
 
+            int totalRecords = Convert.ToInt32(Database.Scalar(
+                "SELECT COUNT_BIG(*) FROM dbo.AuditLogs a" + where, parameters.ToArray()));
+            int lastPageIndex = totalRecords == 0 ? 0 : (totalRecords - 1) / gvLogs.PageSize;
+            if (gvLogs.PageIndex > lastPageIndex)
+                gvLogs.PageIndex = lastPageIndex;
+            gvLogs.VirtualItemCount = totalRecords;
+
+            var pageParameters = new List<SqlParameter>(parameters)
+            {
+                new SqlParameter("@Offset", gvLogs.PageIndex * gvLogs.PageSize),
+                new SqlParameter("@PageSize", gvLogs.PageSize)
+            };
             gvLogs.DataSource = Database.Table(
                 @"SELECT a.AuditLogId,
                          ROW_NUMBER() OVER(ORDER BY a.Timestamp DESC,a.AuditLogId DESC) AS SerialNumber,
@@ -393,9 +431,22 @@ namespace MandaiSystem
                          a.FailureReason,a.IPAddress,a.DeviceInfo
                   FROM dbo.AuditLogs a
                   LEFT JOIN dbo.Users u ON u.UserId=a.UserId" + where +
-                " ORDER BY a.Timestamp DESC,a.AuditLogId DESC",
-                parameters.ToArray());
+                " ORDER BY a.Timestamp DESC,a.AuditLogId DESC OFFSET @Offset ROWS FETCH NEXT @PageSize ROWS ONLY",
+                pageParameters.ToArray());
             gvLogs.DataBind();
+            FindAuditControl<Label>("lblLogPageInfo").Text = string.Format(
+                CultureInfo.InvariantCulture, "Page {0} of {1} - {2} records",
+                totalRecords == 0 ? 0 : gvLogs.PageIndex + 1,
+                totalRecords == 0 ? 0 : lastPageIndex + 1, totalRecords);
+        }
+
+        T FindAuditControl<T>(string id) where T : System.Web.UI.Control
+        {
+            var content = Master.FindControl("MainContent");
+            var control = content == null ? null : content.FindControl(id) as T;
+            if (control == null)
+                throw new InvalidOperationException("The page control '" + id + "' was not found.");
+            return control;
         }
 
         protected void btnSearch_Click(object sender, EventArgs e)
@@ -434,14 +485,21 @@ namespace MandaiSystem
 
             long auditLogId;
             if (!long.TryParse(Convert.ToString(e.CommandArgument), out auditLogId)) return;
+            string detailScope = Security.IsMarketScopedRole() ? " AND a.UserId=@CurrentUserId" : "";
+            var detailParameters = new List<SqlParameter>
+            {
+                new SqlParameter("@Id", auditLogId)
+            };
+            if (Security.IsMarketScopedRole())
+                detailParameters.Add(new SqlParameter("@CurrentUserId", Security.CurrentUserId()));
             DataTable rows = Database.Table(
                 @"SELECT a.AuditLogId,COALESCE(a.UserNameSnapshot,u.FullName,N'Unknown') AS UserName,
                          a.EmployeeId,a.UserRoleSnapshot,a.ModuleName,a.PageName,a.Action,a.EntityType,a.EntityId,
                          a.Description,a.Timestamp,a.IPAddress,a.DeviceInfo,a.Success,a.FailureReason,
                          a.BeforeJson,a.AfterJson
                   FROM dbo.AuditLogs a LEFT JOIN dbo.Users u ON u.UserId=a.UserId
-                  WHERE a.AuditLogId=@Id",
-                new SqlParameter("@Id", auditLogId));
+                  WHERE a.AuditLogId=@Id" + detailScope,
+                detailParameters.ToArray());
             if (rows.Rows.Count == 0) return;
 
             DataRow row = rows.Rows[0];

@@ -117,3 +117,36 @@ Remaining limitations: mobile Khulijaga issuance requires verified Market-2
 mapping and pricing; Web Forms requires IIS deployment; live SMS/payment
 provider flows and iOS builds require their respective environments. Delivery
 is targeted to `main`; commit and push results are reported separately.
+
+## Latest source synchronization — 2026-12-30
+
+The source repository was fetched from `Nadgiri2009/mandai_1` branch `main` at
+`ad2a14e3fab112786ef237b15fc529702f29c18b`. Relative to the already-integrated
+source snapshot `851c7cced8da70c219ed2c174553e31e552d712d`, the upstream delta
+is commits `ae96595` and `ad2a14e`. The source contains Web Forms changes, not
+Flutter or API code, so these changes were adapted rather than copied into the
+mobile application.
+
+The latest Web Forms report, dashboard, audit-log, customer, receipt branding,
+and security/access updates were applied. The source logo was added to the
+explicit Web Forms content list so it is included in deployment. Mobile reports
+now send separate report-filter and grouping values, show pending balance and
+base/tax/Parvana totals, and preserve the available report breakdown fields.
+The source's Employee `Report.View` grant is available as
+`database/migrations/20261230_employee_report_view_permission.sql`; it has not
+been applied to the database.
+
+Validation for this synchronization:
+
+- API Release test suite: 76 passed, 0 failed.
+- Flutter analysis: no issues found; Flutter test suite: 39 passed.
+- Web Forms Release build: succeeded with 0 warnings and 0 errors.
+- The Debug API test build could not write its output because the running API
+  process held the Debug binaries. The tests passed in Release without
+  interrupting that process.
+- Android debug APK build succeeded; it was not installed or launched on a
+  device. iOS was not built in this Windows environment.
+- No live receipt, payment, or SMS workflow was performed.
+
+No source permission SQL was executed and no live payment, SMS, or receipt
+workflow was initiated.

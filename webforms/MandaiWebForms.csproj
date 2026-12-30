@@ -100,6 +100,7 @@
     <Content Include="MasterData.aspx" />
     <Content Include="Site.master" />
     <Content Include="Styles\site.css" />
+    <Content Include="assets\SMC.png" />
     <Content Include="Web.config" />
     <Content Include="Secrets.config.example" />
     <None Include="packages.config" />

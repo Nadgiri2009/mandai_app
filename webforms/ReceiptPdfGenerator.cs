@@ -55,27 +55,65 @@ public static class ReceiptPdfGenerator
     }
 
     public static byte[] GenerateCollectionSummaryReport(
-        DataTable table, string groupName, string from, string to)
+        DataTable table, string reportName, string groupName, string from, string to,
+        string reportContext)
     {
-        string[] columns = { "SummaryKey", "TotalAmount", "ReceiptCount" };
-        string[] headings = { groupName, "Amount", "Receipt Count" };
-        int[] widths = { 700, 280, 180 };
+        string[] columns =
+        {
+            "SummaryKey", "TotalAmount", "ReceiptCount", "BaseAmount",
+            "CGSTAmount", "SGSTAmount", "ParvanaAmount"
+        };
+        string[] headings =
+        {
+            groupName, "Amount", "Receipt Count", "Base Amount",
+            "CGST", "SGST", "Parvana Fee"
+        };
+        int[] widths = { 475, 250, 160, 240, 190, 190, 225 };
         string period = "From " + (string.IsNullOrWhiteSpace(from) ? "beginning" : from) +
-            " to " + (string.IsNullOrWhiteSpace(to) ? "today" : to);
+            " to " + (string.IsNullOrWhiteSpace(to) ? "today" : to) +
+            " | " + (reportContext ?? "");
+        DataTable report = table.Copy();
+        if (report.Columns.Contains("TotalAmount") && report.Columns.Contains("ReceiptCount"))
+        {
+            decimal totalAmount = 0m;
+            long receiptCount = 0;
+            decimal baseAmount = 0m;
+            decimal cgstAmount = 0m;
+            decimal sgstAmount = 0m;
+            decimal parvanaAmount = 0m;
+            foreach (DataRow row in report.Rows)
+            {
+                totalAmount += Convert.ToDecimal(row["TotalAmount"], CultureInfo.InvariantCulture);
+                receiptCount += Convert.ToInt64(row["ReceiptCount"], CultureInfo.InvariantCulture);
+                baseAmount += Convert.ToDecimal(row["BaseAmount"], CultureInfo.InvariantCulture);
+                cgstAmount += Convert.ToDecimal(row["CGSTAmount"], CultureInfo.InvariantCulture);
+                sgstAmount += Convert.ToDecimal(row["SGSTAmount"], CultureInfo.InvariantCulture);
+                parvanaAmount += Convert.ToDecimal(row["ParvanaAmount"], CultureInfo.InvariantCulture);
+            }
+            report.Rows.Add("TOTAL", totalAmount, receiptCount, baseAmount,
+                cgstAmount, sgstAmount, parvanaAmount);
+        }
         return GenerateTabularReport(table, columns, headings, widths,
-            "Mandai Collection Report", period);
+            "Mandai Department",
+            reportName + " | " + period, report);
     }
 
     static byte[] GenerateTabularReport(DataTable table, string[] columns, string[] headings,
         int[] widths, string titleText, string subtitleText)
     {
+        return GenerateTabularReport(table, columns, headings, widths, titleText, subtitleText, table);
+    }
+
+    static byte[] GenerateTabularReport(DataTable table, string[] columns, string[] headings,
+        int[] widths, string titleText, string subtitleText, DataTable renderedTable)
+    {
         const int pageWidth = 1980;
         const int pageHeight = 1000;
         const int left = 35;
-        const int titleHeight = 95;
+        const int titleHeight = 140;
         const int headerHeight = 58;
         const int rowHeight = 36;
-        const int rowsPerPage = 22;
+        const int rowsPerPage = 20;
         const int tableWidth = pageWidth - left * 2;
         if (columns.Length != headings.Length || columns.Length != widths.Length)
             throw new ArgumentException("Report columns, headings, and widths must have equal lengths.");
@@ -85,9 +123,13 @@ public static class ReceiptPdfGenerator
             throw new ArgumentException("The report columns exceed the printable page width.");
 
         var pages = new List<PdfImagePage>();
-        int pageCount = Math.Max(1, (table.Rows.Count + rowsPerPage - 1) / rowsPerPage);
+        int pageCount = Math.Max(1, (renderedTable.Rows.Count + rowsPerPage - 1) / rowsPerPage);
+        DateTime generatedAt = DateTime.Now;
+        byte[] smcLogo = GetSmcLogoImage();
+        using (var organization = new Font("Arial", 18, FontStyle.Bold, GraphicsUnit.Pixel))
         using (var title = new Font("Arial", 28, FontStyle.Bold, GraphicsUnit.Pixel))
         using (var subtitle = new Font("Arial", 17, FontStyle.Regular, GraphicsUnit.Pixel))
+        using (var generated = new Font("Arial", 13, FontStyle.Regular, GraphicsUnit.Pixel))
         using (var header = new Font("Arial", 15, FontStyle.Bold, GraphicsUnit.Pixel))
         using (var regular = new Font("Arial", 14, FontStyle.Regular, GraphicsUnit.Pixel))
         {
@@ -100,8 +142,17 @@ public static class ReceiptPdfGenerator
                     graphics.Clear(Color.White);
                     graphics.TextRenderingHint = TextRenderingHint.AntiAliasGridFit;
                     graphics.SmoothingMode = System.Drawing.Drawing2D.SmoothingMode.HighQuality;
-                    graphics.DrawString(titleText, title, Brushes.Black, left, 28);
-                    graphics.DrawString(subtitleText, subtitle, Brushes.Black, left, 68);
+                    graphics.DrawString("Solapur Municipal Corporation", organization, Brushes.Black, left, 14);
+                    graphics.DrawString(titleText, title, Brushes.Black, left, 40);
+                    graphics.DrawString(subtitleText, subtitle, Brushes.Black, left, 78);
+                    graphics.DrawString("Generated: " + generatedAt.ToString("dd-MM-yyyy HH:mm", CultureInfo.InvariantCulture),
+                        generated, Brushes.Black, left, 110);
+                    if (smcLogo != null)
+                    {
+                        using (var logoStream = new MemoryStream(smcLogo))
+                        using (var logo = new Bitmap(logoStream))
+                            graphics.DrawImage(logo, pageWidth - left - 58, 14, 48, 48);
+                    }
 
                     int y = titleHeight;
                     using (var headerBrush = new SolidBrush(Color.FromArgb(230, 235, 241)))
@@ -123,10 +174,10 @@ public static class ReceiptPdfGenerator
                         }
                         y += headerHeight;
                         int start = pageIndex * rowsPerPage;
-                        int end = Math.Min(start + rowsPerPage, table.Rows.Count);
+                        int end = Math.Min(start + rowsPerPage, renderedTable.Rows.Count);
                         for (int rowIndex = start; rowIndex < end; rowIndex++)
                         {
-                            DataRow row = table.Rows[rowIndex];
+                            DataRow row = renderedTable.Rows[rowIndex];
                             x = left;
                             if ((rowIndex - start) % 2 == 1)
                                 graphics.FillRectangle(Brushes.WhiteSmoke, left, y, tableWidth, rowHeight);
@@ -144,7 +195,7 @@ public static class ReceiptPdfGenerator
 
                     string pageText = "Page " + (pageIndex + 1).ToString(CultureInfo.InvariantCulture) +
                         " of " + pageCount.ToString(CultureInfo.InvariantCulture) +
-                        " | " + table.Rows.Count.ToString("N0", CultureInfo.InvariantCulture) + " rows";
+                        " | " + renderedTable.Rows.Count.ToString("N0", CultureInfo.InvariantCulture) + " rows";
                     graphics.DrawString(pageText, regular, Brushes.Black,
                         left, pageHeight - 34);
                     bitmap.Save(jpeg, ImageFormat.Jpeg);
@@ -262,8 +313,11 @@ public static class ReceiptPdfGenerator
             var lines = BuildLines(receipt, regular, bold, title);
             var rendered = new List<RenderedLine>();
             byte[] verificationQrImage = GetVerificationQrImage(receipt);
+            byte[] smcLogoImage = GetSmcLogoImage();
             int height = MarginPixels +
-                (verificationQrImage == null ? 0 : VerificationQrSize + 12);
+                (verificationQrImage == null && smcLogoImage == null
+                    ? 0
+                    : VerificationQrSize + 12);
 
             foreach (ReceiptLine line in lines)
             {
@@ -292,19 +346,33 @@ public static class ReceiptPdfGenerator
                 graphics.SmoothingMode = System.Drawing.Drawing2D.SmoothingMode.HighQuality;
 
                 int y = MarginPixels;
+                const int headerLogoSize = 150;
+                if (smcLogoImage != null)
+                {
+                    using (var logoStream = new MemoryStream(smcLogoImage))
+                    using (var logoBitmap = new Bitmap(logoStream))
+                    {
+                        graphics.DrawImage(logoBitmap,
+                            MarginPixels,
+                            y,
+                            headerLogoSize,
+                            headerLogoSize);
+                    }
+                }
                 if (verificationQrImage != null)
                 {
                     using (var qrStream = new MemoryStream(verificationQrImage))
                     using (var qrBitmap = new Bitmap(qrStream))
                     {
                         graphics.DrawImage(qrBitmap,
-                            (RasterWidth - VerificationQrSize) / 2,
+                            RasterWidth - MarginPixels - VerificationQrSize,
                             y,
                             VerificationQrSize,
                             VerificationQrSize);
                     }
-                    y += VerificationQrSize + 12;
                 }
+                if (verificationQrImage != null || smcLogoImage != null)
+                    y += VerificationQrSize + 12;
 
                 foreach (RenderedLine line in rendered)
                 {
@@ -493,6 +561,22 @@ public static class ReceiptPdfGenerator
             receipt["VerificationQrImage"] != DBNull.Value
             ? (byte[])receipt["VerificationQrImage"]
             : null;
+    }
+
+    static byte[] GetSmcLogoImage()
+    {
+        string[] candidates =
+        {
+            Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "assets", "SMC.png"),
+            Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "DOCX", "SMC.png"),
+            Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "SMC.png")
+        };
+        foreach (string path in candidates)
+        {
+            if (File.Exists(path))
+                return File.ReadAllBytes(path);
+        }
+        return null;
     }
 
     static List<string> Wrap(Graphics graphics, string value, Font font, int width)

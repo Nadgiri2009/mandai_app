@@ -7,7 +7,8 @@
         <asp:Button runat="server" ID="btnSearch" CssClass="button" Text="Search" OnClick="btnSearch_Click" />
     </div>
     <asp:Label runat="server" ID="lblMessage" CssClass="error" />
-    <asp:GridView runat="server" ID="gvCustomers" AutoGenerateColumns="false" CssClass="card table-wrap">
+    <asp:GridView runat="server" ID="gvCustomers" AutoGenerateColumns="false" CssClass="card table-wrap" AllowPaging="true" PageSize="10" OnPageIndexChanging="gvCustomers_PageIndexChanging">
+        <PagerSettings Mode="NumericFirstLast" FirstPageText="First" LastPageText="Last" />
         <Columns>
             <asp:BoundField DataField="FullName" HeaderText="Customer" />
             <asp:BoundField DataField="MobileNumber" HeaderText="Mobile" />

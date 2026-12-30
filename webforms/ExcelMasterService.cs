@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Data;
 using System.Data.SqlClient;
+using System.Globalization;
 using System.IO;
 using System.IO.Compression;
 using System.Linq;
@@ -672,6 +673,7 @@ public static class ExcelMasterService
                     "<Default Extension=\"rels\" ContentType=\"application/vnd.openxmlformats-package.relationships+xml\"/>" +
                     "<Default Extension=\"xml\" ContentType=\"application/xml\"/>" +
                     "<Override PartName=\"/xl/workbook.xml\" ContentType=\"application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml\"/>" +
+                    "<Override PartName=\"/xl/styles.xml\" ContentType=\"application/vnd.openxmlformats-officedocument.spreadsheetml.styles+xml\"/>" +
                     "<Override PartName=\"/xl/worksheets/sheet1.xml\" ContentType=\"application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml\"/>" +
                     "</Types>");
                 WriteZipEntry(archive, "_rels/.rels",
@@ -687,16 +689,49 @@ public static class ExcelMasterService
                     "<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?>" +
                     "<Relationships xmlns=\"http://schemas.openxmlformats.org/package/2006/relationships\">" +
                     "<Relationship Id=\"rId1\" Type=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet\" Target=\"worksheets/sheet1.xml\"/>" +
+                    "<Relationship Id=\"rId2\" Type=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles\" Target=\"styles.xml\"/>" +
                     "</Relationships>");
+                WriteZipEntry(archive, "xl/styles.xml",
+                    "<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?>" +
+                    "<styleSheet xmlns=\"http://schemas.openxmlformats.org/spreadsheetml/2006/main\">" +
+                    "<numFmts count=\"2\"><numFmt numFmtId=\"164\" formatCode=\"dd-mm-yyyy\"/>" +
+                    "<numFmt numFmtId=\"165\" formatCode=\"&quot;₹&quot;#,##0.00\"/></numFmts>" +
+                    "<fonts count=\"2\"><font><sz val=\"11\"/><name val=\"Arial\"/></font>" +
+                    "<font><b/><sz val=\"11\"/><name val=\"Arial\"/></font></fonts>" +
+                    "<fills count=\"2\"><fill><patternFill patternType=\"none\"/></fill>" +
+                    "<fill><patternFill patternType=\"gray125\"/></fill></fills>" +
+                    "<borders count=\"1\"><border><left/><right/><top/><bottom/><diagonal/></border></borders>" +
+                    "<cellStyleXfs count=\"1\"><xf numFmtId=\"0\" fontId=\"0\" fillId=\"0\" borderId=\"0\"/></cellStyleXfs>" +
+                    "<cellXfs count=\"4\"><xf numFmtId=\"0\" fontId=\"0\" fillId=\"0\" borderId=\"0\" xfId=\"0\"/>" +
+                    "<xf numFmtId=\"0\" fontId=\"1\" fillId=\"0\" borderId=\"0\" xfId=\"0\" applyFont=\"1\"/>" +
+                    "<xf numFmtId=\"164\" fontId=\"0\" fillId=\"0\" borderId=\"0\" xfId=\"0\" applyNumberFormat=\"1\"/>" +
+                    "<xf numFmtId=\"165\" fontId=\"0\" fillId=\"0\" borderId=\"0\" xfId=\"0\" applyNumberFormat=\"1\"/></cellXfs>" +
+                    "<cellStyles count=\"1\"><cellStyle name=\"Normal\" xfId=\"0\" builtinId=\"0\"/></cellStyles>" +
+                    "</styleSheet>");
 
                 var sheet = new StringBuilder();
                 sheet.Append("<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?>");
-                sheet.Append("<worksheet xmlns=\"http://schemas.openxmlformats.org/spreadsheetml/2006/main\"><sheetData>");
-                AppendXmlRow(sheet, 1, headers.Cast<object>().ToArray());
+                sheet.Append("<worksheet xmlns=\"http://schemas.openxmlformats.org/spreadsheetml/2006/main\"><cols>");
+                for (int i = 0; i < headers.Length; i++)
+                {
+                    string header = headers[i] ?? "";
+                    int minimumWidth = header.IndexOf("summary", StringComparison.OrdinalIgnoreCase) >= 0
+                        ? 30
+                        : header.IndexOf("employee", StringComparison.OrdinalIgnoreCase) >= 0 ||
+                          header.IndexOf("customer", StringComparison.OrdinalIgnoreCase) >= 0 ||
+                          header.IndexOf("market", StringComparison.OrdinalIgnoreCase) >= 0
+                            ? 22 : 12;
+                    double width = Math.Max(minimumWidth, Math.Min(42, header.Length + 5));
+                    sheet.Append("<col min=\"").Append(i + 1).Append("\" max=\"").Append(i + 1)
+                        .Append("\" width=\"").Append(width.ToString("0", CultureInfo.InvariantCulture))
+                        .Append("\" customWidth=\"1\"/>");
+                }
+                sheet.Append("</cols><sheetData>");
+                AppendXmlRow(sheet, 1, headers.Cast<object>().ToArray(), headers, true);
                 int rowNumber = 2;
                 foreach (var row in rows)
                 {
-                    AppendXmlRow(sheet, rowNumber++, row.ToArray());
+                    AppendXmlRow(sheet, rowNumber++, row.ToArray(), headers, false);
                 }
                 sheet.Append("</sheetData></worksheet>");
                 WriteZipEntry(archive, "xl/worksheets/sheet1.xml", sheet.ToString());
@@ -821,17 +856,64 @@ public static class ExcelMasterService
         return index;
     }
 
-    private static void AppendXmlRow(StringBuilder sheet, int rowNumber, object[] values)
+    private static void AppendXmlRow(StringBuilder sheet, int rowNumber, object[] values,
+        string[] headers, bool isHeader)
     {
         sheet.Append("<row r=\"").Append(rowNumber).Append("\">");
         for (int i = 0; i < values.Length; i++)
         {
             string reference = ColumnName(i + 1) + rowNumber;
-            sheet.Append("<c r=\"").Append(reference).Append("\" t=\"inlineStr\"><is><t>");
-            sheet.Append(EscapeXml(Convert.ToString(values[i]) ?? ""));
-            sheet.Append("</t></is></c>");
+            object value = values[i];
+            if (value == null || value == DBNull.Value)
+            {
+                sheet.Append("<c r=\"").Append(reference).Append("\"/>");
+                continue;
+            }
+            if (isHeader)
+            {
+                sheet.Append("<c r=\"").Append(reference).Append("\" s=\"1\" t=\"inlineStr\"><is><t>");
+                sheet.Append(EscapeXml(Convert.ToString(value) ?? ""));
+                sheet.Append("</t></is></c>");
+            }
+            else if (value is DateTime)
+            {
+                sheet.Append("<c r=\"").Append(reference).Append("\" s=\"2\"><v>")
+                    .Append(((DateTime)value).ToOADate().ToString(CultureInfo.InvariantCulture))
+                    .Append("</v></c>");
+            }
+            else if (IsNumericValue(value))
+            {
+                int styleIndex = i < headers.Length && IsCurrencyHeader(headers[i]) ? 3 : 0;
+                sheet.Append("<c r=\"").Append(reference).Append("\"");
+                if (styleIndex != 0)
+                    sheet.Append(" s=\"").Append(styleIndex).Append("\"");
+                sheet.Append("><v>")
+                    .Append(Convert.ToString(value, CultureInfo.InvariantCulture))
+                    .Append("</v></c>");
+            }
+            else
+            {
+                sheet.Append("<c r=\"").Append(reference).Append("\" t=\"inlineStr\"><is><t>");
+                sheet.Append(EscapeXml(Convert.ToString(value, CultureInfo.InvariantCulture) ?? ""));
+                sheet.Append("</t></is></c>");
+            }
         }
         sheet.Append("</row>");
+    }
+
+    private static bool IsNumericValue(object value)
+    {
+        return value is byte || value is short || value is int || value is long ||
+            value is float || value is double || value is decimal;
+    }
+
+    private static bool IsCurrencyHeader(string header)
+    {
+        string value = (header ?? "").ToLowerInvariant();
+        return value.Contains("amount") || value.Contains("collection") ||
+            value.Contains("payable") || value.Contains("received") ||
+            value.Contains("outstanding") || value.Contains("cgst") ||
+            value.Contains("sgst") || value.Contains("fee");
     }
 
     private static string ColumnName(int column)

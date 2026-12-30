@@ -93,7 +93,9 @@ public static class Security
         if (normalized == "ota" || normalized == "gale" ||
             normalized == "khulijaga" || normalized == "hawker")
             return true;
-        return IsPheriParvanaType(normalized) && IsPheriParvanaAuthorized();
+        return IsPheriParvanaType(normalized) &&
+            (HasPermission("PheriParvana.Create") || HasPermission("PheriParvana.View") ||
+             HasPermission("PheriParvana.Print"));
     }
 
     public static bool CanCreateReceipt()
@@ -176,6 +178,10 @@ public static class Security
         if (string.IsNullOrWhiteSpace(permissionCode) || CurrentUserId() == 0)
             return false;
 
+        string normalizedCode = permissionCode.Trim();
+        if (IsPheriParvanaPermission(normalizedCode) && IsPheriParvanaAuthorized())
+            return true;
+
         var context = HttpContext.Current;
         var cache = context.Items["Security.PermissionCache"] as HashSet<string>;
         if (cache == null)
@@ -197,7 +203,14 @@ public static class Security
             context.Items["Security.PermissionCache"] = cache;
         }
 
-        return cache.Contains(permissionCode.Trim());
+        return cache.Contains(normalizedCode);
+    }
+
+    static bool IsPheriParvanaPermission(string permissionCode)
+    {
+        return string.Equals(permissionCode, "PheriParvana.Create", StringComparison.OrdinalIgnoreCase) ||
+            string.Equals(permissionCode, "PheriParvana.View", StringComparison.OrdinalIgnoreCase) ||
+            string.Equals(permissionCode, "PheriParvana.Print", StringComparison.OrdinalIgnoreCase);
     }
 
     public static bool IsMarketScopedRole()
@@ -240,7 +253,7 @@ public static class Security
             return false;
         if (HasPermission("Market.Manage"))
             return Convert.ToInt32(Database.Scalar(
-                "SELECT COUNT(*) FROM dbo.Markets WHERE MarketId=@MarketId AND IsActive=1",
+                "SELECT COUNT(*) FROM dbo.Markets WHERE MarketId=@MarketId",
                 new SqlParameter("@MarketId", marketId))) == 1;
 
         return Convert.ToInt32(Database.Scalar(
@@ -259,7 +272,8 @@ public static class Security
             @"SELECT rt.TypeName,r.MarketId,r.EmployeeUserId
               FROM New_Receipts r
               INNER JOIN ReceiptTypes rt ON rt.ReceiptTypeId=r.ReceiptTypeId
-              WHERE r.ReceiptId=@ReceiptId AND r.IsDeleted=0",
+              WHERE r.ReceiptId=@ReceiptId AND r.IsDeleted=0" +
+              SuperAdminUserExclusionPredicate("r.EmployeeUserId"),
             new SqlParameter("@ReceiptId", receiptId));
         if (receipt.Rows.Count != 1)
             return false;

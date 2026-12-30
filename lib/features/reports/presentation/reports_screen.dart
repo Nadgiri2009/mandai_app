@@ -25,7 +25,8 @@ class _ReportsScreenState extends ConsumerState<ReportsScreen> {
     super.initState();
     final now = DateTime.now();
     _query = ReportQuery(
-      type: MandaiReportType.daily,
+      type: MandaiReportType.collection,
+      groupBy: MandaiReportGroup.date,
       fromDate: DateTime(now.year, now.month, 1),
       toDate: DateTime(now.year, now.month, now.day),
     );
@@ -33,6 +34,7 @@ class _ReportsScreenState extends ConsumerState<ReportsScreen> {
 
   void _update({
     MandaiReportType? type,
+    MandaiReportGroup? groupBy,
     DateTime? fromDate,
     DateTime? toDate,
     int? marketId,
@@ -44,6 +46,7 @@ class _ReportsScreenState extends ConsumerState<ReportsScreen> {
     setState(
       () => _query = ReportQuery(
         type: type ?? _query.type,
+        groupBy: groupBy ?? _query.groupBy,
         fromDate: fromDate ?? _query.fromDate,
         toDate: toDate ?? _query.toDate,
         marketId: clearMarket ? null : marketId ?? _query.marketId,
@@ -117,6 +120,30 @@ class _ReportsScreenState extends ConsumerState<ReportsScreen> {
                             .toList(),
                         onChanged: (value) {
                           if (value != null) _update(type: value);
+                        },
+                      ),
+                    ),
+                    SizedBox(
+                      width: 190,
+                      child: DropdownButtonFormField<MandaiReportGroup>(
+                        initialValue: _query.groupBy,
+                        isExpanded: true,
+                        decoration: const InputDecoration(
+                          labelText: 'Group by',
+                        ),
+                        items: MandaiReportGroup.values
+                            .map(
+                              (group) => DropdownMenuItem(
+                                value: group,
+                                child: Text(
+                                  group.label,
+                                  overflow: TextOverflow.ellipsis,
+                                ),
+                              ),
+                            )
+                            .toList(),
+                        onChanged: (value) {
+                          if (value != null) _update(groupBy: value);
                         },
                       ),
                     ),
@@ -232,8 +259,16 @@ class _ReportsScreenState extends ConsumerState<ReportsScreen> {
                     Card(
                       margin: const EdgeInsets.fromLTRB(16, 0, 16, 12),
                       child: ListTile(
-                        title: Text(_query.type.label),
-                        subtitle: Text('${result.totalCount} records'),
+                        title: Text(
+                          '${_query.type.label} · ${_query.groupBy.label}',
+                        ),
+                        subtitle: Text(
+                          '${result.totalCount} groups · ${result.receiptCount} receipts\n'
+                          'Base ${currency.format(result.baseAmount)} · '
+                          'CGST ${currency.format(result.cgstAmount)} · '
+                          'SGST ${currency.format(result.sgstAmount)} · '
+                          'Parvana ${currency.format(result.parvanaFeeAmount)}',
+                        ),
                         trailing: Text(
                           currency.format(result.totalAmount),
                           style: Theme.of(context).textTheme.titleMedium,
@@ -255,10 +290,13 @@ class _ReportsScreenState extends ConsumerState<ReportsScreen> {
                                   DataColumn(label: Text('Market')),
                                   DataColumn(label: Text('Employee')),
                                   DataColumn(label: Text('Payment')),
+                                  DataColumn(label: Text('Status')),
                                   DataColumn(label: Text('Receipts')),
+                                  DataColumn(label: Text('Base')),
                                   DataColumn(label: Text('Total')),
                                   DataColumn(label: Text('CGST')),
                                   DataColumn(label: Text('SGST')),
+                                  DataColumn(label: Text('Parvana')),
                                 ],
                                 rows: [
                                   for (final record in result.records)
@@ -282,10 +320,20 @@ class _ReportsScreenState extends ConsumerState<ReportsScreen> {
                                         DataCell(
                                           Text(record.paymentMode ?? '—'),
                                         ),
+                                        DataCell(Text(record.status ?? '—')),
                                         DataCell(
                                           Text(
                                             record.receiptCount?.toString() ??
                                                 '—',
+                                          ),
+                                        ),
+                                        DataCell(
+                                          Text(
+                                            record.baseAmount == null
+                                                ? '—'
+                                                : currency.format(
+                                                    record.baseAmount,
+                                                  ),
                                           ),
                                         ),
                                         DataCell(
@@ -311,6 +359,15 @@ class _ReportsScreenState extends ConsumerState<ReportsScreen> {
                                                   ),
                                           ),
                                         ),
+                                        DataCell(
+                                          Text(
+                                            record.parvanaFeeAmount == null
+                                                ? '—'
+                                                : currency.format(
+                                                    record.parvanaFeeAmount,
+                                                  ),
+                                          ),
+                                        ),
                                       ],
                                     ),
                                 ],
@@ -325,19 +382,33 @@ class _ReportsScreenState extends ConsumerState<ReportsScreen> {
                               return Card(
                                 child: ListTile(
                                   title: Text(record.label),
-                                  subtitle: Text(
-                                    [
-                                      if (record.secondaryLabel != null)
-                                        record.secondaryLabel!,
-                                      if (record.marketName != null)
-                                        record.marketName!,
-                                      if (record.employeeName != null)
-                                        record.employeeName!,
-                                      if (record.paymentMode != null)
-                                        record.paymentMode!,
-                                      if (record.receiptCount != null)
-                                        '${record.receiptCount} receipts',
-                                    ].join(' · '),
+                                  subtitle: Column(
+                                    crossAxisAlignment:
+                                        CrossAxisAlignment.start,
+                                    children: [
+                                      Text(
+                                        [
+                                          if (record.secondaryLabel != null)
+                                            record.secondaryLabel!,
+                                          if (record.marketName != null)
+                                            record.marketName!,
+                                          if (record.employeeName != null)
+                                            record.employeeName!,
+                                          if (record.paymentMode != null)
+                                            record.paymentMode!,
+                                          if (record.status != null)
+                                            record.status!,
+                                          if (record.receiptCount != null)
+                                            '${record.receiptCount} receipts',
+                                        ].join(' · '),
+                                      ),
+                                      Text(
+                                        'Base ${currency.format(record.baseAmount ?? 0)} · '
+                                        'CGST ${currency.format(record.cgstAmount ?? 0)} · '
+                                        'SGST ${currency.format(record.sgstAmount ?? 0)} · '
+                                        'Parvana ${currency.format(record.parvanaFeeAmount ?? 0)}',
+                                      ),
+                                    ],
                                   ),
                                   trailing: Text(
                                     currency.format(record.totalAmount),

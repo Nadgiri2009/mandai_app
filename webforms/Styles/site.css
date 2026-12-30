@@ -1,6 +1,7 @@
 * { box-sizing:border-box; }
 :root { --space-1:4px; --space-2:8px; --space-3:12px; --space-4:16px; --space-5:20px; }
-body { margin:0; font-family:"Segoe UI",Arial,sans-serif; color:#1e293b; background:#edf3f6; }
+body { margin:0; font-family:Arial,sans-serif; color:#1e293b; background:#edf3f6; }
+button,input,select,textarea { font:inherit; }
 .layout { min-height:100vh; display:flex; }
 .sidebar { width:240px; flex:0 0 240px; min-height:100vh; display:flex; flex-direction:column; color:#fff; background:linear-gradient(110deg,#a34a84,#3b0d50); }
 .brand { padding:20px; border-bottom:1px solid rgba(255,255,255,.12); }
@@ -9,6 +10,7 @@ body { margin:0; font-family:"Segoe UI",Arial,sans-serif; color:#1e293b; backgro
 .sidebar nav { flex:1; padding:12px 0; }
 .sidebar nav a { display:flex; min-height:44px; align-items:center; padding:10px 20px; color:rgba(255,255,255,.78); text-decoration:none; border-left:3px solid transparent; }
 .sidebar nav a:hover { color:#fff; background:rgba(255,255,255,.07); }
+.sidebar nav a.active { color:#fff; background:rgba(255,255,255,.12); border-left-color:#fff; font-weight:600; }
 .user-box { padding:16px 20px; border-top:1px solid rgba(255,255,255,.12); }
 .user-box strong,.user-box span { display:block; }
 .user-box span { margin-top:3px; font-size:12px; color:rgba(255,255,255,.65); }
@@ -48,6 +50,10 @@ body { margin:0; font-family:"Segoe UI",Arial,sans-serif; color:#1e293b; backgro
 .receipt-submit-row { margin-top:var(--space-4); }
 .receipt-verification-qr { margin:0 auto 16px; text-align:center; }
 .receipt-verification-image { display:inline-block; width:180px; height:180px; object-fit:contain; }
+.receipt-thermal-header { display:grid; grid-template-columns:minmax(0,1fr) 82px; min-height:92px; align-items:center; gap:12px; margin-bottom:8px; }
+.receipt-smc-logo { width:82px; height:82px; justify-self:center; object-fit:contain; }
+.receipt-thermal-header .receipt-verification-qr { margin:0; justify-self:end; }
+.receipt-thermal-header .receipt-verification-qr img { width:82px!important; height:82px!important; }
 .customer-search-field { width:100%; max-width:420px; }
 .master-table-wrap { margin-top:var(--space-4); }
 .login-field { margin-bottom:var(--space-3); }
@@ -222,16 +228,19 @@ table.table-wrap > tbody > tr:last-child > td > table a:hover { background:#f1f5
 @media (pointer:coarse) { .input,.select,.textarea,.button,.logout{min-height:48px}.master-toggle{width:48px;height:48px;flex-basis:48px}.icon-action{width:48px;height:48px;flex-basis:48px} }
 @page { size:58mm 297mm; margin:0; }
 @media print {
-  html,body{width:58mm!important;background:#fff!important}
+  html,body{width:58mm!important;min-width:58mm!important;max-width:58mm!important;background:#fff!important}
   body *{visibility:hidden!important}
   #MainContent_pnlResult,#MainContent_pnlResult *{visibility:visible!important}
-  #MainContent_pnlResult{display:block!important;position:absolute!important;top:0!important;left:0!important;width:138.89%!important;max-width:none!important;margin:0!important;padding:2mm!important;border:0!important;border-radius:0!important;box-shadow:none!important;box-sizing:border-box!important;zoom:.72!important;overflow:visible!important}
+  .receipt-shell,.receipt-shell *{visibility:visible!important}
+  #MainContent_pnlResult{display:block!important;position:absolute!important;top:0!important;left:0!important;width:58mm!important;max-width:58mm!important;margin:0!important;padding:2mm!important;border:0!important;border-radius:0!important;box-shadow:none!important;box-sizing:border-box!important;overflow:visible!important}
   #MainContent_pnlResult .receipt-actions,#MainContent_pnlResult .no-print{display:none!important}
   #MainContent_pnlResult h2{margin:0 0 1mm!important;font-size:9pt!important}
   #MainContent_pnlResult .receipt-number{margin:0 0 1mm!important;font-size:7pt!important}
   #MainContent_pnlResult .receipt-number strong{font-size:8pt!important}
   #MainContent_pnlResult .receipt-verification-qr{margin:0 0 1mm!important}
-  #MainContent_pnlResult .receipt-verification-qr img{width:22mm!important;height:22mm!important}
+  #MainContent_pnlResult .receipt-verification-qr img{width:18mm!important;height:18mm!important}
+  #MainContent_pnlResult .receipt-smc-logo{width:18mm!important;height:18mm!important}
+  #MainContent_pnlResult .receipt-thermal-header{display:grid!important;grid-template-columns:minmax(0,1fr) 18mm!important;gap:2mm!important;min-height:18mm!important;margin:0 0 1mm!important}
   #MainContent_pnlResult .receipt-summary{margin:0!important}
   #MainContent_pnlResult .receipt-section-heading{margin:1mm 0 .3mm!important;padding-top:.5mm!important;font-size:7pt!important;line-height:1.05!important}
   #MainContent_pnlResult .receipt-detail-row{grid-template-columns:20mm minmax(0,1fr)!important;gap:.8mm!important;padding:.7mm 0!important;font-size:6pt!important;line-height:1.05!important}
@@ -243,4 +252,13 @@ table.table-wrap > tbody > tr:last-child > td > table a:hover { background:#f1f5
   #MainContent_pnlResult .receipt-payment{font-size:6pt!important}
   #MainContent_pnlResult .receipt-notice{padding:.8mm!important;font-size:5pt!important}
   #MainContent_pnlResult .receipt-detail-row dd{overflow-wrap:anywhere!important}
+  .receipt-shell,.receipt-shell .receipt-paper{width:58mm!important;max-width:58mm!important;margin:0!important;padding:2mm!important;border:0!important;box-shadow:none!important;box-sizing:border-box!important}
+  .receipt-shell .receipt-actions,.receipt-shell .no-print{display:none!important}
+  .receipt-shell .receipt-header h1{font-size:9pt!important}
+  .receipt-shell .receipt-header p{font-size:6pt!important}
+  .receipt-shell .receipt-thermal-header{display:grid!important;grid-template-columns:minmax(0,1fr) 18mm!important;gap:2mm!important;min-height:18mm!important;margin:0 0 1mm!important}
+  .receipt-shell .receipt-smc-logo{width:18mm!important;height:18mm!important}
+  .receipt-shell .receipt-verification-qr img{width:18mm!important;height:18mm!important}
+  .receipt-shell .receipt-detail-row{grid-template-columns:20mm minmax(0,1fr)!important;padding:.7mm 0!important}
+  .receipt-shell .receipt-detail-row dt,.receipt-shell .receipt-detail-row dd{font-size:6pt!important}
 }

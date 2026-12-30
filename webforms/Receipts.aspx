@@ -4,6 +4,7 @@
     <p class="muted">All issued receipts, live from the database.</p>
     <div class="card toolbar">
         <div class="field"><label>Employee</label><asp:DropDownList runat="server" ID="ddlEmployee" CssClass="select" /></div>
+        <div class="field"><label>Market</label><asp:DropDownList runat="server" ID="ddlMarket" CssClass="select" /></div>
         <div class="field"><label>From date</label><asp:TextBox runat="server" ID="txtFrom" TextMode="Date" CssClass="input" /></div>
         <div class="field"><label>To date</label><asp:TextBox runat="server" ID="txtTo" TextMode="Date" CssClass="input" /></div>
         <div class="field"><label>Search</label><asp:TextBox runat="server" ID="txtSearch" CssClass="input" placeholder="Receipt, customer, market..." /></div>
@@ -13,7 +14,9 @@
     </div>
     <asp:Label runat="server" ID="lblMessage" CssClass="error" />
     <div class="card table-wrap receipt-list">
-        <asp:GridView runat="server" ID="gvReceipts" AutoGenerateColumns="false" AllowPaging="true" AllowSorting="true" PageSize="10" OnPageIndexChanging="gvReceipts_PageIndexChanging" OnSorting="gvReceipts_Sorting" OnRowCommand="gvReceipts_RowCommand">
+        <asp:Label runat="server" ID="lblPageInfo" CssClass="muted" />
+        <asp:GridView runat="server" ID="gvReceipts" AutoGenerateColumns="false" AllowPaging="true" AllowCustomPaging="true" AllowSorting="true" PageSize="10" OnPageIndexChanging="gvReceipts_PageIndexChanging" OnSorting="gvReceipts_Sorting" OnRowCommand="gvReceipts_RowCommand">
+            <PagerSettings Mode="NumericFirstLast" FirstPageText="First" LastPageText="Last" Position="Bottom" />
             <Columns>
                 <asp:BoundField DataField="SerialNumber" HeaderText="Sr. No." />
                 <asp:BoundField DataField="ReceiptNumber" HeaderText="Receipt No." SortExpression="ReceiptNumber" />
@@ -35,5 +38,9 @@
                 </ItemTemplate></asp:TemplateField>
             </Columns>
         </asp:GridView>
+        <div class="actions">
+            <asp:Button runat="server" ID="btnPrevious" CssClass="button secondary" Text="Previous" OnClick="btnPrevious_Click" />
+            <asp:Button runat="server" ID="btnNext" CssClass="button secondary" Text="Next" OnClick="btnNext_Click" />
+        </div>
     </div>
 </asp:Content>

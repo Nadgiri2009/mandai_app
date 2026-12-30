@@ -225,9 +225,23 @@ public sealed record DashboardDto(decimal TodayTotal, decimal MonthTotal, decima
 public sealed record DashboardBreakdownDto(string Name, decimal TotalAmount, int ReceiptCount);
 public sealed record ReportRowDto(string SummaryKey, decimal TotalAmount, int ReceiptCount,
     decimal CgstAmount, decimal SgstAmount, string? MarketName, string? EmployeeName,
-    string? PaymentMode);
+    string? PaymentMode)
+{
+    public decimal BaseAmount { get; init; }
+    public decimal ParvanaFeeAmount { get; init; }
+    public string? Status { get; init; }
+}
 public sealed record ReportResponse(IReadOnlyList<ReportRowDto> Items, int TotalCount,
-    int Page, int PageSize, decimal TotalAmount);
+    int Page, int PageSize, decimal TotalAmount)
+{
+    public long ReceiptCount { get; init; }
+    public decimal BaseAmount { get; init; }
+    public decimal CgstAmount { get; init; }
+    public decimal SgstAmount { get; init; }
+    public decimal ParvanaFeeAmount { get; init; }
+    public string? ReportFilter { get; init; }
+    public string? GroupBy { get; init; }
+}
 public sealed record AuditLogDto(long AuditLogId, DateTime Timestamp, string? UserName,
     string? UserRole, string ModuleName, string Action, string EntityType, string? EntityId,
     string? Description, bool Success, string? FailureReason);

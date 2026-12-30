@@ -3,7 +3,10 @@
     <asp:Label runat="server" ID="lblMessage" CssClass="error" />
     <div class="receipt-shell">
         <div class="receipt-paper print-receipt">
-            <div class="receipt-verification-qr"><asp:Literal runat="server" ID="ltVerificationQr" /></div>
+            <div class="receipt-thermal-header">
+                <img class="receipt-smc-logo" src="<%= ResolveUrl("~/assets/SMC.png") %>" alt="Solapur Municipal Corporation" />
+                <div class="receipt-verification-qr"><asp:Literal runat="server" ID="ltVerificationQr" /></div>
+            </div>
             <header class="receipt-header">
                 <h1>Mandai Receipt</h1>
                 <p>Official payment receipt</p>

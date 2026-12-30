@@ -490,7 +490,8 @@ public sealed class ApiController(
             paymentMode is not ("Cash" or "Razorpay" or "Online"))
             return BadRequest(new ApiError("invalid_payment_mode", "Payment mode is invalid."));
         var uid = AccessService.UserId(User);
-        var scope = ReceiptScope("r", AccessService.Role(User),
+        var role = AccessService.Role(User);
+        var scope = ReceiptScope("r", role,
             await access.IsPheriAuthorizedAsync(uid, cancellationToken));
         string? metricStatus = null;
         string? metricPaymentMode = null;
@@ -1031,41 +1032,37 @@ public sealed class ApiController(
     [HttpGet("reports")]
     public async Task<IActionResult> Reports([FromQuery] DateOnly? from, [FromQuery] DateOnly? to,
         [FromQuery] string reportType = "date-wise", [FromQuery] int? marketId = null,
-        [FromQuery] int? employeeId = null, [FromQuery] string? roleName = null, [FromQuery] int page = 1,
-        [FromQuery] int pageSize = 25, CancellationToken cancellationToken = default)
+        [FromQuery] int? employeeId = null, [FromQuery] string? roleName = null,
+        [FromQuery] string? groupBy = null, [FromQuery] string? reportFilter = null,
+        [FromQuery] int page = 1, [FromQuery] int pageSize = 25,
+        CancellationToken cancellationToken = default)
     {
         if (!from.HasValue || !to.HasValue || !ValidDateRange(from, to) ||
             to.Value.DayNumber - from.Value.DayNumber > 366)
             return BadRequest(new ApiError("invalid_date_range", "Report range must be valid and no longer than 367 days."));
         if (!ValidPage(ref page, ref pageSize, out var pagingError)) return pagingError!;
+        var options = ReportQueryOptions.TryCreate(reportType, groupBy, reportFilter);
+        if (options is null)
+            return BadRequest(new ApiError("invalid_report_type", "The requested report type or grouping is not supported."));
         if (!await access.HasPermissionAsync(User, "Report.View", cancellationToken))
             return Forbid();
         if (marketId.HasValue && !await access.CanAccessMarketAsync(User, marketId.Value, cancellationToken))
             return Forbid();
 
-        var type = reportType.Trim().ToLowerInvariant();
-        var grouping = type switch
-        {
-            "daily-collection" or "date-wise" or "cash-collection" or "online-collection" or "gst" =>
-                "CONVERT(varchar(10),r.IssueDate,23)",
-            "monthly-collection" => "CONVERT(varchar(7),r.IssueDate,23)",
-            "market-wise" => "m.MarketName",
-            "employee-wise" => "u.FullName",
-            "parvana-collection" => "rt.TypeName",
-            _ => null
-        };
-        if (grouping is null)
-            return BadRequest(new ApiError("invalid_report_type", "The requested report type is not supported."));
-
         var uid = AccessService.UserId(User);
-        var scope = ReceiptScope("r", AccessService.Role(User),
-            await access.IsPheriAuthorizedAsync(uid, cancellationToken));
+        var role = AccessService.Role(User);
+        var marketScoped = role != "SuperAdmin" &&
+            !await access.HasPermissionAsync(User, "Market.Manage", cancellationToken);
+        var mayViewReceipts = await access.HasPermissionAsync(User, "Receipt.View", cancellationToken);
+        var mayViewPheri = await access.IsPheriAuthorizedAsync(uid, cancellationToken) ||
+            await access.HasPermissionAsync(User, "PheriParvana.View", cancellationToken);
+        var scope = ReportReceiptScope("r", role, mayViewReceipts, mayViewPheri, marketScoped);
         var filters = new List<string>
         {
             "r.IsDeleted=0",
-            "r.Status='Paid'",
             "r.IssueDate>=@From",
-            "r.IssueDate<@To"
+            "r.IssueDate<@To",
+            options.FilterExpression
         };
         if (scope.Sql.Length > 0) filters.Add(scope.Sql[5..]);
         if (marketId.HasValue) filters.Add("r.MarketId=@MarketId");
@@ -1075,10 +1072,6 @@ public sealed class ApiController(
                 SELECT 1 FROM dbo.Users ru
                 INNER JOIN dbo.Roles rr ON rr.RoleId=ru.RoleId
                 WHERE ru.UserId=r.EmployeeUserId AND rr.RoleName=@RoleName)");
-        if (type == "cash-collection") filters.Add("r.PaymentMode='Cash'");
-        if (type == "online-collection") filters.Add("r.PaymentMode<>'Cash'");
-        if (type == "parvana-collection")
-            filters.Add("LOWER(LTRIM(RTRIM(rt.TypeName))) IN ('receipt','pheri parvana','feri parvana')");
         var where = string.Join(" AND ", filters);
 
         Action<SqlCommand> bind = command =>
@@ -1095,46 +1088,72 @@ public sealed class ApiController(
                 command.Parameters.Add("@RoleName", SqlDbType.NVarChar, 50).Value = roleName.Trim();
             BindScope(command, scope, uid);
         };
-        var totalAmount = await db.ScalarAsync<decimal>(
-            $@"SELECT COALESCE(SUM(r.TotalAmount),0) FROM dbo.New_Receipts r
+        var totalsRows = await db.QueryAsync<(decimal TotalAmount, long ReceiptCount, decimal BaseAmount,
+            decimal CgstAmount, decimal SgstAmount, decimal ParvanaFeeAmount)>(
+            $@"SELECT COALESCE(SUM({options.AmountExpression}),0),COUNT_BIG(*),
+                      COALESCE(SUM(r.BaseAmount),0),COALESCE(SUM(r.CGSTAmount),0),
+                      COALESCE(SUM(r.SGSTAmount),0),COALESCE(SUM(r.ParvanaFeeAmount),0)
+               FROM dbo.New_Receipts r
                INNER JOIN dbo.ReceiptTypes rt ON rt.ReceiptTypeId=r.ReceiptTypeId
                INNER JOIN dbo.Users u ON u.UserId=r.EmployeeUserId
                INNER JOIN dbo.Markets m ON m.MarketId=r.MarketId
                WHERE {where}",
+            reader => (reader.GetDecimal(0), reader.GetInt64(1), reader.GetDecimal(2),
+                reader.GetDecimal(3), reader.GetDecimal(4), reader.GetDecimal(5)),
             bind, cancellationToken: cancellationToken);
         var totalCount = await db.ScalarAsync<int>(
             $@"SELECT COUNT(*) FROM (
-                 SELECT {grouping} AS SummaryKey
+                 SELECT {options.GroupExpression} AS SummaryKey
                  FROM dbo.New_Receipts r
                  INNER JOIN dbo.ReceiptTypes rt ON rt.ReceiptTypeId=r.ReceiptTypeId
                  INNER JOIN dbo.Users u ON u.UserId=r.EmployeeUserId
                  INNER JOIN dbo.Markets m ON m.MarketId=r.MarketId
                  WHERE {where}
-                 GROUP BY {grouping}
+                 GROUP BY {options.GroupByExpression}
                ) grouped",
             bind, cancellationToken: cancellationToken);
         var rows = await db.QueryAsync<ReportRowDto>(
-            $@"SELECT {grouping} AS SummaryKey,SUM(r.TotalAmount) AS TotalAmount,COUNT(*) AS ReceiptCount,
-                      SUM(r.CGSTAmount) AS CgstAmount,SUM(r.SGSTAmount) AS SgstAmount,
+            $@"SELECT {options.GroupExpression} AS SummaryKey,
+                      COALESCE(SUM({options.AmountExpression}),0) AS TotalAmount,
+                      COUNT(*) AS ReceiptCount,
+                      COALESCE(SUM(r.CGSTAmount),0) AS CgstAmount,
+                      COALESCE(SUM(r.SGSTAmount),0) AS SgstAmount,
+                      COALESCE(SUM(r.BaseAmount),0) AS BaseAmount,
+                      COALESCE(SUM(r.ParvanaFeeAmount),0) AS ParvanaFeeAmount,
                       MAX(m.MarketName) AS MarketName,MAX(u.FullName) AS EmployeeName,
-                      MAX(r.PaymentMode) AS PaymentMode
+                      MAX(r.PaymentMode) AS PaymentMode,MAX(r.Status) AS Status
                FROM dbo.New_Receipts r
                INNER JOIN dbo.ReceiptTypes rt ON rt.ReceiptTypeId=r.ReceiptTypeId
                INNER JOIN dbo.Users u ON u.UserId=r.EmployeeUserId
                INNER JOIN dbo.Markets m ON m.MarketId=r.MarketId
                WHERE {where}
-               GROUP BY {grouping} ORDER BY SummaryKey
+               GROUP BY {options.GroupByExpression} ORDER BY {options.OrderByExpression}
                OFFSET @Offset ROWS FETCH NEXT @PageSize ROWS ONLY",
             reader => new ReportRowDto(reader.GetString(0), reader.GetDecimal(1),
                 reader.GetInt32(2), reader.GetDecimal(3), reader.GetDecimal(4),
-                NullableString(reader, 5), NullableString(reader, 6), NullableString(reader, 7)),
+                NullableString(reader, 7), NullableString(reader, 8), NullableString(reader, 9))
+            {
+                BaseAmount = reader.GetDecimal(5),
+                ParvanaFeeAmount = reader.GetDecimal(6),
+                Status = NullableString(reader, 10)
+            },
             command =>
             {
                 bind(command);
                 command.Parameters.Add("@Offset", SqlDbType.Int).Value = (page - 1) * pageSize;
                 command.Parameters.Add("@PageSize", SqlDbType.Int).Value = pageSize;
             }, cancellationToken: cancellationToken);
-        return Ok(new ReportResponse(rows, totalCount ?? 0, page, pageSize, totalAmount ?? 0m));
+        var totals = totalsRows.SingleOrDefault();
+        return Ok(new ReportResponse(rows, totalCount ?? 0, page, pageSize, totals.TotalAmount)
+        {
+            ReceiptCount = totals.ReceiptCount,
+            BaseAmount = totals.BaseAmount,
+            CgstAmount = totals.CgstAmount,
+            SgstAmount = totals.SgstAmount,
+            ParvanaFeeAmount = totals.ParvanaFeeAmount,
+            ReportFilter = options.ReportFilter,
+            GroupBy = options.GroupBy
+        });
     }
 
     [HttpGet("audit-logs")]
@@ -1863,6 +1882,13 @@ public sealed class ApiController(
     private (string Sql, bool PheriVisible) ReceiptScope(string alias, string role, bool pheriVisible)
     {
         var filters = new List<string>();
+        if (role is not ("Admin" or "SuperAdmin"))
+        {
+            filters.Add($@"NOT EXISTS (
+                SELECT 1 FROM dbo.Users su
+                INNER JOIN dbo.Roles sr ON sr.RoleId=su.RoleId
+                WHERE su.UserId={alias}.EmployeeUserId AND sr.RoleName='SuperAdmin')");
+        }
         if (!pheriVisible)
             filters.Add("LOWER(LTRIM(RTRIM(rt.TypeName))) IN ('ota','gale')");
         if (role == "Market Officer")
@@ -1871,6 +1897,39 @@ public sealed class ApiController(
                   AND (AssignedTo IS NULL OR AssignedTo>=CAST(SYSUTCDATETIME() AS DATE)))");
         if (role == "Employee")
             filters.Add($"{alias}.EmployeeUserId=@ScopeUserId");
+        return (filters.Count == 0 ? "" : " AND " + string.Join(" AND ", filters), pheriVisible);
+    }
+
+    private static (string Sql, bool PheriVisible) ReportReceiptScope(
+        string alias,
+        string role,
+        bool receiptsVisible,
+        bool pheriVisible,
+        bool marketScoped)
+    {
+        var filters = new List<string>();
+        if (marketScoped)
+        {
+            filters.Add($@"NOT EXISTS (
+                SELECT 1 FROM dbo.Users su
+                INNER JOIN dbo.Roles sr ON sr.RoleId=su.RoleId
+                WHERE su.UserId={alias}.EmployeeUserId AND sr.RoleName='SuperAdmin')");
+            filters.Add($@"{alias}.MarketId IN (
+                SELECT MarketId FROM dbo.EmployeeMarketAssignment
+                WHERE UserId=@ScopeUserId AND IsActive=1
+                  AND AssignedFrom<=CAST(SYSUTCDATETIME() AS DATE)
+                  AND (AssignedTo IS NULL OR AssignedTo>=CAST(SYSUTCDATETIME() AS DATE)))");
+            if (role == "Employee")
+                filters.Add($"{alias}.EmployeeUserId=@ScopeUserId");
+        }
+        var visibleTypes = new List<string>();
+        if (receiptsVisible)
+            visibleTypes.Add("'ota','gale','khulijaga','hawker'");
+        if (pheriVisible)
+            visibleTypes.Add("'receipt','pheri parvana','feri parvana'");
+        filters.Add(visibleTypes.Count == 0
+            ? "1=0"
+            : "LOWER(LTRIM(RTRIM(rt.TypeName))) IN (" + string.Join(",", visibleTypes) + ")");
         return (filters.Count == 0 ? "" : " AND " + string.Join(" AND ", filters), pheriVisible);
     }
 

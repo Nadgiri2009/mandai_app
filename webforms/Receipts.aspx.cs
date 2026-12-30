@@ -28,6 +28,7 @@ namespace MandaiSystem
             if (!IsPostBack)
             {
                 LoadEmployees();
+                LoadMarkets();
                 ViewState["ReceiptSort"] = "IssueDate";
                 ViewState["ReceiptSortDirection"] = "DESC";
                 LoadReceipts();
@@ -38,26 +39,56 @@ namespace MandaiSystem
         {
             ddlEmployee.Items.Clear();
             ddlEmployee.Items.Add(new ListItem("All employees", ""));
-            string sql = "SELECT u.UserId,u.FullName FROM dbo.Users u";
+            string sql = @"SELECT DISTINCT u.UserId,u.FullName
+                           FROM dbo.Users u
+                           WHERE u.IsActive=1";
+            var parameters = new List<SqlParameter>();
             if (Security.IsMarketScopedRole())
-                sql += @" WHERE NOT EXISTS (SELECT 1 FROM dbo.Roles sr
-                           INNER JOIN dbo.Users su ON su.RoleId=sr.RoleId
-                           WHERE su.UserId=u.UserId AND sr.RoleName='SuperAdmin')";
+            {
+                sql += @" AND EXISTS (
+                            SELECT 1 FROM dbo.New_Receipts r
+                            WHERE r.EmployeeUserId=u.UserId AND r.IsDeleted=0 AND " +
+                            Security.ReceiptTypeVisibilityPredicate() +
+                            Security.ReceiptMarketScopePredicate() +
+                            Security.SuperAdminUserExclusionPredicate("r.EmployeeUserId") + ")";
+                parameters.Add(new SqlParameter("@UserId", Security.CurrentUserId()));
+            }
             if (Security.CurrentRole() == "Employee")
-                sql += (Security.IsMarketScopedRole() ? " AND" : " WHERE") + " u.UserId=@UserId";
+                sql += " AND u.UserId=@UserId";
             sql += " ORDER BY FullName";
-            var parameters = Security.CurrentRole() == "Employee"
-                ? new[] { new SqlParameter("@UserId", Security.CurrentUserId()) }
-                : new SqlParameter[0];
-            foreach (DataRow row in Database.Table(sql, parameters).Rows)
+            if (Security.CurrentRole() == "Employee" && !Security.IsMarketScopedRole())
+                parameters.Add(new SqlParameter("@UserId", Security.CurrentUserId()));
+            foreach (DataRow row in Database.Table(sql, parameters.ToArray()).Rows)
                 ddlEmployee.Items.Add(new ListItem(Convert.ToString(row["FullName"]), Convert.ToString(row["UserId"])));
+        }
+
+        void LoadMarkets()
+        {
+            var marketFilter = FindMainControl<DropDownList>("ddlMarket");
+            marketFilter.Items.Clear();
+            marketFilter.Items.Add(new ListItem("All markets", ""));
+            string sql = "SELECT MarketId,MarketName FROM dbo.Markets WHERE 1=1";
+            var parameters = new List<SqlParameter>();
+            if (Security.IsMarketScopedRole())
+            {
+                sql += @" AND MarketId IN (
+                    SELECT MarketId FROM dbo.EmployeeMarketAssignment
+                    WHERE UserId=@UserId AND IsActive=1
+                      AND AssignedFrom<=CAST(SYSUTCDATETIME() AS DATE)
+                      AND (AssignedTo IS NULL OR AssignedTo>=CAST(SYSUTCDATETIME() AS DATE)))";
+                parameters.Add(new SqlParameter("@UserId", Security.CurrentUserId()));
+            }
+            sql += " ORDER BY MarketName,MarketId";
+            foreach (DataRow row in Database.Table(sql, parameters.ToArray()).Rows)
+                marketFilter.Items.Add(new ListItem(
+                    Convert.ToString(row["MarketName"]), Convert.ToString(row["MarketId"])));
         }
 
         void LoadReceipts()
         {
             if (!Security.CanViewReceipts())
                 return;
-            var sql = @"SELECT r.ReceiptId,r.ReceiptNumber,r.IssueDate,c.FullName AS CustomerName,
+            string sql = @"SELECT r.ReceiptId,r.ReceiptNumber,r.IssueDate,c.FullName AS CustomerName,
                          m.MarketName,u.FullName AS EmployeeName,r.TotalAmount,r.PaymentMode,r.Status,
                          COALESCE(NULLIF(pm.PethNameMr,N''),pm.PethNameEn) AS PethName
                         FROM New_Receipts r
@@ -71,6 +102,16 @@ namespace MandaiSystem
             sql += Security.SuperAdminUserExclusionPredicate("r.EmployeeUserId");
             if (Security.IsMarketScopedRole())
                 parameters.Add(new SqlParameter("@UserId", Security.CurrentUserId()));
+            string marketIdValue = FindMainControl<DropDownList>("ddlMarket").SelectedValue;
+            if (!string.IsNullOrEmpty(marketIdValue))
+            {
+                int marketId;
+                if (!int.TryParse(marketIdValue, out marketId) ||
+                    !Security.CanAccessMarket(marketId))
+                    throw new InvalidOperationException("You are not authorized to view receipts for that market.");
+                sql += " AND r.MarketId=@MarketId";
+                parameters.Add(new SqlParameter("@MarketId", marketId));
+            }
             if (!string.IsNullOrEmpty(ddlEmployee.SelectedValue))
             {
                 sql += " AND r.EmployeeUserId=@EmployeeId";
@@ -114,13 +155,32 @@ namespace MandaiSystem
 
             string sortColumn = GetSortColumn(Convert.ToString(ViewState["ReceiptSort"]));
             string sortDirection = Convert.ToString(ViewState["ReceiptSortDirection"]) == "ASC" ? "ASC" : "DESC";
-            sql = "SELECT ROW_NUMBER() OVER(ORDER BY " + sortColumn + " " + sortDirection +
-                ",receipts.ReceiptId DESC) AS SerialNumber,receipts.* FROM (" + sql +
-                ") receipts ORDER BY " + sortColumn + " " + sortDirection + ",receipts.ReceiptId DESC";
             try
             {
-                gvReceipts.DataSource = Database.Table(sql, parameters.ToArray());
+                int totalRecords = Convert.ToInt32(Database.Scalar(
+                    "SELECT COUNT_BIG(*) FROM (" + sql + ") receipts", parameters.ToArray()));
+                int lastPageIndex = totalRecords == 0 ? 0 : (totalRecords - 1) / gvReceipts.PageSize;
+                if (gvReceipts.PageIndex > lastPageIndex)
+                    gvReceipts.PageIndex = lastPageIndex;
+                gvReceipts.VirtualItemCount = totalRecords;
+
+                var pageParameters = new List<SqlParameter>(parameters)
+                {
+                    new SqlParameter("@Offset", gvReceipts.PageIndex * gvReceipts.PageSize),
+                    new SqlParameter("@PageSize", gvReceipts.PageSize)
+                };
+                string pageSql = "SELECT ROW_NUMBER() OVER(ORDER BY " + sortColumn + " " + sortDirection +
+                    ",receipts.ReceiptId DESC) AS SerialNumber,receipts.* FROM (" + sql +
+                    ") receipts ORDER BY " + sortColumn + " " + sortDirection +
+                    ",receipts.ReceiptId DESC OFFSET @Offset ROWS FETCH NEXT @PageSize ROWS ONLY";
+                gvReceipts.DataSource = Database.Table(pageSql, pageParameters.ToArray());
                 gvReceipts.DataBind();
+                int pageCount = totalRecords == 0 ? 0 : lastPageIndex + 1;
+                FindMainControl<Label>("lblPageInfo").Text = string.Format(CultureInfo.InvariantCulture,
+                    "Page {0} of {1} - {2} records",
+                    totalRecords == 0 ? 0 : gvReceipts.PageIndex + 1, pageCount, totalRecords);
+                FindMainControl<Button>("btnPrevious").Enabled = gvReceipts.PageIndex > 0;
+                FindMainControl<Button>("btnNext").Enabled = gvReceipts.PageIndex < lastPageIndex;
             }
             catch (Exception ex)
             {
@@ -165,6 +225,27 @@ namespace MandaiSystem
         {
             gvReceipts.PageIndex = e.NewPageIndex;
             LoadReceipts();
+        }
+
+        protected void btnPrevious_Click(object sender, EventArgs e)
+        {
+            gvReceipts.PageIndex = Math.Max(0, gvReceipts.PageIndex - 1);
+            LoadReceipts();
+        }
+
+        protected void btnNext_Click(object sender, EventArgs e)
+        {
+            gvReceipts.PageIndex++;
+            LoadReceipts();
+        }
+
+        T FindMainControl<T>(string id) where T : System.Web.UI.Control
+        {
+            var content = Master.FindControl("MainContent");
+            var control = content == null ? null : content.FindControl(id) as T;
+            if (control == null)
+                throw new InvalidOperationException("The page control '" + id + "' was not found.");
+            return control;
         }
 
         protected void gvReceipts_RowCommand(object sender, GridViewCommandEventArgs e)

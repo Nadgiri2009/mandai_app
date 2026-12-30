@@ -43,7 +43,9 @@
     <div class="card">
         <h2>Recent Transactions</h2>
         <div class="table-wrap">
-            <asp:GridView runat="server" ID="gvRecent" AutoGenerateColumns="false" AllowPaging="true" PageSize="10" OnPageIndexChanging="gvRecent_PageIndexChanging">
+            <asp:Label runat="server" ID="lblRecentPageInfo" CssClass="muted" />
+            <asp:GridView runat="server" ID="gvRecent" AutoGenerateColumns="false" AllowPaging="true" AllowCustomPaging="true" PageSize="10" OnPageIndexChanging="gvRecent_PageIndexChanging">
+                <PagerSettings Mode="NumericFirstLast" FirstPageText="First" LastPageText="Last" />
                 <Columns>
                     <asp:TemplateField HeaderText="Sr. No."><ItemTemplate>
                         <%# ((gvRecent.PageIndex * gvRecent.PageSize) + Container.DataItemIndex + 1).ToString() %>

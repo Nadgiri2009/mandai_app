@@ -34,7 +34,8 @@
         </div>
         <asp:Label runat="server" ID="lblReceiptActivityMessage" CssClass="muted" />
         <div class="table-wrap">
-            <asp:GridView runat="server" ID="gvReceiptActivity" AutoGenerateColumns="false">
+            <asp:GridView runat="server" ID="gvReceiptActivity" AutoGenerateColumns="false" AllowPaging="true" PageSize="10" OnPageIndexChanging="gvReceiptActivity_PageIndexChanging">
+                <PagerSettings Mode="NumericFirstLast" FirstPageText="First" LastPageText="Last" />
                 <Columns>
                     <asp:BoundField DataField="EmployeeName" HeaderText="Employee" />
                     <asp:BoundField DataField="EmployeeUserId" HeaderText="Employee ID" />
@@ -53,8 +54,10 @@
     </section>
     <asp:Label runat="server" ID="lblMessage" CssClass="error" />
     <div class="card table-wrap audit-log">
-        <asp:GridView runat="server" ID="gvLogs" AutoGenerateColumns="false" AllowPaging="true" PageSize="20"
+        <asp:Label runat="server" ID="lblLogPageInfo" CssClass="muted" />
+        <asp:GridView runat="server" ID="gvLogs" AutoGenerateColumns="false" AllowPaging="true" AllowCustomPaging="true" PageSize="10"
             OnPageIndexChanging="gvLogs_PageIndexChanging" OnRowCommand="gvLogs_RowCommand">
+            <PagerSettings Mode="NumericFirstLast" FirstPageText="First" LastPageText="Last" />
             <Columns>
                 <asp:BoundField DataField="SerialNumber" HeaderText="Sr. No." />
                 <asp:BoundField DataField="UserName" HeaderText="Employee / User" />

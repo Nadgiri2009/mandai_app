@@ -1,15 +1,12 @@
 import '../../../core/network/api_client.dart';
 
 enum MandaiReportType {
-  daily('daily-collection', 'Daily collection'),
-  monthly('monthly-collection', 'Monthly collection'),
-  dateWise('date-wise', 'Date-wise collection'),
-  marketWise('market-wise', 'Market-wise collection'),
-  employeeWise('employee-wise', 'Employee-wise collection'),
-  cash('cash-collection', 'Cash collection'),
-  online('online-collection', 'Online collection'),
-  gst('gst', 'GST report'),
-  parvana('parvana-collection', 'Parvana collection');
+  collection('collection', 'Collection'),
+  cash('cash', 'Cash collection'),
+  online('online', 'Online collection'),
+  pending('pending', 'Pending receipts'),
+  gst('gst', 'GST collection'),
+  parvana('parvana', 'Parvana collection');
 
   const MandaiReportType(this.apiName, this.label);
 
@@ -17,9 +14,31 @@ enum MandaiReportType {
   final String label;
 }
 
+enum MandaiReportGroup {
+  date('date', 'Date-wise'),
+  month('month', 'Month-wise'),
+  employee('employee', 'Employee-wise'),
+  market('market', 'Market-wise'),
+  receiptType('type', 'Receipt type-wise');
+
+  const MandaiReportGroup(this.apiName, this.label);
+
+  final String apiName;
+  final String label;
+
+  String get legacyReportType => switch (this) {
+    MandaiReportGroup.date => 'date-wise',
+    MandaiReportGroup.month => 'monthly-collection',
+    MandaiReportGroup.employee => 'employee-wise',
+    MandaiReportGroup.market => 'market-wise',
+    MandaiReportGroup.receiptType => 'date-wise',
+  };
+}
+
 class ReportQuery {
   const ReportQuery({
     required this.type,
+    required this.groupBy,
     required this.fromDate,
     required this.toDate,
     this.marketId,
@@ -30,6 +49,7 @@ class ReportQuery {
   });
 
   final MandaiReportType type;
+  final MandaiReportGroup groupBy;
   final DateTime fromDate;
   final DateTime toDate;
   final int? marketId;
@@ -40,6 +60,7 @@ class ReportQuery {
 
   ReportQuery withPage(int page) => ReportQuery(
     type: type,
+    groupBy: groupBy,
     fromDate: fromDate,
     toDate: toDate,
     marketId: marketId,
@@ -53,6 +74,7 @@ class ReportQuery {
   bool operator ==(Object other) =>
       other is ReportQuery &&
       other.type == type &&
+      other.groupBy == groupBy &&
       other.fromDate == fromDate &&
       other.toDate == toDate &&
       other.marketId == marketId &&
@@ -64,6 +86,7 @@ class ReportQuery {
   @override
   int get hashCode => Object.hash(
     type,
+    groupBy,
     fromDate,
     toDate,
     marketId,
@@ -81,11 +104,13 @@ class ReportRecord {
     required this.marketName,
     required this.employeeName,
     required this.paymentMode,
-    required this.status,
     required this.receiptCount,
     required this.totalAmount,
+    this.baseAmount,
     required this.cgstAmount,
     required this.sgstAmount,
+    this.parvanaFeeAmount,
+    this.status,
   });
 
   final String label;
@@ -96,8 +121,10 @@ class ReportRecord {
   final String? status;
   final int? receiptCount;
   final double totalAmount;
+  final double? baseAmount;
   final double? cgstAmount;
   final double? sgstAmount;
+  final double? parvanaFeeAmount;
 
   factory ReportRecord.fromJson(Map<String, dynamic> json) => ReportRecord(
     label: _requiredString(json, 'summaryKey'),
@@ -107,14 +134,16 @@ class ReportRecord {
     marketName: _optionalString(json, 'marketName'),
     employeeName: _optionalString(json, 'employeeName'),
     paymentMode: _optionalString(json, 'paymentMode'),
-    status: _optionalString(json, 'status'),
     receiptCount: _optionalInt(json, 'receiptCount'),
     totalAmount: _requiredDouble(
       json,
       json.containsKey('totalAmount') ? 'totalAmount' : 'amount',
     ),
+    baseAmount: _optionalDouble(json, 'baseAmount'),
     cgstAmount: _optionalDouble(json, 'cgstAmount'),
     sgstAmount: _optionalDouble(json, 'sgstAmount'),
+    parvanaFeeAmount: _optionalDouble(json, 'parvanaFeeAmount'),
+    status: _optionalString(json, 'status'),
   );
 }
 
@@ -125,6 +154,11 @@ class ReportResult {
     required this.page,
     required this.pageSize,
     required this.totalAmount,
+    this.receiptCount = 0,
+    this.baseAmount = 0,
+    this.cgstAmount = 0,
+    this.sgstAmount = 0,
+    this.parvanaFeeAmount = 0,
   });
 
   final List<ReportRecord> records;
@@ -132,6 +166,11 @@ class ReportResult {
   final int page;
   final int pageSize;
   final double totalAmount;
+  final int receiptCount;
+  final double baseAmount;
+  final double cgstAmount;
+  final double sgstAmount;
+  final double parvanaFeeAmount;
 
   factory ReportResult.fromJson(Map<String, dynamic> json) {
     final rawItems = json['items'];
@@ -153,6 +192,11 @@ class ReportResult {
       page: _requiredInt(json, 'page'),
       pageSize: _requiredInt(json, 'pageSize'),
       totalAmount: _requiredDouble(json, 'totalAmount'),
+      receiptCount: _optionalInt(json, 'receiptCount') ?? 0,
+      baseAmount: _optionalDouble(json, 'baseAmount') ?? 0,
+      cgstAmount: _optionalDouble(json, 'cgstAmount') ?? 0,
+      sgstAmount: _optionalDouble(json, 'sgstAmount') ?? 0,
+      parvanaFeeAmount: _optionalDouble(json, 'parvanaFeeAmount') ?? 0,
     );
   }
 }
@@ -164,7 +208,9 @@ class ReportRepository {
 
   Future<ReportResult> load(ReportQuery query) async {
     final parameters = <String, dynamic>{
-      'reportType': query.type.apiName,
+      'reportType': query.groupBy.legacyReportType,
+      'groupBy': query.groupBy.apiName,
+      'reportFilter': query.type.apiName,
       'from': _dateOnly(query.fromDate),
       'to': _dateOnly(query.toDate),
       'page': query.page,
