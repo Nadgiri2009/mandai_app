@@ -1421,7 +1421,7 @@ public sealed class ApiController(
                     reader.IsDBNull(6) ? null : reader.GetBoolean(6), NullableString(reader, 7),
                     NullableString(reader, 8), NullableString(reader, 9),
                     NullableString(reader, 10), NullableString(reader, 11),
-                    NullableString(reader, 12), NullableString(reader, 13),
+                    NullableString(reader, 12),
                     reader.IsDBNull(13) ? null : reader.GetDecimal(13)),
                 command => command.Parameters.Add("@PropertyId", SqlDbType.Int).Value = propertyId!.Value,
                 connection, transaction, cancellationToken);
