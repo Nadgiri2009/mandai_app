@@ -10,23 +10,10 @@ $readyUri = 'http://127.0.0.1:5045/health/ready'
 
 function Test-ApiEndpoint([string]$Uri) {
     try {
-        $response = Invoke-WebRequest -UseBasicParsing -Uri $Uri -TimeoutSec 3
-        return $response.StatusCode -eq 200
-    } catch [System.Net.WebException] {
-        if ($_.Exception.Response -and
-            $_.Exception.Response.StatusCode -eq [System.Net.HttpStatusCode]::ServiceUnavailable) {
-            return $false
-        }
-
-        if ($_.Exception.Status -in @(
-                [System.Net.WebExceptionStatus]::ConnectFailure,
-                [System.Net.WebExceptionStatus]::NameResolutionFailure,
-                [System.Net.WebExceptionStatus]::Timeout
-            )) {
-            return $false
-        }
-
-        throw
+        $status = (& curl.exe --silent --output NUL --write-out '%{http_code}' --max-time 3 $Uri)
+        return $LASTEXITCODE -eq 0 -and $status -eq '200'
+    } catch {
+        return $false
     }
 }
 
@@ -49,11 +36,16 @@ if (-not (Test-ApiEndpoint $readyUri)) {
         $random.Dispose()
     }
     $env:Jwt__SigningKey = [Convert]::ToBase64String($randomBytes)
+    $env:ASPNETCORE_ENVIRONMENT = 'Development'
+    $env:Auth__EnableDevelopmentOtp = 'true'
+    $env:Sms__Mode = 'LogOnly'
 
     $arguments = @(
         'run',
         '--project', 'api\Mandai.Api\Mandai.Api.csproj',
-        '--launch-profile', 'http'
+        '--no-build',
+        '--no-launch-profile',
+        '--urls', 'http://127.0.0.1:5045'
     )
     $apiProcess = Start-Process -FilePath $dotnet `
         -ArgumentList $arguments `

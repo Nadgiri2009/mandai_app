@@ -24,16 +24,17 @@ flutter test
 flutter run
 ```
 
-For a USB-connected Android device with the local API, prepare the API and ADB
-reverse forwarding with:
+For a USB-connected Android device or Android emulator with the local API, run:
 
 ```powershell
-.\scripts\prepare-android-dev.ps1
-flutter run --dart-define=API_BASE_URL=http://127.0.0.1:5045
+.\scripts\run-android-dev.ps1
 ```
 
-For an Android emulator, use `http://10.0.2.2:5045` instead. Never use a local
-HTTP endpoint in a production build.
+The launcher starts the local API when it is not healthy, detects the connected
+Android target, applies ADB reverse forwarding for a USB device, and passes the
+correct API URL to Flutter. For multiple connected targets, pass
+`-DeviceId <adb-device-id>`. Never use a local HTTP endpoint in a production
+build.
 
 ## API
 
