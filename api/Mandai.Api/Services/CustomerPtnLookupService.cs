@@ -297,6 +297,14 @@ public sealed class CustomerPtnLookupService(SqlDatabase db)
             transaction,
             cancellationToken);
 
+        return PreferLatestMarket2Rows(masterRows, identityRows, market2Rows);
+    }
+
+    public static IReadOnlyList<CustomerLookupDto> PreferLatestMarket2Rows(
+        IReadOnlyList<CustomerLookupDto> masterRows,
+        IReadOnlyList<CustomerLookupDto> identityRows,
+        IReadOnlyList<CustomerLookupDto> market2Rows)
+    {
         if (market2Rows.Count > 0)
         {
             return market2Rows
