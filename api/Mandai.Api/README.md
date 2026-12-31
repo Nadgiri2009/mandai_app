@@ -178,7 +178,7 @@ all require `Authorization: Bearer <accessToken>`.
 | `GET /receipts?search=&status=&from=YYYY-MM-DD&to=YYYY-MM-DD&page=1&pageSize=25` | Paged receipt summary, restricted to visible receipt types and role scope. |
 | `POST /receipts` | Cash receipt draft; calculates amounts and transactionally writes customer/property/receipt/payment/audit (and Pheri permit fields when allowed). Returns created receipt DTO. |
 | `GET /receipts/{id}` | Receipt details, including Peth/Zone and settlement summary; hidden/not-found for out-of-scope or unauthorized Pheri receipts. |
-| `GET /receipts/{id}/pdf` | Proxies the source Web Forms PDF service using a short-lived token stored on `dbo.New_Receipts`; requires the configured HTTPS source URL. |
+| `GET /receipts/{id}/pdf` | Proxies the source Web Forms PDF service using a short-lived token stored on `dbo.New_Receipts`; requires `LegacyReceipts:PublicBaseUrl` (environment variable `LegacyReceipts__PublicBaseUrl`) to be configured as the HTTPS base URL of the Web Forms app. |
 | `GET /receipt-download?token=` | Anonymous PDF download using the stored, expiring token. |
 | `POST /receipts/{id}/sms/resend` | Resends the source receipt PDF link; requires the receipt SMS permission, live ACL configuration, and an HTTPS public URL. |
 | `POST /receipts/{id}/void` | SuperAdmin only, body `{reason}`; sets source `Void` status and audit entry. |

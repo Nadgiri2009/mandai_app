@@ -1,3 +1,5 @@
+import 'dart:typed_data';
+
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:intl/intl.dart';
@@ -9,7 +11,6 @@ import '../../../core/network/api_exception.dart';
 import '../../auth/application/auth_controller.dart';
 import '../../../l10n/generated/app_localizations.dart';
 import '../application/receipt_providers.dart';
-import '../data/receipt_pdf_generator.dart';
 import '../data/receipt_repository.dart';
 
 class ReceiptDetailsScreen extends ConsumerWidget {
@@ -19,6 +20,7 @@ class ReceiptDetailsScreen extends ConsumerWidget {
 
   Future<void> _withPdf(
     BuildContext context,
+    WidgetRef ref,
     ReceiptDetails receipt, {
     required bool print,
   }) async {
@@ -27,7 +29,11 @@ class ReceiptDetailsScreen extends ConsumerWidget {
       final sharePositionOrigin = renderObject is RenderBox
           ? renderObject.localToGlobal(Offset.zero) & renderObject.size
           : null;
-      final bytes = await ReceiptPdfGenerator.generate(receipt);
+      final bytes = Uint8List.fromList(
+        await ref
+            .read(receiptRepositoryProvider)
+            .downloadPdf(receipt.receiptId),
+      );
       if (!context.mounted) return;
       final fileName = 'receipt-${receipt.receiptId}.pdf';
       if (print) {
@@ -428,6 +434,7 @@ class ReceiptDetailsScreen extends ConsumerWidget {
                             onPressed: item.status.toLowerCase() == 'paid'
                                 ? () => _withPdf(
                                     actionContext,
+                                    ref,
                                     item,
                                     print: false,
                                   )
@@ -439,8 +446,12 @@ class ReceiptDetailsScreen extends ConsumerWidget {
                           builder: (actionContext) => IconButton.filledTonal(
                             tooltip: 'Preview or print',
                             onPressed: item.status.toLowerCase() == 'paid'
-                                ? () =>
-                                      _withPdf(actionContext, item, print: true)
+                                ? () => _withPdf(
+                                    actionContext,
+                                    ref,
+                                    item,
+                                    print: true,
+                                  )
                                 : null,
                             icon: const Icon(Icons.print_outlined),
                           ),

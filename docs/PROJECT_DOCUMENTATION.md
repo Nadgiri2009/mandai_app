@@ -352,8 +352,9 @@ assignment state and keeps closed rows.
 - Added employee-market assignment editor/API using the connected database's
   existing assignment table; removed rows are closed and preserved, primary
   assignment is validated, and writes are audited transactionally.
-- Added the official SMC logo, centered at a compact size above the text in
-  generated receipt PDFs.
+- Updated mobile receipt print/share to retrieve the source Web Forms PDF,
+  preserving its official layout and verification QR. The API requires
+  `LegacyReceipts:PublicBaseUrl` to be configured with the HTTPS Web Forms URL.
 - Changed app theme to the source purple/rose palette and repaired a splash
   reference to the removed `brandBlue` property.
 - Aligned OTP ACL configuration key names with receipt-SMS ACL configuration.
