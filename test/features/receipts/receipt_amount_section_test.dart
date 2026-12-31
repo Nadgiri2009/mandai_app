@@ -37,9 +37,9 @@ void main() {
     );
 
     expect(find.text('OTA amount *'), findsOneWidget);
-    expect(find.text('CGST'), findsNothing);
-    expect(find.text('SGST'), findsNothing);
-    expect(find.text('₹18.00'), findsNothing);
+    expect(find.text('CGST'), findsOneWidget);
+    expect(find.text('SGST'), findsOneWidget);
+    expect(find.text('₹18.00'), findsNWidgets(2));
     expect(find.text('₹141.00'), findsOneWidget);
 
     await tester.tap(find.byType(DropdownButton<ReceiptType>));

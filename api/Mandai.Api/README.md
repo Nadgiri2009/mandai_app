@@ -10,6 +10,9 @@ the source application's singular `dbo.Payment` table. Apply the additive
 using OTP session refresh, receipt creation, or payment orders. The legacy
 `20261215_mobile_api_support.sql` migration is not required by the source-aligned
 API and must not be applied as a substitute for the source schema.
+The source schema must also include `dbo.ReceiptFieldConfiguration`; the API
+serves the current web configuration to mobile clients and validates configured
+required fields before receipt creation.
 
 ## Run and configure
 
@@ -45,10 +48,13 @@ dotnet user-secrets set "Auth:EnableDevelopmentOtp" "true" --project api\Mandai.
 
 For a USB-connected Android phone, start the API with the `http` launch profile,
 then run `.\scripts\prepare-android-dev.ps1` from the repository root before
-launching the app in Android Studio. USB disconnects and device reboots clear
-ADB reverse mappings, so run the script again after reconnecting. Android
-emulators should instead use
-`--dart-define=API_BASE_URL=http://10.0.2.2:5045`.
+launching the app in Android Studio. Debug Android builds use the forwarded
+loopback address by default. USB disconnects and device reboots clear ADB
+reverse mappings, so run the script again after reconnecting. Android
+emulators can use the forwarded loopback address or
+`--dart-define=API_BASE_URL=http://10.0.2.2:5045`. Release builds require
+`--dart-define=API_BASE_URL=https://<deployed-api-host>`; a production API URL
+must be configured before distributing the app.
 
 For local testing, generate a **Test Mode** key pair in the Razorpay Dashboard,
 then store it only in the API project's .NET user-secrets store:
@@ -160,6 +166,7 @@ all require `Authorization: Bearer <accessToken>`.
 | `GET /dashboard` | SQL-backed `{todayTotal,monthTotal,cashTotal,onlineTotal,paidReceiptCount,pendingReceiptCount}`. |
 | `GET /markets` | Active markets; Market Officer sees only current assignments. |
 | `GET /receipt-types` | Active Ota/Gale; includes Pheri types only for configured authorized identity. |
+| `GET /receipt-field-configuration` | Current source-defined field labels, types, visibility, requiredness, display order, type conditions, and configuration version; receipt-create permission required. |
 | `GET /peths` | Active Peth choices, with Marathi and English names. |
 | `GET /zones` | Active optional Zone choices, with Marathi and English names. |
 | `GET /customers/lookup?ptnNumber=&marketId=` | PTN lookup; `marketId` is optional. Without it, returns customer details immediately; Market Officer results are restricted to active assignments. Supplying it adds that market's property mapping. Accepts Excel's numeric `.0` suffix; 404 if no active mapping exists. |

@@ -15,6 +15,7 @@ import '../../../l10n/generated/app_localizations.dart';
 import '../../markets/application/market_providers.dart';
 import '../../markets/data/market_repository.dart';
 import '../../customers/data/customer_repository.dart';
+import '../data/receipt_field_configuration_repository.dart';
 import '../data/receipt_master_repository.dart';
 import '../application/receipt_providers.dart';
 import '../data/receipt_repository.dart';
@@ -78,8 +79,6 @@ class _ReceiptCreateScreenState extends ConsumerState<ReceiptCreateScreen> {
   ReceiptQuote? _quote;
   var _quoteLoading = false;
   String? _quoteError;
-  var _canEnterBaseAmount = false;
-  var _requiresManualAmount = false;
   double? _liveParvanaFeeAmount;
   var _quoteRequestId = 0;
   var _customerLookupRequestId = 0;
@@ -91,6 +90,7 @@ class _ReceiptCreateScreenState extends ConsumerState<ReceiptCreateScreen> {
   String? _cashIdempotencyKey;
   String? _paymentOrderRequestFingerprint;
   String? _paymentOrderIdempotencyKey;
+  List<ReceiptFieldConfiguration> _receiptFieldSettings = const [];
 
   @override
   void initState() {
@@ -137,6 +137,29 @@ class _ReceiptCreateScreenState extends ConsumerState<ReceiptCreateScreen> {
     return null;
   }
 
+  ReceiptFieldConfiguration? _receiptField(String fieldKey) {
+    for (final field in _receiptFieldSettings) {
+      if (field.fieldKey == fieldKey) return field;
+    }
+    return null;
+  }
+
+  bool _isReceiptFieldVisible(String fieldKey, String? receiptType) =>
+      _receiptField(fieldKey)?.isVisibleFor(receiptType ?? '') ?? false;
+
+  bool _isReceiptFieldRequired(String fieldKey) =>
+      _receiptField(fieldKey)?.effectiveRequired ?? false;
+
+  bool _fieldRequired(String fieldKey) => _isReceiptFieldRequired(fieldKey);
+
+  String _fieldLabel(String fieldKey, String fallback) {
+    final configured = _receiptField(fieldKey)?.fieldLabel;
+    final label = configured == null || configured.trim().isEmpty
+        ? fallback
+        : configured.trim();
+    return _fieldRequired(fieldKey) ? '$label *' : label;
+  }
+
   ReceiptDraft? _validatedDraft(
     List<Market> markets,
     List<ReceiptType> types,
@@ -156,7 +179,9 @@ class _ReceiptCreateScreenState extends ConsumerState<ReceiptCreateScreen> {
       return null;
     }
     if (type.isMarket2 && _ptnNumber.text.trim().isEmpty) {
-      setState(() => _errorMessage = 'Enter the PTN Number for this Market-2 receipt.');
+      setState(
+        () => _errorMessage = 'Enter the PTN Number for this Market-2 receipt.',
+      );
       return null;
     }
     if (type.isPheriParvana && _licenseValidFrom == null) {
@@ -173,23 +198,41 @@ class _ReceiptCreateScreenState extends ConsumerState<ReceiptCreateScreen> {
       setState(() => _errorMessage = strings.receiptZoneInvalid);
       return null;
     }
+    if (_isReceiptFieldVisible('Zone', type.typeName) &&
+        _isReceiptFieldRequired('Zone') &&
+        _zoneId == null) {
+      setState(() => _errorMessage = 'Select a Zone.');
+      return null;
+    }
+    if (_isReceiptFieldVisible('SourceNumber', type.typeName) &&
+        _isReceiptFieldRequired('SourceNumber') &&
+        _propertyNumber.text.trim().isEmpty) {
+      setState(() => _errorMessage = 'Enter the property / source number.');
+      return null;
+    }
     return ReceiptDraft(
       marketId: _marketId!,
       receiptTypeId: type.receiptTypeId,
       customerMobile: _customerMobile.text.trim(),
       customerName: _customerName.text.trim(),
-      propertyNumber: type.requiresSourceNumber ? _propertyNumber.text.trim() : null,
+      propertyNumber: _isReceiptFieldVisible('SourceNumber', type.typeName)
+          ? _propertyNumber.text.trim()
+          : null,
       pethId: _pethId,
       zoneId: _zoneId,
       applicantAddress: _address.text.trim().isEmpty
           ? null
           : _address.text.trim(),
-      businessType: _businessType,
+      businessType: type.isPheriParvana
+          ? _businessType
+          : _mappedBusinessType.text.trim().isEmpty
+          ? null
+          : _mappedBusinessType.text.trim(),
       licenseValidFrom: _licenseValidFrom,
       particulars: type.isPheriParvana && _particulars.text.trim().isNotEmpty
           ? _particulars.text.trim()
           : null,
-      baseAmount: double.parse(_baseAmount.text.trim()),
+      baseAmount: double.tryParse(_baseAmount.text.trim()),
       ptnNumber: _ptnNumber.text.trim().isEmpty ? null : _ptnNumber.text.trim(),
       gstRegistered: _gstRegistered == null ? null : _gstRegistered == 'Yes',
       gstin: _gstin.text.trim(),
@@ -221,7 +264,9 @@ class _ReceiptCreateScreenState extends ConsumerState<ReceiptCreateScreen> {
     final marketId = _marketId;
     final type = _selectedType(types);
     if (marketId == null || type == null || _pethId == null) return null;
-    if (type.requiresSourceNumber && _propertyNumber.text.trim().isEmpty) {
+    if (type.isMarket2 &&
+        _isReceiptFieldVisible('SourceNumber', type.typeName) &&
+        _propertyNumber.text.trim().isEmpty) {
       return null;
     }
     if (type.isPheriParvana &&
@@ -237,11 +282,17 @@ class _ReceiptCreateScreenState extends ConsumerState<ReceiptCreateScreen> {
       receiptTypeId: type.receiptTypeId,
       customerMobile: _customerMobile.text.trim(),
       customerName: _customerName.text.trim(),
-      propertyNumber: type.requiresSourceNumber ? _propertyNumber.text.trim() : null,
+      propertyNumber: _isReceiptFieldVisible('SourceNumber', type.typeName)
+          ? _propertyNumber.text.trim()
+          : null,
       pethId: _pethId,
       zoneId: _zoneId,
       applicantAddress: type.isPheriParvana ? _address.text.trim() : null,
-      businessType: type.isPheriParvana ? _businessType : null,
+      businessType: type.isPheriParvana
+          ? _businessType
+          : _mappedBusinessType.text.trim().isEmpty
+          ? null
+          : _mappedBusinessType.text.trim(),
       licenseValidFrom: type.isPheriParvana ? _licenseValidFrom : null,
       particulars: type.isPheriParvana ? _particulars.text.trim() : null,
       baseAmount: double.tryParse(_baseAmount.text.trim()),
@@ -477,8 +528,6 @@ class _ReceiptCreateScreenState extends ConsumerState<ReceiptCreateScreen> {
         _quote = null;
         _quoteLoading = false;
         _quoteError = null;
-        _canEnterBaseAmount = false;
-        _requiresManualAmount = false;
         _liveParvanaFeeAmount = null;
       });
       return;
@@ -495,8 +544,6 @@ class _ReceiptCreateScreenState extends ConsumerState<ReceiptCreateScreen> {
       setState(() {
         _quote = quote;
         _quoteLoading = false;
-        _canEnterBaseAmount = quote.canEnterBaseAmount;
-        _requiresManualAmount = quote.requiresManualAmount;
         _liveParvanaFeeAmount = quote.parvanaFeeAmount;
         if (_baseAmount.text.trim().isEmpty && quote.baseAmount != null) {
           _baseAmount.text = quote.baseAmount!.toStringAsFixed(2);
@@ -508,8 +555,6 @@ class _ReceiptCreateScreenState extends ConsumerState<ReceiptCreateScreen> {
         _quote = null;
         _quoteLoading = false;
         if (error is ApiException && error.statusCode == 403) {
-          _canEnterBaseAmount = false;
-          _requiresManualAmount = false;
           _liveParvanaFeeAmount = null;
         }
         _quoteError = error is ApiException
@@ -571,8 +616,6 @@ class _ReceiptCreateScreenState extends ConsumerState<ReceiptCreateScreen> {
       _quote = null;
       _quoteLoading = false;
       _quoteError = null;
-      _canEnterBaseAmount = false;
-      _requiresManualAmount = false;
       _liveParvanaFeeAmount = null;
     });
     _loadQuote(types);
@@ -654,9 +697,10 @@ class _ReceiptCreateScreenState extends ConsumerState<ReceiptCreateScreen> {
         isScrollControlled: true,
         builder: (context) => _QuoteSheet(
           quote: quote,
+          paymentModeLabel: _fieldLabel('PaymentMode', 'Payment mode'),
           primaryAmountLabel: selectedType.isPheriParvana
               ? AppLocalizations.of(context)!.receiptPheriMainAmount
-              : selectedType.isOtaGale
+              : selectedType.isMarket2
               ? selectedType.typeName.trim().toLowerCase() == 'ota'
                     ? AppLocalizations.of(context)!.receiptOtaAmount
                     : AppLocalizations.of(context)!.receiptGaleAmount
@@ -780,6 +824,28 @@ class _ReceiptCreateScreenState extends ConsumerState<ReceiptCreateScreen> {
   @override
   Widget build(BuildContext context) {
     final strings = AppLocalizations.of(context)!;
+    final fieldConfigurationState = ref.watch(
+      receiptFieldConfigurationProvider,
+    );
+    if (fieldConfigurationState.isLoading) {
+      return Scaffold(
+        appBar: AppBar(title: const Text('Create receipt')),
+        body: const Center(child: CircularProgressIndicator()),
+      );
+    }
+    if (fieldConfigurationState.hasError) {
+      final error = fieldConfigurationState.error;
+      return Scaffold(
+        appBar: AppBar(title: const Text('Create receipt')),
+        body: _LoadError(
+          message: error is ApiException
+              ? error.message
+              : 'Could not load receipt field settings.',
+          retry: () => ref.invalidate(receiptFieldConfigurationProvider),
+        ),
+      );
+    }
+    _receiptFieldSettings = fieldConfigurationState.requireValue;
     final marketState = ref.watch(marketListProvider);
     final receiptTypeState = ref.watch(receiptTypeListProvider);
     final pethState = ref.watch(pethListProvider);
@@ -836,8 +902,6 @@ class _ReceiptCreateScreenState extends ConsumerState<ReceiptCreateScreen> {
                   const <int>{};
               final requiresMarketAssignment =
                   session?.user.role == 'Market Officer';
-              final userCanManageRates =
-                  session?.user.permissions.contains('Rate.Manage') ?? false;
               final visibleMarkets = requiresMarketAssignment
                   ? availableMarkets
                         .where(
@@ -866,6 +930,394 @@ class _ReceiptCreateScreenState extends ConsumerState<ReceiptCreateScreen> {
                   _quote?.totalAmount != null &&
                   enteredAmount != null &&
                   enteredAmount == quotedAmount;
+              final configuredFieldWidgets = <String, Widget>{
+                'PTNNumber': Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    TextFormField(
+                      key: const Key('receipt-ptn-number'),
+                      controller: _ptnNumber,
+                      maxLength: 30,
+                      textCapitalization: TextCapitalization.characters,
+                      decoration: InputDecoration(
+                        labelText:
+                            _receiptField('PTNNumber')?.fieldLabel ??
+                            strings.receiptPtnNumber,
+                        suffixIcon: _customerLookupLoading
+                            ? const Padding(
+                                padding: EdgeInsets.all(14),
+                                child: SizedBox(
+                                  width: 18,
+                                  height: 18,
+                                  child: CircularProgressIndicator(
+                                    strokeWidth: 2,
+                                  ),
+                                ),
+                              )
+                            : IconButton(
+                                tooltip: strings.receiptLookupCustomer,
+                                onPressed: _busy
+                                    ? null
+                                    : () => _lookupCustomer(availableTypes),
+                                icon: const Icon(Icons.search),
+                              ),
+                      ),
+                      onChanged: (_) {
+                        setState(() {
+                          _customerName.clear();
+                          _customerMobile.clear();
+                          _propertyNumber.clear();
+                          _galeNumber.clear();
+                          _mappedBusinessType.clear();
+                          _gstRegistered = null;
+                          _gstin.clear();
+                          _bankAccountNumber.clear();
+                          _accountHolderName.clear();
+                          _ifscCode.clear();
+                          _branch.clear();
+                          _galeLocation.clear();
+                          _galeOwner.clear();
+                          _ownerAddress.clear();
+                          _ownerMobileNumber.clear();
+                          _ownerPermanentLocation.clear();
+                          _rentType.clear();
+                          _rentAmount.clear();
+                          _businessType = null;
+                          _quote = null;
+                          _quoteLoading = false;
+                          _quoteError = null;
+                        });
+                        _scheduleCustomerLookup(availableTypes);
+                      },
+                      onFieldSubmitted: (_) => _lookupCustomer(availableTypes),
+                    ),
+                    if (_customerLookupLoading) const LinearProgressIndicator(),
+                    if (_customerLookupLoading)
+                      Text(strings.receiptCustomerLookupLoading),
+                  ],
+                ),
+                'Market': DropdownButtonFormField<int>(
+                  key: const Key('receipt-market-dropdown'),
+                  initialValue: _marketId,
+                  isExpanded: true,
+                  decoration: InputDecoration(
+                    labelText: _fieldLabel('Market', 'Market Name'),
+                  ),
+                  items: visibleMarkets
+                      .map(
+                        (market) => DropdownMenuItem(
+                          value: market.marketId,
+                          child: Text(
+                            market.marketName,
+                            overflow: TextOverflow.ellipsis,
+                          ),
+                        ),
+                      )
+                      .toList(),
+                  validator: (value) =>
+                      _fieldRequired('Market') && value == null
+                      ? 'Select a market.'
+                      : null,
+                  onChanged: _busy
+                      ? null
+                      : (value) => _onMarketChanged(value, availableTypes),
+                ),
+                'ReceiptType': DropdownButtonFormField<int>(
+                  key: const Key('receipt-type-dropdown'),
+                  initialValue: _receiptTypeId,
+                  isExpanded: true,
+                  decoration: InputDecoration(
+                    labelText: _fieldLabel('ReceiptType', 'Receipt type'),
+                  ),
+                  items: availableTypes
+                      .map(
+                        (type) => DropdownMenuItem(
+                          value: type.receiptTypeId,
+                          child: Text(
+                            type.typeName,
+                            overflow: TextOverflow.ellipsis,
+                          ),
+                        ),
+                      )
+                      .toList(),
+                  validator: (value) =>
+                      _fieldRequired('ReceiptType') && value == null
+                      ? 'Select a receipt type.'
+                      : null,
+                  onChanged: _busy
+                      ? null
+                      : (value) => _onReceiptTypeChanged(value, availableTypes),
+                ),
+                'Peth': Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    TextField(
+                      key: const Key('receipt-peth-search'),
+                      decoration: InputDecoration(
+                        labelText: strings.receiptFindPeth,
+                        prefixIcon: const Icon(Icons.search),
+                      ),
+                      onChanged: (value) =>
+                          setState(() => _pethQuery = value.trim()),
+                    ),
+                    const SizedBox(height: 8),
+                    DropdownButtonFormField<int>(
+                      key: const Key('receipt-peth-dropdown'),
+                      initialValue: _pethId,
+                      isExpanded: true,
+                      decoration: InputDecoration(
+                        labelText: _fieldLabel('Peth', strings.receiptPeth),
+                      ),
+                      items: peths
+                          .where(
+                            (peth) =>
+                                _pethQuery.isEmpty ||
+                                peth.nameMr.toLowerCase().contains(
+                                  _pethQuery.toLowerCase(),
+                                ) ||
+                                peth.nameEn.toLowerCase().contains(
+                                  _pethQuery.toLowerCase(),
+                                ),
+                          )
+                          .map(
+                            (peth) => DropdownMenuItem(
+                              value: peth.pethId,
+                              child: Text(
+                                '${peth.nameMr} (${peth.nameEn})',
+                                overflow: TextOverflow.ellipsis,
+                              ),
+                            ),
+                          )
+                          .toList(),
+                      validator: (value) =>
+                          _fieldRequired('Peth') && value == null
+                          ? strings.receiptPethRequired
+                          : null,
+                      onChanged: _busy
+                          ? null
+                          : (value) {
+                              setState(() => _pethId = value);
+                              _loadQuote(availableTypes);
+                            },
+                    ),
+                  ],
+                ),
+                'Zone': DropdownButtonFormField<int>(
+                  key: const Key('receipt-zone-dropdown'),
+                  initialValue: _zoneId,
+                  isExpanded: true,
+                  decoration: InputDecoration(
+                    labelText: _fieldLabel('Zone', strings.receiptZoneOptional),
+                  ),
+                  items: [
+                    DropdownMenuItem<int>(
+                      value: null,
+                      child: Text(strings.receiptNoZone),
+                    ),
+                    ...zones.map(
+                      (zone) => DropdownMenuItem(
+                        value: zone.zoneId,
+                        child: Text(
+                          zone.nameMr?.trim().isNotEmpty == true
+                              ? '${zone.nameMr} / ${zone.name}'
+                              : zone.name,
+                          overflow: TextOverflow.ellipsis,
+                        ),
+                      ),
+                    ),
+                  ],
+                  validator: (value) => _fieldRequired('Zone') && value == null
+                      ? 'Select a Zone.'
+                      : null,
+                  onChanged: _busy
+                      ? null
+                      : (value) => setState(() => _zoneId = value),
+                ),
+                'SourceNumber': TextFormField(
+                  key: const Key('receipt-property-number'),
+                  controller: _propertyNumber,
+                  maxLength: 30,
+                  textCapitalization: TextCapitalization.characters,
+                  decoration: InputDecoration(
+                    labelText: _fieldLabel(
+                      'SourceNumber',
+                      'Property / source number',
+                    ),
+                  ),
+                  onChanged: (_) => _loadQuote(availableTypes),
+                  validator: (value) =>
+                      _fieldRequired('SourceNumber') &&
+                          (value?.trim().isEmpty ?? true)
+                      ? 'Enter the property / source number.'
+                      : null,
+                ),
+                'CustomerName': TextFormField(
+                  key: const Key('receipt-customer-name'),
+                  controller: _customerName,
+                  textCapitalization: TextCapitalization.words,
+                  maxLength: 150,
+                  maxLines:
+                      _receiptField('CustomerName')?.fieldType == 'Multiline'
+                      ? 3
+                      : 1,
+                  decoration: InputDecoration(
+                    labelText: _fieldLabel('CustomerName', 'Customer name'),
+                  ),
+                  validator: (value) {
+                    final name = value?.trim() ?? '';
+                    if (!_fieldRequired('CustomerName') && name.isEmpty) {
+                      return null;
+                    }
+                    return name.length < 2 ? 'Enter the customer name.' : null;
+                  },
+                ),
+                'CustomerMobile': TextFormField(
+                  key: const Key('receipt-customer-mobile'),
+                  controller: _customerMobile,
+                  keyboardType:
+                      _receiptField('CustomerMobile')?.fieldType == 'Phone'
+                      ? TextInputType.phone
+                      : TextInputType.text,
+                  maxLength: 10,
+                  decoration: InputDecoration(
+                    labelText: _fieldLabel(
+                      'CustomerMobile',
+                      'Registered mobile number',
+                    ),
+                  ),
+                  onChanged: (_) => _loadQuote(availableTypes),
+                  validator: (value) {
+                    final mobile = value?.trim() ?? '';
+                    if (mobile.isEmpty && !_fieldRequired('CustomerMobile')) {
+                      return null;
+                    }
+                    return RegExp(r'^[6-9]\d{9}$').hasMatch(mobile)
+                        ? null
+                        : 'Enter a valid 10-digit mobile number.';
+                  },
+                ),
+                'BusinessType': isPheri
+                    ? DropdownButtonFormField<String>(
+                        key: const Key('receipt-business-type-dropdown'),
+                        initialValue: _businessType,
+                        isExpanded: true,
+                        decoration: InputDecoration(
+                          labelText: _fieldLabel(
+                            'BusinessType',
+                            'Business / goods type',
+                          ),
+                        ),
+                        items: _pheriBusinessTypes
+                            .map(
+                              (type) => DropdownMenuItem(
+                                value: type,
+                                child: Text(type),
+                              ),
+                            )
+                            .toList(),
+                        validator: (value) =>
+                            (_fieldRequired('BusinessType') || isPheri) &&
+                                value == null
+                            ? 'Select the business or goods type.'
+                            : null,
+                        onChanged: _busy
+                            ? null
+                            : (value) {
+                                setState(() => _businessType = value);
+                                _scheduleQuoteRefresh(availableTypes);
+                              },
+                      )
+                    : TextFormField(
+                        key: const Key('receipt-mapped-business-type'),
+                        controller: _mappedBusinessType,
+                        readOnly:
+                            _busy ||
+                            _receiptField('BusinessType')?.fieldType ==
+                                'ReadOnly',
+                        maxLines:
+                            _receiptField('BusinessType')?.fieldType ==
+                                'Multiline'
+                            ? 3
+                            : 1,
+                        decoration: InputDecoration(
+                          labelText: _fieldLabel(
+                            'BusinessType',
+                            strings.receiptBusinessType,
+                          ),
+                        ),
+                        validator: (value) =>
+                            _fieldRequired('BusinessType') &&
+                                (value?.trim().isEmpty ?? true)
+                            ? 'Enter the business type.'
+                            : null,
+                      ),
+                'PropertyAddress': isPheri
+                    ? TextFormField(
+                        key: const Key('receipt-applicant-address'),
+                        controller: _address,
+                        maxLength: 250,
+                        maxLines:
+                            _receiptField('PropertyAddress')?.fieldType ==
+                                'Text'
+                            ? 1
+                            : 2,
+                        decoration: InputDecoration(
+                          labelText: _fieldLabel(
+                            'PropertyAddress',
+                            'Applicant address',
+                          ),
+                        ),
+                        validator: (value) {
+                          final address = value?.trim() ?? '';
+                          if (address.isEmpty &&
+                              !_fieldRequired('PropertyAddress') &&
+                              !isPheri) {
+                            return null;
+                          }
+                          return address.isEmpty
+                              ? 'Enter the applicant address.'
+                              : null;
+                        },
+                        onChanged: (_) => _scheduleQuoteRefresh(availableTypes),
+                      )
+                    : const SizedBox.shrink(),
+                'BaseAmount': currentType == null
+                    ? const SizedBox.shrink()
+                    : ReceiptAmountSection(
+                        type: currentType,
+                        controller: _baseAmount,
+                        quote: _quote,
+                        isLoading: _quoteLoading,
+                        errorMessage: _quoteError,
+                        baseAmountEditable: currentType.isMarket2,
+                        canEnterBaseAmount: currentType.isMarket2,
+                        requiresManualAmount: false,
+                        configuredParvanaFeeAmount: _liveParvanaFeeAmount,
+                        fieldLabel:
+                            _receiptField('BaseAmount')?.fieldLabel ??
+                            'Base amount',
+                        required: _fieldRequired('BaseAmount'),
+                        onAmountChanged: (_) =>
+                            _scheduleQuoteRefresh(availableTypes),
+                        onRetry: () => _loadQuote(availableTypes),
+                      ),
+              };
+              final orderedReceiptFields = _receiptFieldSettings
+                  .where((field) {
+                    final typeName = currentType?.typeName ?? '';
+                    final isRequiredPtn =
+                        field.fieldKey == 'PTNNumber' &&
+                        currentType?.isMarket2 == true;
+                    return configuredFieldWidgets.containsKey(field.fieldKey) &&
+                        (field.isVisibleFor(typeName) || isRequiredPtn);
+                  })
+                  .map(
+                    (field) => Padding(
+                      padding: const EdgeInsets.only(bottom: 12),
+                      child: configuredFieldWidgets[field.fieldKey]!,
+                    ),
+                  )
+                  .toList(growable: false);
 
               return LayoutBuilder(
                 builder: (context, constraints) {
@@ -878,225 +1330,17 @@ class _ReceiptCreateScreenState extends ConsumerState<ReceiptCreateScreen> {
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.stretch,
                         children: [
-                          TextFormField(
-                            key: const Key('receipt-ptn-number'),
-                            controller: _ptnNumber,
-                            maxLength: 30,
-                            textCapitalization: TextCapitalization.characters,
-                            decoration: InputDecoration(
-                              labelText: strings.receiptPtnNumber,
-                              suffixIcon: _customerLookupLoading
-                                  ? const Padding(
-                                      padding: EdgeInsets.all(14),
-                                      child: SizedBox(
-                                        width: 18,
-                                        height: 18,
-                                        child: CircularProgressIndicator(
-                                          strokeWidth: 2,
-                                        ),
-                                      ),
-                                    )
-                                  : IconButton(
-                                      tooltip: strings.receiptLookupCustomer,
-                                      onPressed: _busy
-                                          ? null
-                                          : () =>
-                                                _lookupCustomer(availableTypes),
-                                      icon: const Icon(Icons.search),
-                                    ),
-                            ),
-                            onChanged: (_) {
-                              setState(() {
-                                _customerName.clear();
-                                _customerMobile.clear();
-                                _propertyNumber.clear();
-                                _galeNumber.clear();
-                                _mappedBusinessType.clear();
-                                _gstRegistered = null;
-                                _gstin.clear();
-                                _bankAccountNumber.clear();
-                                _accountHolderName.clear();
-                                _ifscCode.clear();
-                                _branch.clear();
-                                _galeLocation.clear();
-                                _galeOwner.clear();
-                                _ownerAddress.clear();
-                                _ownerMobileNumber.clear();
-                                _ownerPermanentLocation.clear();
-                                _rentType.clear();
-                                _rentAmount.clear();
-                                _businessType = null;
-                                _quote = null;
-                                _quoteLoading = false;
-                                _quoteError = null;
-                              });
-                              _scheduleCustomerLookup(availableTypes);
-                            },
-                            onFieldSubmitted: (_) =>
-                                _lookupCustomer(availableTypes),
-                          ),
-                          if (_customerLookupLoading)
-                            const LinearProgressIndicator(),
-                          if (_customerLookupLoading)
-                            Text(strings.receiptCustomerLookupLoading),
-                          const SizedBox(height: 12),
-                          DropdownButtonFormField<int>(
-                            key: const Key('receipt-market-dropdown'),
-                            initialValue: _marketId,
-                            isExpanded: true,
-                            decoration: const InputDecoration(
-                              labelText: 'Market Name *',
-                            ),
-                            items: visibleMarkets
-                                .map(
-                                  (market) => DropdownMenuItem(
-                                    value: market.marketId,
-                                    child: Text(
-                                      market.marketName,
-                                      overflow: TextOverflow.ellipsis,
-                                    ),
-                                  ),
-                                )
-                                .toList(),
-                            validator: (value) =>
-                                value == null ? 'Select a market.' : null,
-                            onChanged: _busy
-                                ? null
-                                : (value) =>
-                                      _onMarketChanged(value, availableTypes),
-                          ),
-                          const SizedBox(height: 12),
-                          DropdownButtonFormField<int>(
-                            key: const Key('receipt-type-dropdown'),
-                            initialValue: _receiptTypeId,
-                            isExpanded: true,
-                            decoration: const InputDecoration(
-                              labelText: 'Receipt type *',
-                            ),
-                            items: availableTypes
-                                .map(
-                                  (type) => DropdownMenuItem(
-                                    value: type.receiptTypeId,
-                                    child: Text(
-                                      type.typeName,
-                                      overflow: TextOverflow.ellipsis,
-                                    ),
-                                  ),
-                                )
-                                .toList(),
-                            validator: (value) =>
-                                value == null ? 'Select a receipt type.' : null,
-                            onChanged: _busy
-                                ? null
-                                : (value) {
-                                    _onReceiptTypeChanged(
-                                      value,
-                                      availableTypes,
-                                    );
-                                  },
-                          ),
-                          const SizedBox(height: 12),
-                          TextField(
-                            key: const Key('receipt-peth-search'),
-                            decoration: InputDecoration(
-                              labelText: strings.receiptFindPeth,
-                              prefixIcon: Icon(Icons.search),
-                            ),
-                            onChanged: (value) =>
-                                setState(() => _pethQuery = value.trim()),
-                          ),
-                          const SizedBox(height: 8),
-                          DropdownButtonFormField<int>(
-                            key: const Key('receipt-peth-dropdown'),
-                            initialValue: _pethId,
-                            isExpanded: true,
-                            decoration: InputDecoration(
-                              labelText: strings.receiptPeth,
-                            ),
-                            items: peths
-                                .where(
-                                  (peth) =>
-                                      _pethQuery.isEmpty ||
-                                      peth.nameMr.toLowerCase().contains(
-                                        _pethQuery.toLowerCase(),
-                                      ) ||
-                                      peth.nameEn.toLowerCase().contains(
-                                        _pethQuery.toLowerCase(),
-                                      ),
-                                )
-                                .map(
-                                  (peth) => DropdownMenuItem(
-                                    value: peth.pethId,
-                                    child: Text(
-                                      '${peth.nameMr} (${peth.nameEn})',
-                                      overflow: TextOverflow.ellipsis,
-                                    ),
-                                  ),
-                                )
-                                .toList(),
-                            validator: (value) => value == null
-                                ? strings.receiptPethRequired
-                                : null,
-                            onChanged: _busy
-                                ? null
-                                : (value) {
-                                    setState(() => _pethId = value);
-                                    _loadQuote(availableTypes);
-                                  },
-                          ),
-                          const SizedBox(height: 12),
-                          DropdownButtonFormField<int>(
-                            key: const Key('receipt-zone-dropdown'),
-                            initialValue: _zoneId,
-                            isExpanded: true,
-                            decoration: InputDecoration(
-                              labelText: strings.receiptZoneOptional,
-                            ),
-                            items: [
-                              DropdownMenuItem<int>(
-                                value: null,
-                                child: Text(strings.receiptNoZone),
-                              ),
-                              ...zones.map(
-                                (zone) => DropdownMenuItem(
-                                  value: zone.zoneId,
-                                  child: Text(
-                                    zone.nameMr?.trim().isNotEmpty == true
-                                        ? '${zone.nameMr} / ${zone.name}'
-                                        : zone.name,
-                                    overflow: TextOverflow.ellipsis,
-                                  ),
-                                ),
-                              ),
-                            ],
-                            onChanged: _busy
-                                ? null
-                                : (value) => setState(() => _zoneId = value),
-                          ),
-                          const SizedBox(height: 12),
-                          if (currentType != null)
-                            ReceiptAmountSection(
-                              type: currentType,
-                              controller: _baseAmount,
-                              quote: _quote,
-                              isLoading: _quoteLoading,
-                              errorMessage: _quoteError,
-                              baseAmountEditable:
-                                  _canEnterBaseAmount || userCanManageRates,
-                              canEnterBaseAmount:
-                                  _canEnterBaseAmount || userCanManageRates,
-                              requiresManualAmount:
-                                  _requiresManualAmount ||
-                                  (userCanManageRates &&
-                                      currentType.isPheriParvana &&
-                                      _quoteError == null &&
-                                      _quote == null),
-                              configuredParvanaFeeAmount: _liveParvanaFeeAmount,
-                              onAmountChanged: (_) =>
-                                  _scheduleQuoteRefresh(availableTypes),
-                              onRetry: () => _loadQuote(availableTypes),
-                            ),
+                          ...orderedReceiptFields,
                           if (currentType?.isMarket2 == true) ...[
+                            TextFormField(
+                              key: const Key('receipt-gale-number'),
+                              controller: _galeNumber,
+                              readOnly: true,
+                              decoration: const InputDecoration(
+                                labelText: 'Gale Number (where mapped)',
+                              ),
+                            ),
+                            const SizedBox(height: 12),
                             const Text(
                               'Property Details',
                               style: TextStyle(fontWeight: FontWeight.w700),
@@ -1266,22 +1510,6 @@ class _ReceiptCreateScreenState extends ConsumerState<ReceiptCreateScreen> {
                               ),
                             ),
                           ],
-                          if (currentType?.requiresSourceNumber == true)
-                            TextFormField(
-                              key: const Key('receipt-property-number'),
-                              controller: _propertyNumber,
-                              maxLength: 30,
-                              textCapitalization: TextCapitalization.characters,
-                              decoration: InputDecoration(
-                                labelText:
-                                    '${currentType!.typeName} identification number *',
-                              ),
-                              onChanged: (_) => _loadQuote(availableTypes),
-                              validator: (value) =>
-                                  value?.trim().isEmpty ?? true
-                                  ? 'Enter the ${currentType.typeName} identification number.'
-                                  : null,
-                            ),
                           if (currentType?.isMarket2 == true)
                             TextFormField(
                               key: const Key('receipt-employee-name'),
@@ -1291,94 +1519,7 @@ class _ReceiptCreateScreenState extends ConsumerState<ReceiptCreateScreen> {
                                 labelText: 'Employee Name',
                               ),
                             ),
-                          const SizedBox(height: 12),
-                          TextFormField(
-                            key: const Key('receipt-customer-name'),
-                            controller: _customerName,
-                            textCapitalization: TextCapitalization.words,
-                            maxLength: 150,
-                            decoration: const InputDecoration(
-                              labelText: 'Customer name *',
-                            ),
-                            validator: (value) {
-                              final name = value?.trim() ?? '';
-                              if (name.length < 2) {
-                                return 'Enter the customer name.';
-                              }
-                              return null;
-                            },
-                          ),
-                          const SizedBox(height: 12),
-                          TextFormField(
-                            key: const Key('receipt-customer-mobile'),
-                            controller: _customerMobile,
-                            keyboardType: TextInputType.phone,
-                            maxLength: 10,
-                            decoration: const InputDecoration(
-                              labelText: 'Registered mobile number *',
-                            ),
-                            onChanged: (_) => _loadQuote(availableTypes),
-                            validator: (value) {
-                              if (!RegExp(r'^[6-9]\d{9}$')
-                                  .hasMatch(value?.trim() ?? '')) {
-                                return 'Enter a valid 10-digit mobile number.';
-                              }
-                              return null;
-                            },
-                          ),
-                          if (currentType?.isMarket2 == true)
-                            TextFormField(
-                              key: const Key('receipt-mapped-business-type'),
-                              controller: _mappedBusinessType,
-                              readOnly: true,
-                              decoration: InputDecoration(
-                                labelText: strings.receiptBusinessType,
-                              ),
-                            ),
-                          const SizedBox(height: 12),
                           if (isPheri) ...[
-                            TextFormField(
-                              key: const Key('receipt-applicant-address'),
-                              controller: _address,
-                              maxLength: 250,
-                              maxLines: 2,
-                              decoration: const InputDecoration(
-                                labelText: 'Applicant address *',
-                              ),
-                              validator: (value) =>
-                                  isPheri && (value?.trim().isEmpty ?? true)
-                                  ? 'Enter the applicant address.'
-                                  : null,
-                              onChanged: (_) =>
-                                  _scheduleQuoteRefresh(availableTypes),
-                            ),
-                            const SizedBox(height: 12),
-                            DropdownButtonFormField<String>(
-                              key: const Key('receipt-business-type-dropdown'),
-                              initialValue: _businessType,
-                              isExpanded: true,
-                              decoration: const InputDecoration(
-                                labelText: 'Business / goods type *',
-                              ),
-                              items: _pheriBusinessTypes
-                                  .map(
-                                    (type) => DropdownMenuItem(
-                                      value: type,
-                                      child: Text(type),
-                                    ),
-                                  )
-                                  .toList(),
-                              validator: (value) => value == null
-                                  ? 'Select the business or goods type.'
-                                  : null,
-                              onChanged: _busy
-                                  ? null
-                                  : (value) {
-                                      setState(() => _businessType = value);
-                                      _scheduleQuoteRefresh(availableTypes);
-                                    },
-                            ),
-                            const SizedBox(height: 12),
                             TextFormField(
                               key: const Key('receipt-particulars'),
                               controller: _particulars,
@@ -1536,11 +1677,13 @@ class _ReceiptPaymentChoice {
 class _QuoteSheet extends StatefulWidget {
   const _QuoteSheet({
     required this.quote,
+    required this.paymentModeLabel,
     required this.primaryAmountLabel,
     required this.showParvanaFee,
   });
 
   final ReceiptQuote quote;
+  final String paymentModeLabel;
   final String primaryAmountLabel;
   final bool showParvanaFee;
 
@@ -1684,6 +1827,11 @@ class _QuoteSheetState extends State<_QuoteSheet> {
                 const SizedBox(height: 4),
                 Text(l10n.receiptFinancialYear(widget.quote.financialYear)),
                 const SizedBox(height: 16),
+                Text(
+                  widget.paymentModeLabel,
+                  style: Theme.of(context).textTheme.titleMedium,
+                ),
+                const SizedBox(height: 8),
                 FilledButton.icon(
                   onPressed: () => _selectPaymentMode('Cash'),
                   icon: const Icon(Icons.payments_outlined),

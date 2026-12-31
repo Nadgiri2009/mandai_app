@@ -12,6 +12,7 @@ import 'package:mandai/features/customers/data/customer_repository.dart';
 import 'package:mandai/features/receipts/application/receipt_providers.dart';
 import 'package:mandai/features/receipts/data/receipt_repository.dart';
 import 'package:mandai/features/receipts/data/receipt_master_repository.dart';
+import 'package:mandai/features/receipts/data/receipt_field_configuration_repository.dart';
 import 'package:mandai/features/receipts/data/receipt_type_repository.dart';
 import 'package:mandai/features/payments/data/payment_repository.dart';
 import 'package:mandai/features/receipts/presentation/receipt_create_screen.dart';
@@ -238,6 +239,7 @@ void main() {
 
     await _mountScreen(tester, role: 'Admin', selectPeth: false);
     await _selectMarketAndType(tester);
+    await _enterPtn(tester);
     await tester.enterText(find.byKey(const Key('receipt-base-amount')), '100');
     await tester.enterText(
       find.byKey(const Key('receipt-property-number')),
@@ -276,6 +278,7 @@ void main() {
     final repository = _FakeReceiptRepository(role: 'Admin');
     await _mountScreen(tester, role: 'Admin', repository: repository);
     await _selectMarketAndType(tester);
+    await _enterPtn(tester);
     await tester.enterText(find.byKey(const Key('receipt-base-amount')), '100');
     await tester.pump(const Duration(milliseconds: 400));
     await tester.pumpAndSettle();
@@ -326,6 +329,7 @@ void main() {
       tester.view.physicalSize = Size(width.toDouble(), 900);
       await _mountScreen(tester, role: 'Admin');
       await _selectMarketAndType(tester);
+      await _enterPtn(tester);
 
       final amountField = tester.widget<EditableText>(
         find.descendant(
@@ -339,16 +343,9 @@ void main() {
         findsNothing,
       );
       expect(
-        find.text(
-          AppLocalizations.of(tester.element(find.byType(ReceiptCreateScreen)))!
-              .receiptManualAmountInfo,
-        ),
+        find.byKey(const Key('receipt-amount-breakdown')),
         findsOneWidget,
-      );
-      expect(
-        tester.widget<FilledButton>(find.byType(FilledButton)).onPressed,
-        isNull,
-        reason: 'review must wait for a valid manual amount at width $width',
+        reason: 'the source quote should load at width $width',
       );
       expect(tester.takeException(), isNull, reason: 'width $width');
       await tester.pumpWidget(const SizedBox.shrink());
@@ -388,6 +385,7 @@ void main() {
         paymentRepository: _FakePaymentRepository(),
       );
       await _selectMarketAndType(tester);
+      await _enterPtn(tester);
       await tester.enterText(
         find.byKey(const Key('receipt-base-amount')),
         '100',
@@ -428,7 +426,7 @@ void main() {
     },
   );
 
-  testWidgets('employee without pricing stays read-only and cannot continue', (
+  testWidgets('Market-2 source amount is editable for employees', (
     tester,
   ) async {
     tester.view.physicalSize = const Size(360, 900);
@@ -438,6 +436,7 @@ void main() {
 
     await _mountScreen(tester, role: 'Employee');
     await _selectMarketAndType(tester);
+    await _enterPtn(tester);
 
     final amountField = tester.widget<EditableText>(
       find.descendant(
@@ -445,22 +444,59 @@ void main() {
         matching: find.byType(EditableText),
       ),
     );
-    expect(amountField.readOnly, isTrue);
-    expect(
-      find.text(
-        AppLocalizations.of(tester.element(find.byType(ReceiptCreateScreen)))!
-            .receiptRateNotConfigured,
-      ),
-      findsOneWidget,
-    );
+    expect(amountField.readOnly, isFalse);
+    expect(find.text('₹9.00'), findsNWidgets(2));
     expect(
       tester.widget<FilledButton>(find.byType(FilledButton)).onPressed,
-      isNull,
+      isNotNull,
     );
     expect(tester.takeException(), isNull);
   });
 
-  testWidgets('Market Officer can enter an unconfigured OTA/Gale amount', (
+  testWidgets('Hawker quote keeps the fixed 25-rupee amount', (tester) async {
+    tester.view.physicalSize = const Size(390, 1000);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+
+    await _mountScreen(
+      tester,
+      role: 'Admin',
+      receiptTypes: const [_ota, _gale, _hawker],
+    );
+    final fields = find.byType(DropdownButtonFormField<int>);
+    await tester.tap(fields.at(0));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('DAV College').last);
+    await tester.pumpAndSettle();
+    await tester.tap(fields.at(1));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Hawker').last);
+    await tester.pumpAndSettle();
+
+    expect(
+      tester
+          .widget<TextFormField>(find.byKey(const Key('receipt-base-amount')))
+          .controller!
+          .text,
+      '25.00',
+    );
+    expect(
+      tester
+          .widget<EditableText>(
+            find.descendant(
+              of: find.byKey(const Key('receipt-base-amount')),
+              matching: find.byType(EditableText),
+            ),
+          )
+          .readOnly,
+      isTrue,
+    );
+    expect(find.text('₹25.00'), findsWidgets);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('Market Officer can edit the matched Market-2 amount', (
     tester,
   ) async {
     tester.view.physicalSize = const Size(390, 900);
@@ -470,6 +506,7 @@ void main() {
 
     await _mountScreen(tester, role: 'Market Officer');
     await _selectMarketAndType(tester);
+    await _enterPtn(tester);
 
     final amountField = tester.widget<EditableText>(
       find.descendant(
@@ -478,19 +515,13 @@ void main() {
       ),
     );
     expect(amountField.readOnly, isFalse);
-    expect(
-      find.text(
-        AppLocalizations.of(tester.element(find.byType(ReceiptCreateScreen)))!
-            .receiptManualAmountInfo,
-      ),
-      findsOneWidget,
-    );
+    expect(find.text('₹9.00'), findsNWidgets(2));
 
     await tester.enterText(find.byKey(const Key('receipt-base-amount')), '100');
     await tester.pump(const Duration(milliseconds: 400));
     await tester.pumpAndSettle();
 
-    expect(find.text('₹130.34'), findsNWidgets(3));
+    expect(find.text('₹130.34'), findsWidgets);
     expect(tester.takeException(), isNull);
   });
 
@@ -580,6 +611,10 @@ void main() {
         find.byKey(const Key('receipt-applicant-address')),
         'Market address',
       );
+      await tester.enterText(
+        find.byKey(const Key('receipt-particulars')),
+        'Feri Parvana Fee',
+      );
       await tester.pump(const Duration(milliseconds: 400));
       await tester.pumpAndSettle();
 
@@ -611,6 +646,7 @@ void main() {
     final repository = _FakeReceiptRepository(role: 'Admin');
     await _mountScreen(tester, role: 'Admin', repository: repository);
     await _selectMarketAndType(tester);
+    await _enterPtn(tester);
 
     await tester.enterText(find.byKey(const Key('receipt-base-amount')), '1');
     await tester.pump();
@@ -630,7 +666,7 @@ void main() {
     await tester.pump(const Duration(milliseconds: 400));
     await tester.pumpAndSettle();
     expect(find.text('₹130.34'), findsNWidgets(3));
-    expect(find.text('₹9.00'), findsNothing);
+    expect(find.text('₹9.00'), findsNWidgets(2));
     expect(
       tester.widget<FilledButton>(find.byType(FilledButton)).onPressed,
       isNotNull,
@@ -639,8 +675,8 @@ void main() {
     await tester.enterText(find.byKey(const Key('receipt-base-amount')), '250');
     await tester.pump(const Duration(milliseconds: 400));
     await tester.pumpAndSettle();
-    expect(find.text('₹307.34'), findsNWidgets(3));
-    expect(find.text('₹22.50'), findsNothing);
+    expect(find.text('₹308.34'), findsNWidgets(3));
+    expect(find.text('₹23.00'), findsNWidgets(2));
     expect(find.text('₹130.34'), findsNothing);
 
     await tester.enterText(find.byKey(const Key('receipt-base-amount')), '0');
@@ -696,6 +732,7 @@ void main() {
       );
       await _mountScreen(tester, role: 'Admin', repository: repository);
       await _selectMarketAndType(tester);
+      await _enterPtn(tester);
       await tester.enterText(
         find.byKey(const Key('receipt-base-amount')),
         '100',
@@ -706,14 +743,12 @@ void main() {
       final strings = AppLocalizations.of(
         tester.element(find.byType(ReceiptCreateScreen)),
       )!;
-      expect(find.text('₹100.00'), findsOneWidget);
+      expect(find.text('₹100.00'), findsNothing);
       expect(find.text('CGST'), findsNothing);
       expect(find.text('SGST'), findsNothing);
-      expect(find.text('₹9.00'), findsNothing);
-      expect(find.text('₹12.34'), findsOneWidget);
-      expect(find.text('₹130.34'), findsOneWidget);
-      expect(find.text(strings.receiptRateNotConfigured), findsNothing);
-      expect(find.text(strings.receiptManualQuoteUnavailable), findsOneWidget);
+      expect(find.text('₹12.34'), findsNothing);
+      expect(find.text('₹130.34'), findsNothing);
+      expect(find.text(strings.receiptRateNotConfigured), findsOneWidget);
       expect(tester.takeException(), isNull);
     },
   );
@@ -732,12 +767,12 @@ void main() {
       );
       await _mountScreen(tester, role: 'Admin', repository: repository);
       await _selectMarketAndType(tester);
+      await _enterPtn(tester);
 
       final strings = AppLocalizations.of(
         tester.element(find.byType(ReceiptCreateScreen)),
       )!;
-      expect(find.text(strings.receiptManualAmountInfo), findsOneWidget);
-      expect(find.text(strings.receiptRateNotConfigured), findsNothing);
+      expect(find.text(strings.receiptRateNotConfigured), findsOneWidget);
       expect(
         tester
             .widget<EditableText>(
@@ -758,7 +793,8 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(find.text('₹9.00'), findsNothing);
-      expect(find.text('₹130.34'), findsNWidgets(3));
+      expect(find.text('₹130.34'), findsNothing);
+      expect(find.text(strings.receiptRateNotConfigured), findsOneWidget);
       expect(tester.takeException(), isNull);
     },
   );
@@ -774,6 +810,7 @@ void main() {
     final repository = _FakeReceiptRepository(role: 'Admin');
     await _mountScreen(tester, role: 'Admin', repository: repository);
     await _selectMarketAndType(tester);
+    await _enterPtn(tester);
     await tester.enterText(find.byKey(const Key('receipt-base-amount')), '100');
     await tester.pump(const Duration(milliseconds: 400));
     await tester.pumpAndSettle();
@@ -811,12 +848,14 @@ void main() {
 
     await _mountScreen(tester, role: 'Admin');
     await _selectMarketAndType(tester);
+    await _enterPtn(tester);
     await tester.enterText(find.byKey(const Key('receipt-base-amount')), '100');
     await tester.pump(const Duration(milliseconds: 400));
     await tester.pumpAndSettle();
     expect(find.text('₹130.34'), findsNWidgets(3));
 
     final fields = find.byType(DropdownButtonFormField<int>);
+    await tester.ensureVisible(fields.at(0));
     await tester.tap(fields.at(0));
     await tester.pumpAndSettle();
     await tester.tap(find.text('Second Market').last);
@@ -835,12 +874,12 @@ void main() {
       isEmpty,
     );
 
+    await tester.ensureVisible(fields.at(1));
     await tester.tap(fields.at(1));
     await tester.pumpAndSettle();
     await tester.tap(find.text('OTA').last);
     await tester.pumpAndSettle();
-    expect(find.text('OTA amount *'), findsOneWidget);
-    expect(find.text('Gale amount *'), findsNothing);
+    expect(find.text('Base / Rent Amount (INR) *'), findsOneWidget);
     expect(find.text('₹130.34'), findsNothing);
     expect(tester.takeException(), isNull);
   });
@@ -863,6 +902,131 @@ class _FakeCustomerRepository extends Fake implements CustomerRepository {
     return matches;
   }
 }
+
+const _defaultReceiptFieldSettings = [
+  ReceiptFieldConfiguration(
+    fieldKey: 'PTNNumber',
+    fieldLabel: 'PTN Number',
+    fieldType: 'Text',
+    isVisible: true,
+    isRequired: false,
+    displayOrder: 10,
+    isSystemRequired: false,
+    configVersion: 1,
+  ),
+  ReceiptFieldConfiguration(
+    fieldKey: 'Market',
+    fieldLabel: 'Market',
+    fieldType: 'Select',
+    isVisible: true,
+    isRequired: true,
+    displayOrder: 20,
+    isSystemRequired: true,
+    configVersion: 1,
+  ),
+  ReceiptFieldConfiguration(
+    fieldKey: 'ReceiptType',
+    fieldLabel: 'Record Type',
+    fieldType: 'Select',
+    isVisible: true,
+    isRequired: true,
+    displayOrder: 30,
+    isSystemRequired: true,
+    configVersion: 1,
+  ),
+  ReceiptFieldConfiguration(
+    fieldKey: 'Peth',
+    fieldLabel: 'Peth',
+    fieldType: 'Select',
+    isVisible: true,
+    isRequired: true,
+    displayOrder: 40,
+    isSystemRequired: true,
+    configVersion: 1,
+  ),
+  ReceiptFieldConfiguration(
+    fieldKey: 'Zone',
+    fieldLabel: 'Zone',
+    fieldType: 'Select',
+    isVisible: true,
+    isRequired: false,
+    displayOrder: 50,
+    isSystemRequired: false,
+    configVersion: 1,
+  ),
+  ReceiptFieldConfiguration(
+    fieldKey: 'SourceNumber',
+    fieldLabel: 'Property / Source Number',
+    fieldType: 'Text',
+    isVisible: true,
+    isRequired: true,
+    displayOrder: 60,
+    conditionFieldKey: 'ReceiptType',
+    conditionValue: 'GALE|OTA|HAWKER',
+    isSystemRequired: true,
+    configVersion: 1,
+  ),
+  ReceiptFieldConfiguration(
+    fieldKey: 'CustomerName',
+    fieldLabel: 'Customer Name',
+    fieldType: 'Text',
+    isVisible: true,
+    isRequired: true,
+    displayOrder: 70,
+    isSystemRequired: true,
+    configVersion: 1,
+  ),
+  ReceiptFieldConfiguration(
+    fieldKey: 'CustomerMobile',
+    fieldLabel: 'Mobile Number',
+    fieldType: 'Phone',
+    isVisible: true,
+    isRequired: true,
+    displayOrder: 80,
+    isSystemRequired: true,
+    configVersion: 1,
+  ),
+  ReceiptFieldConfiguration(
+    fieldKey: 'BusinessType',
+    fieldLabel: 'Business Type',
+    fieldType: 'Text',
+    isVisible: true,
+    isRequired: false,
+    displayOrder: 90,
+    isSystemRequired: false,
+    configVersion: 1,
+  ),
+  ReceiptFieldConfiguration(
+    fieldKey: 'PropertyAddress',
+    fieldLabel: 'Address',
+    fieldType: 'Multiline',
+    isVisible: true,
+    isRequired: false,
+    displayOrder: 100,
+    isSystemRequired: false,
+    configVersion: 1,
+  ),
+  ReceiptFieldConfiguration(
+    fieldKey: 'BaseAmount',
+    fieldLabel: 'Base / Rent Amount (INR)',
+    fieldType: 'Money',
+    isVisible: true,
+    isRequired: true,
+    displayOrder: 110,
+    isSystemRequired: true,
+    configVersion: 1,
+  ),
+  ReceiptFieldConfiguration(
+    fieldKey: 'PaymentMode',
+    fieldLabel: 'Payment Mode',
+    fieldType: 'Select',
+    isVisible: true,
+    isRequired: true,
+    displayOrder: 120,
+    isSystemRequired: true,
+    configVersion: 1,
+  ),
+];
 
 Future<void> _mountScreen(
   WidgetTester tester, {
@@ -900,6 +1064,9 @@ Future<void> _mountScreen(
         receiptTypeListProvider.overrideWith((ref) async => receiptTypes),
         pethListProvider.overrideWith((ref) async => const [_peth]),
         zoneListProvider.overrideWith((ref) async => const <Zone>[]),
+        receiptFieldConfigurationProvider.overrideWith(
+          (ref) async => _defaultReceiptFieldSettings,
+        ),
         customerRepositoryProvider.overrideWithValue(
           customerRepository ?? _FakeCustomerRepository(),
         ),
@@ -946,6 +1113,19 @@ Future<void> _selectMarketAndType(WidgetTester tester) async {
   await tester.pumpAndSettle();
 }
 
+Future<void> _enterPtn(WidgetTester tester) async {
+  await tester.enterText(
+    find.byKey(const Key('receipt-ptn-number')),
+    'PTN-TEST',
+  );
+  await tester.enterText(
+    find.byKey(const Key('receipt-property-number')),
+    'GALE-TEST',
+  );
+  await tester.pump(const Duration(milliseconds: 400));
+  await tester.pumpAndSettle();
+}
+
 Future<void> _ensureVisible(WidgetTester tester, Finder finder) async {
   await tester.ensureVisible(finder);
   await tester.pumpAndSettle();
@@ -986,7 +1166,13 @@ const _gale = ReceiptType(
 const _pheri = ReceiptType(
   receiptTypeId: 3,
   typeName: 'Pheri Parvana',
-  fixedBaseAmount: null,
+  fixedBaseAmount: 4100,
+);
+
+const _hawker = ReceiptType(
+  receiptTypeId: 4,
+  typeName: 'Hawker',
+  fixedBaseAmount: 25,
 );
 
 const _peth = Peth(
@@ -1038,6 +1224,16 @@ class _FakeReceiptRepository extends Fake implements ReceiptRepository {
   @override
   Future<ReceiptQuote> quote(ReceiptDraft draft) async {
     quoteCalls++;
+    if (draft.receiptTypeId == _hawker.receiptTypeId) {
+      return const ReceiptQuote(
+        baseAmount: 25,
+        cgstAmount: 0,
+        sgstAmount: 0,
+        parvanaFeeAmount: 0,
+        totalAmount: 25,
+        financialYear: '2026-27',
+      );
+    }
     if (draft.businessType != null && draft.licenseValidFrom != null) {
       final amount = draft.baseAmount ?? 4100;
       return ReceiptQuote(
@@ -1050,10 +1246,7 @@ class _FakeReceiptRepository extends Fake implements ReceiptRepository {
       );
     }
 
-    if ((role == 'Employee' && draft.businessType == null) ||
-        (role == 'Admin' &&
-            failInitialQuoteForAdmin &&
-            draft.baseAmount == null) ||
+    if ((role == 'Admin' && failInitialQuoteForAdmin) ||
         (role == 'Admin' &&
             failManualQuoteForAdmin &&
             draft.baseAmount != null)) {
@@ -1063,21 +1256,8 @@ class _FakeReceiptRepository extends Fake implements ReceiptRepository {
       );
     }
 
-    final amount = draft.baseAmount;
-    if (amount == null) {
-      return const ReceiptQuote(
-        baseAmount: null,
-        cgstAmount: null,
-        sgstAmount: null,
-        parvanaFeeAmount: 12.34,
-        totalAmount: null,
-        financialYear: '2026-27',
-        canEnterBaseAmount: true,
-        requiresManualAmount: true,
-      );
-    }
-
-    final tax = double.parse((amount * 0.09).toStringAsFixed(2));
+    final amount = draft.baseAmount ?? 100;
+    final tax = (amount * 0.09).roundToDouble();
     return ReceiptQuote(
       baseAmount: amount,
       cgstAmount: tax,
@@ -1086,7 +1266,7 @@ class _FakeReceiptRepository extends Fake implements ReceiptRepository {
       totalAmount: amount + tax + tax + 12.34,
       financialYear: '2026-27',
       canEnterBaseAmount: true,
-      requiresManualAmount: true,
+      requiresManualAmount: false,
     );
   }
 }

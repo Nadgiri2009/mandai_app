@@ -123,6 +123,8 @@ public sealed class Market2ReceiptPricingService(SqlDatabase db)
             var configuredRates = await GetConfiguredTaxRatesAsync(
                 marketId, typeName, cancellationToken);
             if (configuredRates is null ||
+                configuredRates.Value.Cgst is null ||
+                configuredRates.Value.Sgst is null ||
                 configuredRates.Value.Cgst is < 0m ||
                 configuredRates.Value.Sgst is < 0m)
             {

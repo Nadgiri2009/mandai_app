@@ -19,6 +19,7 @@ public sealed class ApiController(
     AccessService access,
     Market2ReceiptPricingService market2ReceiptPricing,
     CustomerPtnLookupService customerPtnLookup,
+    ReceiptFieldConfigurationService receiptFieldConfiguration,
     IRequestIdempotencyService requestIdempotency,
     ReceiptFinancialSummaryService receiptFinancialSummary,
     IConfiguration configuration,
@@ -91,6 +92,8 @@ public sealed class ApiController(
     [HttpGet("receipt-types")]
     public async Task<IActionResult> ReceiptTypes(CancellationToken cancellationToken)
     {
+        if (!await access.CanCreateReceiptAsync(User, cancellationToken))
+            return Forbid();
         var mayViewPheri = await access.CanViewTypeAsync(User, "Receipt", cancellationToken);
         var rows = await db.QueryAsync<ReceiptTypeDto>(
             @"SELECT ReceiptTypeId,TypeName,FixedBaseAmount,FixedCGSTAmount,FixedSGSTAmount
@@ -108,6 +111,14 @@ public sealed class ApiController(
             command => command.Parameters.Add("@CanPheri", SqlDbType.Bit).Value = mayViewPheri,
             cancellationToken: cancellationToken);
         return Ok(rows);
+    }
+
+    [HttpGet("receipt-field-configuration")]
+    public async Task<IActionResult> ReceiptFieldConfiguration(CancellationToken cancellationToken)
+    {
+        if (!await access.CanCreateReceiptAsync(User, cancellationToken))
+            return Forbid();
+        return Ok(await receiptFieldConfiguration.GetAsync(cancellationToken));
     }
 
     [HttpGet("peths")]
@@ -909,12 +920,12 @@ public sealed class ApiController(
         var type = typeRows[0];
         var normalizedType = type.Name.Trim().ToLowerInvariant();
         var isPheri = AccessService.IsPheriType(normalizedType);
+        var fieldError = await receiptFieldConfiguration.ValidateRequiredAsync(
+            request, type.Name, "Cash", cancellationToken);
+        if (fieldError is not null) return UnprocessableEntity(fieldError);
         var ptnError = await customerPtnLookup.ValidateReceiptAsync(
             request, type.Name, true, cancellationToken);
         if (ptnError is not null) return UnprocessableEntity(ptnError);
-        if (!isPheri && string.IsNullOrWhiteSpace(request.PropertyNumber))
-            return BadRequest(new ApiError("property_number_required",
-                "Enter the OTA or Gale identification number."));
         if (isPheri && (string.IsNullOrWhiteSpace(request.ApplicantAddress) ||
             string.IsNullOrWhiteSpace(request.BusinessType) || string.IsNullOrWhiteSpace(request.Particulars) ||
             request.LicenseValidFrom is null || type.AccountHead is null))
