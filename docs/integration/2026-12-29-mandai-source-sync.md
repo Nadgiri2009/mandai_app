@@ -252,7 +252,12 @@ prerequisite in the API README. Applied the migration to the local
 columns used by the mobile API are present. The API test suite passed (85/85).
 
 The gateway lookup had already validated the payment as captured before receipt
-finalization failed. Do not submit a new payment for that receipt; reconcile or
-retry verification of the existing payment through the authorized workflow.
-The local Android app and API were left running for retest. No production
-database was changed.
+finalization failed. The mobile receipt screen now offers **Check existing
+online payment** when an error is displayed. Its authenticated recovery route
+checks only the signed-in creator's pending orders and finalizes only when
+exactly one gateway payment is captured and matches the stored order and
+amount; it never creates a new payment. If multiple captures match, it stops
+for administrator review. Do not submit a new payment for this receipt.
+
+The API tests passed (87/87). The local Android app and API were left running
+for retest. No production database was changed.

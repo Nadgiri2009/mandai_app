@@ -66,6 +66,17 @@ class PaymentRepository {
     }
     return ReceiptCreated.fromJson(data);
   }
+
+  Future<ReceiptCreated> recoverCapturedPayment() async {
+    final response = await _apiClient.post<Map<String, dynamic>>(
+      '/api/v1/payments/recover-captured',
+    );
+    final data = response.data;
+    if (data == null) {
+      throw const FormatException('The payment recovery response was empty.');
+    }
+    return ReceiptCreated.fromJson(data);
+  }
 }
 
 int _requiredInt(Map<String, dynamic> json, String key) {

@@ -269,6 +269,92 @@ public sealed class PaymentsController(
         return UnprocessableEntity(new ApiError(code, message));
     }
 
+    [HttpPost("recover-captured")]
+    [ProducesResponseType(typeof(ReceiptCreatedDto), StatusCodes.Status200OK)]
+    public async Task<IActionResult> RecoverCapturedPayment(CancellationToken cancellationToken)
+    {
+        if (!await access.CanCreateReceiptAsync(User, cancellationToken))
+            return Forbid();
+        var keyId = configuration["Razorpay:KeyId"];
+        var keySecret = configuration["Razorpay:KeySecret"];
+        if (string.IsNullOrWhiteSpace(keyId) || string.IsNullOrWhiteSpace(keySecret))
+            return StatusCode(StatusCodes.Status503ServiceUnavailable,
+                new ApiError("payment_unavailable", "Razorpay credentials are not configured."));
+
+        var userId = AccessService.UserId(User);
+        var pendingOrders = await db.QueryAsync<(string OrderId, string Data)>(
+            @"SELECT TOP (11) GatewayOrderId,ReceiptDataJson
+              FROM dbo.Payment
+              WHERE RecordType='PendingReceiptPayment' AND Status='Pending'
+                AND GatewayOrderId IS NOT NULL AND CreatedBy=@UserId
+              ORDER BY InitiatedAt DESC",
+            reader => (reader.GetString(0), reader.IsDBNull(1) ? "" : reader.GetString(1)),
+            command => command.Parameters.Add("@UserId", SqlDbType.Int).Value = userId,
+            cancellationToken: cancellationToken);
+        if (pendingOrders.Count == 0)
+            return NotFound(new ApiError("pending_payment_not_found",
+                "No pending online payment was found for this account."));
+        if (pendingOrders.Count > 10)
+            return Conflict(new ApiError("too_many_pending_payments",
+                "There are too many pending online payments to check automatically. Contact an administrator."));
+
+        var captured = new List<(string OrderId, string PaymentId, string PaymentJson, PendingPaymentDraft Draft)>();
+        foreach (var pending in pendingOrders)
+        {
+            PendingPaymentDraft? draft;
+            try { draft = JsonSerializer.Deserialize<PendingPaymentDraft>(pending.Data); }
+            catch (JsonException)
+            {
+                return StatusCode(StatusCodes.Status500InternalServerError,
+                    new ApiError("order_data_invalid", "Pending receipt data is invalid."));
+            }
+            if (draft is null)
+                return StatusCode(StatusCodes.Status500InternalServerError,
+                    new ApiError("order_data_invalid", "Pending receipt data is invalid."));
+            if (!await access.CanAccessMarketAsync(User, draft.Receipt.MarketId, cancellationToken) ||
+                !await access.CanViewTypeAsync(User, draft.TypeName, cancellationToken))
+                continue;
+
+            using var providerRequest = new HttpRequestMessage(HttpMethod.Get,
+                "https://api.razorpay.com/v1/orders/" + Uri.EscapeDataString(pending.OrderId) + "/payments");
+            providerRequest.Headers.Authorization = BasicAuth(keyId, keySecret);
+            using var providerResponse = await clients.CreateClient(nameof(PaymentsController))
+                .SendAsync(providerRequest, cancellationToken);
+            if (!providerResponse.IsSuccessStatusCode)
+                return StatusCode(StatusCodes.Status502BadGateway,
+                    new ApiError("payment_provider_error", "Razorpay payment verification is unavailable."));
+
+            var providerJsonText = await providerResponse.Content.ReadAsStringAsync(cancellationToken);
+            IReadOnlyList<CapturedRazorpayPayment> matches;
+            try
+            {
+                matches = RazorpayPaymentMatcher.FindCapturedPayments(
+                    providerJsonText, pending.OrderId, ExpectedAmountPaise(draft));
+            }
+            catch (JsonException)
+            {
+                return StatusCode(StatusCodes.Status502BadGateway,
+                    new ApiError("payment_provider_response_invalid", "Razorpay returned an invalid payment response."));
+            }
+            if (matches.Count > 1)
+                return Conflict(new ApiError("multiple_captured_payments",
+                    "More than one captured payment matches this order. Contact an administrator."));
+            if (matches.Count == 1)
+                captured.Add((pending.OrderId, matches[0].PaymentId, matches[0].Json, draft));
+        }
+
+        if (captured.Count == 0)
+            return Conflict(new ApiError("captured_payment_not_found",
+                "No captured payment matching a pending order was found."));
+        if (captured.Count > 1)
+            return Conflict(new ApiError("multiple_captured_payments",
+                "More than one pending order has a captured payment. Contact an administrator."));
+
+        var match = captured[0];
+        return await FinalizePaymentAsync(match.OrderId, match.PaymentId, match.PaymentJson,
+            match.Draft, userId, cancellationToken);
+    }
+
     [HttpPost("verify")]
     [ProducesResponseType(typeof(ReceiptCreatedDto), StatusCodes.Status200OK)]
     public async Task<IActionResult> Verify(VerifyPaymentRequest request, CancellationToken cancellationToken)
@@ -325,18 +411,22 @@ public sealed class PaymentsController(
         var providerJsonText = await providerResponse.Content.ReadAsStringAsync(cancellationToken);
         using var paymentJson = JsonDocument.Parse(providerJsonText);
         var payment = paymentJson.RootElement;
-        var expectedAmount = draft.Receipt.AmountReceived ??
-            draft.TotalPayableAmount ?? draft.Price.TotalAmount;
-        var expectedAmountPaise = decimal.ToInt32(
-            decimal.Round(expectedAmount * 100m, 0, MidpointRounding.AwayFromZero));
-        if (!payment.TryGetProperty("status", out var status) || status.GetString() != "captured" ||
-            !payment.TryGetProperty("order_id", out var providerOrder) ||
-            providerOrder.GetString() != request.OrderId ||
-            !payment.TryGetProperty("amount", out var providerAmount) ||
-            !payment.TryGetProperty("currency", out var providerCurrency) || providerCurrency.GetString() != "INR" ||
-            providerAmount.GetInt32() != expectedAmountPaise)
+        if (!RazorpayPaymentMatcher.IsMatchingCapturedPayment(
+            payment, request.OrderId, ExpectedAmountPaise(draft)))
             return Conflict(new ApiError("payment_not_captured", "Payment does not match the order or is not captured."));
 
+        return await FinalizePaymentAsync(request.OrderId, request.PaymentId, providerJsonText,
+            draft, userId, cancellationToken);
+    }
+
+    private async Task<IActionResult> FinalizePaymentAsync(
+        string orderId,
+        string paymentId,
+        string providerJsonText,
+        PendingPaymentDraft draft,
+        int userId,
+        CancellationToken cancellationToken)
+    {
         await using var connection = await db.OpenAsync(cancellationToken);
         await using var transaction = (SqlTransaction)await connection.BeginTransactionAsync(
             IsolationLevel.Serializable, cancellationToken);
@@ -349,7 +439,7 @@ public sealed class PaymentsController(
                     AND CreatedBy=@UserId AND Status='Pending'",
                 command =>
                 {
-                    command.Parameters.Add("@OrderId", SqlDbType.VarChar, 100).Value = request.OrderId;
+                    command.Parameters.Add("@OrderId", SqlDbType.VarChar, 100).Value = orderId;
                     command.Parameters.Add("@UserId", SqlDbType.Int).Value = userId;
                 }, connection, transaction, cancellationToken);
             if (claimed == 0)
@@ -361,7 +451,7 @@ public sealed class PaymentsController(
                     reader => (reader.GetString(0), reader.IsDBNull(1) ? null : reader.GetString(1)),
                     command =>
                     {
-                        command.Parameters.Add("@OrderId", SqlDbType.VarChar, 100).Value = request.OrderId;
+                        command.Parameters.Add("@OrderId", SqlDbType.VarChar, 100).Value = orderId;
                         command.Parameters.Add("@UserId", SqlDbType.Int).Value = userId;
                     }, connection, transaction, cancellationToken);
                 await transaction.CommitAsync(cancellationToken);
@@ -369,7 +459,7 @@ public sealed class PaymentsController(
                 if (latest.Count == 1 && latest[0].Status == "Completed" &&
                     !string.IsNullOrWhiteSpace(latest[0].TransactionReference))
                     return await CompletedOrderResultAsync(
-                        latest[0].TransactionReference!, userId, request.PaymentId, cancellationToken);
+                        latest[0].TransactionReference!, userId, paymentId, cancellationToken);
                 return Conflict(new ApiError("order_already_processed", "This order cannot be processed again."));
             }
 
@@ -381,9 +471,9 @@ public sealed class PaymentsController(
                 ControllerContext = new ControllerContext { HttpContext = HttpContext }
             };
             var receipt = await creator.CreatePaidReceiptAsync(draft.Receipt, userId, draft.TypeName,
-                draft.AccountHeadId, draft.Price, draft.IsPheri, "Razorpay", request.PaymentId,
+                draft.AccountHeadId, draft.Price, draft.IsPheri, "Razorpay", paymentId,
                 providerJsonText, cancellationToken, connection, transaction,
-                draft.BaseAmountOverrideReason, request.OrderId, draft.IdempotencyKey);
+                draft.BaseAmountOverrideReason, orderId, draft.IdempotencyKey);
             var finalized = await db.ExecuteAsync(
                 @"UPDATE dbo.Payment SET Status='Completed',ReceiptDataJson=N'{}',
                     TransactionReference=@ReceiptNumber,CompletedAt=SYSUTCDATETIME()
@@ -392,7 +482,7 @@ public sealed class PaymentsController(
                 command =>
                 {
                     command.Parameters.Add("@ReceiptNumber", SqlDbType.NVarChar, 240).Value = receipt.ReceiptNumber;
-                    command.Parameters.Add("@OrderId", SqlDbType.VarChar, 100).Value = request.OrderId;
+                    command.Parameters.Add("@OrderId", SqlDbType.VarChar, 100).Value = orderId;
                     command.Parameters.Add("@UserId", SqlDbType.Int).Value = userId;
                 }, connection, transaction, cancellationToken);
             if (finalized != 1)
@@ -407,6 +497,14 @@ public sealed class PaymentsController(
                 await transaction.RollbackAsync(CancellationToken.None);
             throw;
         }
+    }
+
+    private static int ExpectedAmountPaise(PendingPaymentDraft draft)
+    {
+        var expectedAmount = draft.Receipt.AmountReceived ??
+            draft.TotalPayableAmount ?? draft.Price.TotalAmount;
+        return decimal.ToInt32(
+            decimal.Round(expectedAmount * 100m, 0, MidpointRounding.AwayFromZero));
     }
 
     private IActionResult? ReplayPaymentOrder(IdempotencyRecord? existing, byte[] requestHash)

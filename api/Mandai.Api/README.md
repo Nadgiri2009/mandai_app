@@ -185,6 +185,7 @@ all require `Authorization: Bearer <accessToken>`.
 | `DELETE /receipts/{id}` | SuperAdmin only; source-compatible soft-delete and audit entry. |
 | `POST /payments/orders` | Same receipt draft (no wrapper); creates a Razorpay order for the selected amount received, defaulting to total payable, and persists the payable snapshot with the pending draft. Returns `{orderId,amountInPaise,currency,keyId}`. |
 | `POST /payments/verify` | Body `{orderId,paymentId,signature}`; validates signature and captured amount against the persisted order total, then finalizes the receipt. Repeating a completed order returns its existing receipt. |
+| `POST /payments/recover-captured` | Authenticated receipt creator; checks that account's pending orders directly with Razorpay and finalizes only when exactly one captured payment matches its order, amount, and INR currency. It never creates a new payment. |
 | `GET /reports?from=YYYY-MM-DD&to=YYYY-MM-DD&groupBy=day\|market\|employee` | SQL-backed collection summary array; max 367 days. |
 | `GET /audit-logs?from=&to=&page=1&pageSize=50` | Paged audit history; Admin/SuperAdmin only. |
 | `GET /masters/markets` | All markets; Admin/SuperAdmin. |

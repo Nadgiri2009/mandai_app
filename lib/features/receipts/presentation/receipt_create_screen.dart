@@ -787,6 +787,26 @@ class _ReceiptCreateScreenState extends ConsumerState<ReceiptCreateScreen> {
     }
   }
 
+  Future<void> _recoverCapturedPayment() async {
+    if (_busy) return;
+    setState(() {
+      _busy = true;
+      _errorMessage = null;
+    });
+    try {
+      final receipt = await ref
+          .read(paymentRepositoryProvider)
+          .recoverCapturedPayment();
+      if (mounted) context.go('/receipts/${receipt.receiptId}');
+    } catch (error) {
+      if (!mounted) return;
+      setState(() {
+        _busy = false;
+        _errorMessage = error is ApiException ? error.message : 'Could not verify the existing payment. Do not make another payment.';
+      });
+    }
+  }
+
   void _onPaymentFailure(PaymentFailureResponse response) {
     final details = response.message?.trim();
     _setPaymentError(
@@ -1642,6 +1662,15 @@ class _ReceiptCreateScreenState extends ConsumerState<ReceiptCreateScreen> {
                                 : const Icon(Icons.receipt_long),
                             label: Text(
                               _busy ? 'Please wait…' : 'Make Payment',
+                            ),
+                          ),
+                          const SizedBox(height: 8),
+                          OutlinedButton.icon(
+                            key: const Key('recover-captured-payment'),
+                            onPressed: _busy ? null : _recoverCapturedPayment,
+                            icon: const Icon(Icons.verified_outlined),
+                            label: const Text(
+                              'Recover existing online payment',
                             ),
                           ),
                         ],

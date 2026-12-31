@@ -20,6 +20,14 @@ import 'package:mandai/l10n/generated/app_localizations.dart';
 import 'package:mandai/core/network/api_exception.dart';
 
 void main() {
+  testWidgets('receipt form offers recovery without creating a new payment', (
+    tester,
+  ) async {
+    await _mountScreen(tester, role: 'Admin');
+
+    expect(find.byKey(const Key('recover-captured-payment')), findsOneWidget);
+  });
+
   test('receipt draft includes PTN and selected receipt masters', () {
     final draft = ReceiptDraft(
       marketId: 1,
@@ -926,7 +934,7 @@ const _defaultReceiptFieldSettings = [
   ),
   ReceiptFieldConfiguration(
     fieldKey: 'ReceiptType',
-    fieldLabel: 'Record Type',
+    fieldLabel: 'Receipt Type',
     fieldType: 'Select',
     isVisible: true,
     isRequired: true,
