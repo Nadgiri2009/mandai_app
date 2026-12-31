@@ -153,3 +153,84 @@ Validation for this synchronization:
 
 No source permission SQL was executed and no live payment, SMS, or receipt
 workflow was initiated.
+
+## Receipt parity follow-up — 2026-12-31
+
+The receipt implementation was compared again with source `main` at
+`ad2a14e3fab112786ef237b15fc529702f29c18b`. The mobile API now offers the
+source receipt types, while keeping creation permission checks on receipt
+type listing, quote, cash creation, payment-order creation, and payment
+verification. Market-scoped access also honors active assignment dates.
+
+Receipt pricing and validation now follow the source rules:
+
+- OTA, Gale, and Khulijaga quotes use the latest committed Market-2 import,
+  match the selected market and source identifiers, and use the imported rent,
+  tax, and fee values. Khulijaga may use its market-specific GST/fee settings
+  when the imported values are absent. Tax lines are rounded to whole rupees
+  away from zero; missing or ambiguous source/pricing data returns an error
+  rather than a fallback amount.
+- Hawker receipts use the fixed ₹25 amount with zero CGST, SGST, and Parvana
+  fee. Non-Pheri receipt creation still requires its source/property number.
+- Pheri receipts require configured fixed base and tax amounts. Rate overrides
+  are permission-based; the legacy hard-coded pricing defaults are not used.
+- Flutter requires PTN for Market-2 receipt submission, shows the mapped Gale
+  number, keeps Peth mandatory and Zone optional, and displays source-specific
+  quote breakdowns. Hawker amount remains fixed in the form.
+
+The older statement that Khulijaga was entirely unsupported is superseded:
+the mobile path is implemented, but issuance intentionally fails closed until
+the selected PTN/source number has an active market mapping and verified
+pricing configuration. The current database's data quality was not re-audited
+in this follow-up.
+
+One known mobile parity gap remains: Flutter does not yet consume
+`dbo.ReceiptFieldConfiguration` for administrator-configured visibility,
+requiredness, display order, field types, and receipt-type conditions. Its
+current form applies the verified source defaults (including required Peth and
+optional Zone) rather than runtime field configuration. The field-configuration
+SQL remains a deployment input and was not applied.
+
+Follow-up validation:
+
+- API Release tests: 78 passed, 0 failed.
+- `flutter analyze`: no issues; full Flutter suite: 44 passed.
+- Android debug APK build: succeeded.
+- No live database migration, receipt, payment, or SMS was performed. iOS was
+  not built in this Windows environment.
+
+## Sign-in and runtime receipt configuration follow-up — 2026-12-31
+
+Android debug now defaults to `http://127.0.0.1:5045`, which is reachable from
+a USB-connected device when `scripts/prepare-android-dev.ps1` sets up ADB
+reverse forwarding. The prior default `10.0.2.2` only addressed an Android
+emulator, explaining why a physical phone could not reach the local API.
+Release builds still require the actual deployed HTTPS API URL through
+`API_BASE_URL`; no production host was provided, so none was fabricated.
+
+OTP delivery failures now return an explicit gateway error rather than a
+success-shaped response. The local database audit found active accounts for
+Employee (1), Market Officer (4), and SuperAdmin (1), but none for Admin,
+Auditor, or Market Supervisor. No accounts or permissions were changed, and no
+real account was used for sign-in testing. OTP delivery and successful
+authentication therefore remain unverified; a valid active account and
+working OTP delivery are still required to authenticate.
+
+The mobile receipt form now consumes `GET /api/v1/receipt-field-configuration`.
+It applies source field ordering, labels, visibility, types, requiredness, and
+receipt-type conditions; the API applies the same configured required-field
+checks to final cash receipts and Razorpay orders. System-required source
+fields remain visible/required, and Market-2 PTN remains mandatory in Flutter.
+The endpoint is backed by the existing `dbo.ReceiptFieldConfiguration` table;
+the API does not create or alter that table.
+
+Follow-up validation:
+
+- API Release tests: 85 passed, 0 failed.
+- `flutter analyze`: passed with no issues.
+- Full Flutter test suite: 46 passed.
+- Android debug API build and APK build: passed. APK installed and launched on
+  CPH2691 (`92b3044a`); ADB reverse forwarding was confirmed and the local API
+  readiness endpoint returned `Healthy`.
+- No live sign-in, OTP, SMS, payment, receipt, or account provisioning was
+  performed. iOS was not built or tested in this Windows environment.

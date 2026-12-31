@@ -18,6 +18,8 @@ class ReceiptAmountSection extends StatelessWidget {
     required this.configuredParvanaFeeAmount,
     required this.onAmountChanged,
     required this.onRetry,
+    this.fieldLabel,
+    this.required = true,
     super.key,
   });
 
@@ -32,17 +34,21 @@ class ReceiptAmountSection extends StatelessWidget {
   final double? configuredParvanaFeeAmount;
   final ValueChanged<String> onAmountChanged;
   final VoidCallback onRetry;
+  final String? fieldLabel;
+  final bool required;
 
   @override
   Widget build(BuildContext context) {
     final l10n = AppLocalizations.of(context)!;
-    final title = type.isPheriParvana
-        ? l10n.receiptPheriMainAmount
-        : type.isMarket2
-        ? '${type.typeName} amount'
-        : type.isHawker
-        ? 'Hawker amount'
-        : 'Base amount';
+    final title =
+        fieldLabel ??
+        (type.isPheriParvana
+            ? l10n.receiptPheriMainAmount
+            : type.isMarket2
+            ? '${type.typeName} amount'
+            : type.isHawker
+            ? 'Hawker amount'
+            : 'Base amount');
     final completeQuote =
         quote?.baseAmount != null &&
         quote?.cgstAmount != null &&
@@ -68,9 +74,13 @@ class ReceiptAmountSection extends StatelessWidget {
           keyboardType: const TextInputType.numberWithOptions(decimal: true),
           inputFormatters: [const _CurrencyAmountFormatter()],
           autovalidateMode: AutovalidateMode.onUserInteraction,
-          decoration: InputDecoration(labelText: '$title *', prefixText: '₹ '),
+          decoration: InputDecoration(
+            labelText: required ? '$title *' : title,
+            prefixText: '₹ ',
+          ),
           validator: (value) {
             final amount = double.tryParse(value?.trim() ?? '');
+            if ((value?.trim().isEmpty ?? true) && !required) return null;
             if (amount == null || amount <= 0 || amount > 9999999999.99) {
               return l10n.receiptPositiveAmountRequired;
             }

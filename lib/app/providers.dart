@@ -12,6 +12,7 @@ import '../features/markets/data/market_repository.dart';
 import '../features/payments/data/payment_repository.dart';
 import '../features/receipts/data/receipt_repository.dart';
 import '../features/receipts/data/receipt_master_repository.dart';
+import '../features/receipts/data/receipt_field_configuration_repository.dart';
 import '../features/receipts/data/receipt_type_repository.dart';
 
 final apiConfigProvider = Provider<ApiConfig>((ref) => const ApiConfig());
@@ -65,6 +66,12 @@ final receiptTypeRepositoryProvider = Provider<ReceiptTypeRepository>(
 final receiptMasterRepositoryProvider = Provider<ReceiptMasterRepository>(
   (ref) => ReceiptMasterRepository(ref.watch(apiClientProvider)),
 );
+
+final receiptFieldConfigurationRepositoryProvider =
+    Provider<ReceiptFieldConfigurationRepository>(
+      (ref) =>
+          ReceiptFieldConfigurationRepository(ref.watch(apiClientProvider)),
+    );
 
 final paymentRepositoryProvider = Provider<PaymentRepository>(
   (ref) => PaymentRepository(ref.watch(apiClientProvider)),

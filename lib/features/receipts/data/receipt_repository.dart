@@ -301,8 +301,10 @@ class ReceiptDetails extends ReceiptListItem {
 
   String get primaryAmountLabel => isPheriParvana
       ? 'Main Pheri Parvana'
-      : isMarket2
-      ? '$receiptType amount'
+      : isOtaGale
+      ? 'OTA/Gale amount'
+      : receiptType.trim().toLowerCase() == 'khulijaga'
+      ? 'Khulijaga amount'
       : receiptType.trim().toLowerCase() == 'hawker'
       ? 'Hawker amount'
       : 'Base amount';

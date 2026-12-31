@@ -117,13 +117,28 @@ public sealed class ReceiptPricingTests
     }
 
     [Fact]
-    public void PheriPrice_UsesLegacyDefaultsWhenFixedBaseIsNotConfigured()
+    public void PheriPrice_RejectsMissingFixedPricingConfiguration()
     {
         var result = ReceiptPricing.CalculatePheri(null, null, null, null, false);
 
-        Assert.Equal(PheriPricingFailure.None, result.Failure);
-        Assert.Equal(new ReceiptPrice(4100m, 450m, 450m, 0m, 5000m), result.Price);
+        Assert.Equal(PheriPricingFailure.BaseAmountNotConfigured, result.Failure);
+        Assert.Null(result.Price);
         Assert.Null(result.BaseAmountOverrideReason);
+    }
+
+    [Fact]
+    public void HawkerPrice_UsesFixedAmountWithoutTaxesOrFees()
+    {
+        Assert.Equal(new ReceiptPrice(25m, 0m, 0m, 0m, 25m),
+            ReceiptPricing.CalculateHawker());
+    }
+
+    [Fact]
+    public void Market2Price_RoundsTaxAmountsToWholeRupeesAwayFromZero()
+    {
+        var price = ReceiptPricing.CalculateMarket2(25m, 2m, 2m, 0m);
+
+        Assert.Equal(new ReceiptPrice(25m, 1m, 1m, 0m, 27m), price);
     }
 
     [Fact]

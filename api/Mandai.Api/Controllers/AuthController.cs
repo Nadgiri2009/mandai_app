@@ -55,7 +55,8 @@ public sealed class AuthController(
         catch (OtpDeliveryException ex)
         {
             logger.LogWarning("OTP delivery failed ({ExceptionType}).", ex.GetType().Name);
-            return Accepted(new { message = "If an active account exists, an OTP may be sent." });
+            return StatusCode(StatusCodes.Status502BadGateway,
+                new ApiError("otp_delivery_failed", "The OTP provider could not deliver the sign-in code."));
         }
     }
 

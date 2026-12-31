@@ -118,6 +118,10 @@ public sealed record UpdateEmployeeRequest
 }
 public sealed record ReceiptTypeDto(int ReceiptTypeId, string TypeName, decimal? FixedBaseAmount,
     decimal? FixedCgstAmount, decimal? FixedSgstAmount);
+public sealed record ReceiptFieldConfigurationDto(
+    string FieldKey, string FieldLabel, string FieldType, bool IsVisible, bool IsRequired,
+    int DisplayOrder, string? ConditionFieldKey, string? ConditionValue,
+    bool IsSystemRequired, int ConfigVersion);
 public sealed record CustomerDto(int CustomerId, string FullName, string MobileNumber, string? Email);
 /// <summary>Payload for creating a customer without altering receipt history.</summary>
 public sealed record CreateCustomerRequest

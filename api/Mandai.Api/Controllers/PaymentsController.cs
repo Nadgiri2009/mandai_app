@@ -20,6 +20,7 @@ public sealed class PaymentsController(
     AccessService access,
     Market2ReceiptPricingService market2ReceiptPricing,
     CustomerPtnLookupService customerPtnLookup,
+    ReceiptFieldConfigurationService receiptFieldConfiguration,
     IRequestIdempotencyService requestIdempotency,
     ReceiptFinancialSummaryService receiptFinancialSummary,
     IConfiguration configuration,
@@ -82,12 +83,12 @@ public sealed class PaymentsController(
         var type = types[0];
         var typeKey = type.Name.Trim().ToLowerInvariant();
         var isPheri = AccessService.IsPheriType(typeKey);
+        var fieldError = await receiptFieldConfiguration.ValidateRequiredAsync(
+            draft, type.Name, "Razorpay", cancellationToken);
+        if (fieldError is not null) return UnprocessableEntity(fieldError);
         var ptnError = await customerPtnLookup.ValidateReceiptAsync(
             draft, type.Name, true, cancellationToken);
         if (ptnError is not null) return UnprocessableEntity(ptnError);
-        if (!isPheri && string.IsNullOrWhiteSpace(draft.PropertyNumber))
-            return BadRequest(new ApiError("property_number_required",
-                "Enter the OTA or Gale identification number."));
         if (isPheri && (string.IsNullOrWhiteSpace(draft.ApplicantAddress) ||
             string.IsNullOrWhiteSpace(draft.BusinessType) || string.IsNullOrWhiteSpace(draft.Particulars) ||
             draft.LicenseValidFrom is null || type.AccountHead is null))
@@ -294,6 +295,8 @@ public sealed class PaymentsController(
             }, cancellationToken: cancellationToken);
         if (rows.Count == 0) return NotFound(new ApiError("order_not_found", "Pending order was not found."));
         var pending = rows[0];
+        if (!await access.CanCreateReceiptAsync(User, cancellationToken))
+            return Forbid();
         if (!VerifySignature(keySecret, request.OrderId, request.PaymentId, request.Signature))
             return Unauthorized(new ApiError("payment_signature_invalid", "Razorpay signature verification failed."));
         if (pending.Status == "Completed" &&
@@ -371,7 +374,8 @@ public sealed class PaymentsController(
             }
 
             var creator = new ApiController(
-                db, access, market2ReceiptPricing, customerPtnLookup, requestIdempotency, receiptFinancialSummary,
+                db, access, market2ReceiptPricing, customerPtnLookup, receiptFieldConfiguration,
+                requestIdempotency, receiptFinancialSummary,
                 configuration, clients)
             {
                 ControllerContext = new ControllerContext { HttpContext = HttpContext }

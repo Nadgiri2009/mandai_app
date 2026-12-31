@@ -16,6 +16,10 @@ final zoneListProvider = FutureProvider.autoDispose(
   (ref) => ref.watch(receiptMasterRepositoryProvider).zones(),
 );
 
+final receiptFieldConfigurationProvider = FutureProvider.autoDispose(
+  (ref) => ref.watch(receiptFieldConfigurationRepositoryProvider).list(),
+);
+
 final receiptListProvider = FutureProvider.autoDispose
     .family<PagedResult<ReceiptListItem>, ReceiptQuery>((ref, query) {
       return ref

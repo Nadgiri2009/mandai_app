@@ -40,6 +40,7 @@ builder.Services.AddSingleton<SqlDatabase>();
 builder.Services.AddSingleton<TokenService>();
 builder.Services.AddSingleton<OtpService>();
 builder.Services.AddSingleton<AccessService>();
+builder.Services.AddScoped<ReceiptFieldConfigurationService>();
 builder.Services.AddScoped<IOtaGalePricingService, OtaGalePricingService>();
 builder.Services.AddScoped<IRequestIdempotencyService, RequestIdempotencyService>();
 builder.Services.AddScoped<CustomerPtnLookupService>();
