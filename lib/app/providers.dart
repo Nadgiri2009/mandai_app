@@ -87,6 +87,9 @@ final localeProvider = NotifierProvider<LocaleController, String>(
 
 class LocaleController extends Notifier<String> {
   static const _localeKey = 'mandai.locale';
+  static const _localeVersionKey = 'mandai.locale.version';
+  static const _localeVersion = '1';
+  bool _localeChangedDuringRestore = false;
 
   @override
   String build() {
@@ -96,7 +99,25 @@ class LocaleController extends Notifier<String> {
 
   Future<void> _restore() async {
     final storage = ref.read(tokenStorageProvider);
+    final version = await storage.readValue(_localeVersionKey);
+    if (_localeChangedDuringRestore) return;
+    if (version != _localeVersion) {
+      await storage.writeValue(_localeKey, 'en');
+      if (_localeChangedDuringRestore) {
+        await storage.writeValue(_localeKey, state);
+        return;
+      }
+      await storage.writeValue(_localeVersionKey, _localeVersion);
+      if (_localeChangedDuringRestore) {
+        await storage.writeValue(_localeKey, state);
+        return;
+      }
+      state = 'en';
+      return;
+    }
+
     final locale = await storage.readValue(_localeKey);
+    if (_localeChangedDuringRestore) return;
     if (locale != null && (locale == 'en' || locale == 'mr')) {
       state = locale;
     }
@@ -106,7 +127,11 @@ class LocaleController extends Notifier<String> {
     if (locale != 'en' && locale != 'mr') {
       throw ArgumentError.value(locale, 'locale', 'Expected en or mr.');
     }
+    _localeChangedDuringRestore = true;
     await ref.read(tokenStorageProvider).writeValue(_localeKey, locale);
+    await ref
+        .read(tokenStorageProvider)
+        .writeValue(_localeVersionKey, _localeVersion);
     state = locale;
   }
 }

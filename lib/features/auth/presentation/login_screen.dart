@@ -108,6 +108,36 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.stretch,
                       children: [
+                        Align(
+                          alignment: Alignment.centerRight,
+                          child: PopupMenuButton<String>(
+                            tooltip: strings.language,
+                            onSelected: (locale) => ref
+                                .read(localeProvider.notifier)
+                                .setLocale(locale),
+                            itemBuilder: (context) => [
+                              PopupMenuItem(
+                                value: 'en',
+                                child: Text(strings.english),
+                              ),
+                              PopupMenuItem(
+                                value: 'mr',
+                                child: Text(strings.marathi),
+                              ),
+                            ],
+                            child: Padding(
+                              padding: const EdgeInsets.all(8),
+                              child: Row(
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  const Icon(Icons.language),
+                                  const SizedBox(width: 8),
+                                  Text(strings.language),
+                                ],
+                              ),
+                            ),
+                          ),
+                        ),
                         Center(
                           child: Image.asset(
                             'assets/brand/smc_logo.png',

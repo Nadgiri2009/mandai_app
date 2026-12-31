@@ -132,6 +132,8 @@ and security/access updates were applied. The source logo was added to the
 explicit Web Forms content list so it is included in deployment. Mobile reports
 now send separate report-filter and grouping values, show pending balance and
 base/tax/Parvana totals, and preserve the available report breakdown fields.
+Existing installations now reset the old saved locale to English once; future
+English/Marathi choices persist, and the login screen has a language selector.
 The source's Employee `Report.View` grant is available as
 `database/migrations/20261230_employee_report_view_permission.sql`; it has not
 been applied to the database.
@@ -139,13 +141,14 @@ been applied to the database.
 Validation for this synchronization:
 
 - API Release test suite: 76 passed, 0 failed.
-- Flutter analysis: no issues found; Flutter test suite: 39 passed.
+- Flutter analysis: no issues found; Flutter test suite: 43 passed.
 - Web Forms Release build: succeeded with 0 warnings and 0 errors.
 - The Debug API test build could not write its output because the running API
   process held the Debug binaries. The tests passed in Release without
   interrupting that process.
-- Android debug APK build succeeded; it was not installed or launched on a
-  device. iOS was not built in this Windows environment.
+- Android debug APK built, installed, and launched on CPH2691 with the local
+  API; readiness was healthy and hot restart succeeded. iOS was not built in
+  this Windows environment.
 - No live receipt, payment, or SMS workflow was performed.
 
 No source permission SQL was executed and no live payment, SMS, or receipt
