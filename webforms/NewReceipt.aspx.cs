@@ -2982,8 +2982,19 @@ namespace MandaiSystem
                             seq.Parameters.AddWithValue("@MarketId", marketId);
                             seq.Parameters.AddWithValue("@FY", fy);
                             marketSequenceNumber = Convert.ToInt32(seq.ExecuteScalar());
-                            receiptNumber = fy + "-" + marketSequenceNumber.ToString("0000");
                         }
+                        // ReceiptNumber is global; MarketLastNumber remains per market.
+                        int nextReceiptNumber;
+                        using (var seq = new SqlCommand(
+                            @"SELECT COALESCE(MAX(TRY_CONVERT(int,SUBSTRING(ReceiptNumber,LEN(@FY)+2,20))),0)+1
+                              FROM dbo.New_Receipts WITH (TABLOCKX,HOLDLOCK)
+                              WHERE ReceiptNumber LIKE @FY + '-%'",
+                            connection, transaction))
+                        {
+                            seq.Parameters.AddWithValue("@FY", fy);
+                            nextReceiptNumber = Convert.ToInt32(seq.ExecuteScalar());
+                        }
+                        receiptNumber = fy + "-" + nextReceiptNumber.ToString("0000");
                     }
                     else
                         throw new InvalidOperationException("A receipt number is assigned only after payment succeeds.");
@@ -3885,7 +3896,7 @@ namespace MandaiSystem
                         return;
                     }
 
-                    int nextNumber;
+                    int nextMarketNumber;
                     using (var seq = new SqlCommand(
                         @"SELECT COALESCE(MAX(MarketLastNumber),0)+1
                           FROM dbo.New_Receipts WITH (TABLOCKX,HOLDLOCK)
@@ -3894,10 +3905,22 @@ namespace MandaiSystem
                     {
                         seq.Parameters.AddWithValue("@MarketId", marketId);
                         seq.Parameters.AddWithValue("@FY", financialYear);
-                        nextNumber = Convert.ToInt32(seq.ExecuteScalar());
+                        nextMarketNumber = Convert.ToInt32(seq.ExecuteScalar());
                     }
 
-                    string finalNumber = financialYear + "-" + nextNumber.ToString("0000");
+                    // ReceiptNumber is global; MarketLastNumber remains per market.
+                    int nextReceiptNumber;
+                    using (var seq = new SqlCommand(
+                        @"SELECT COALESCE(MAX(TRY_CONVERT(int,SUBSTRING(ReceiptNumber,LEN(@FY)+2,20))),0)+1
+                          FROM dbo.New_Receipts WITH (TABLOCKX,HOLDLOCK)
+                          WHERE ReceiptNumber LIKE @FY + '-%'",
+                        connection, transaction))
+                    {
+                        seq.Parameters.AddWithValue("@FY", financialYear);
+                        nextReceiptNumber = Convert.ToInt32(seq.ExecuteScalar());
+                    }
+
+                    string finalNumber = financialYear + "-" + nextReceiptNumber.ToString("0000");
                     using (var updateReceipt = new SqlCommand(
                         @"UPDATE dbo.New_Receipts SET ReceiptNumber=@Number,Status='Paid',
                           MarketLastNumber=@MarketLastNumber,UpdatedAt=SYSUTCDATETIME()
@@ -3905,7 +3928,7 @@ namespace MandaiSystem
                         connection, transaction))
                     {
                         updateReceipt.Parameters.AddWithValue("@Number", finalNumber);
-                        updateReceipt.Parameters.AddWithValue("@MarketLastNumber", nextNumber);
+                        updateReceipt.Parameters.AddWithValue("@MarketLastNumber", nextMarketNumber);
                         updateReceipt.Parameters.AddWithValue("@ReceiptId", receiptId);
                         if (updateReceipt.ExecuteNonQuery() != 1)
                             throw new InvalidOperationException("The receipt could not be marked as paid.");

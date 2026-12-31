@@ -1496,7 +1496,7 @@ public sealed class ApiController(
                     "The linked Gale property has an invalid GSTIN. Correct the master record before creating this receipt.");
         }
         var fy = ReceiptPricing.FinancialYear(DateTime.Now).Label;
-        var next = await db.ScalarAsync<int>(
+        var nextMarketNumber = await db.ScalarAsync<int>(
             @"SELECT COALESCE(MAX(MarketLastNumber),0)+1
               FROM dbo.New_Receipts WITH (TABLOCKX,HOLDLOCK)
               WHERE MarketId=@Market AND FinancialYear=@FY",
@@ -1505,7 +1505,14 @@ public sealed class ApiController(
                 command.Parameters.Add("@Market", SqlDbType.Int).Value = request.MarketId;
                 command.Parameters.Add("@FY", SqlDbType.VarChar, 7).Value = fy;
             }, connection, transaction, cancellationToken) ?? 1;
-        var receiptNumber = fy + "-" + next.ToString("0000", CultureInfo.InvariantCulture);
+        // ReceiptNumber is globally unique; MarketLastNumber remains per market.
+        var nextReceiptNumber = await db.ScalarAsync<int>(
+            @"SELECT COALESCE(MAX(TRY_CONVERT(int,SUBSTRING(ReceiptNumber,LEN(@FY)+2,20))),0)+1
+              FROM dbo.New_Receipts WITH (TABLOCKX,HOLDLOCK)
+              WHERE ReceiptNumber LIKE @FY + '-%'",
+            command => command.Parameters.Add("@FY", SqlDbType.VarChar, 7).Value = fy,
+            connection, transaction, cancellationToken) ?? 1;
+        var receiptNumber = fy + "-" + nextReceiptNumber.ToString("0000", CultureInfo.InvariantCulture);
 
         long? permitId = null;
         if (isPheri)
@@ -1588,7 +1595,7 @@ public sealed class ApiController(
                     isPheri ? price.BaseAmount : DBNull.Value;
                 command.Parameters["@DetailAmount"].Precision = 18;
                 command.Parameters["@DetailAmount"].Scale = 2;
-                command.Parameters.Add("@MarketNumber", SqlDbType.Int).Value = next;
+                command.Parameters.Add("@MarketNumber", SqlDbType.Int).Value = nextMarketNumber;
                 command.Parameters.Add("@GaleNo", SqlDbType.NVarChar, 100).Value =
                     (object?)galeSnapshot?.GaleNo ?? DBNull.Value;
                 command.Parameters.Add("@GaleLocation", SqlDbType.NVarChar, 400).Value =
