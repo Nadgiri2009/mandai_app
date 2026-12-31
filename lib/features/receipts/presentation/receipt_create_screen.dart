@@ -21,7 +21,6 @@ import '../data/receipt_repository.dart';
 import '../data/receipt_type_repository.dart';
 import 'receipt_amount_section.dart';
 
-const _defaultPheriBaseAmount = 4100.0;
 const _pheriBusinessTypes = [
   'Vegetables',
   'Fruits',
@@ -156,6 +155,10 @@ class _ReceiptCreateScreenState extends ConsumerState<ReceiptCreateScreen> {
       setState(() => _errorMessage = 'Select an available receipt type.');
       return null;
     }
+    if (type.isMarket2 && _ptnNumber.text.trim().isEmpty) {
+      setState(() => _errorMessage = 'Enter the PTN Number for this Market-2 receipt.');
+      return null;
+    }
     if (type.isPheriParvana && _licenseValidFrom == null) {
       setState(
         () => _errorMessage = 'Select the license start date for this receipt.',
@@ -175,7 +178,7 @@ class _ReceiptCreateScreenState extends ConsumerState<ReceiptCreateScreen> {
       receiptTypeId: type.receiptTypeId,
       customerMobile: _customerMobile.text.trim(),
       customerName: _customerName.text.trim(),
-      propertyNumber: type.isOtaGale ? _propertyNumber.text.trim() : null,
+      propertyNumber: type.requiresSourceNumber ? _propertyNumber.text.trim() : null,
       pethId: _pethId,
       zoneId: _zoneId,
       applicantAddress: _address.text.trim().isEmpty
@@ -218,6 +221,9 @@ class _ReceiptCreateScreenState extends ConsumerState<ReceiptCreateScreen> {
     final marketId = _marketId;
     final type = _selectedType(types);
     if (marketId == null || type == null || _pethId == null) return null;
+    if (type.requiresSourceNumber && _propertyNumber.text.trim().isEmpty) {
+      return null;
+    }
     if (type.isPheriParvana &&
         (_address.text.trim().isEmpty ||
             _businessType == null ||
@@ -231,7 +237,7 @@ class _ReceiptCreateScreenState extends ConsumerState<ReceiptCreateScreen> {
       receiptTypeId: type.receiptTypeId,
       customerMobile: _customerMobile.text.trim(),
       customerName: _customerName.text.trim(),
-      propertyNumber: type.isOtaGale ? _propertyNumber.text.trim() : null,
+      propertyNumber: type.requiresSourceNumber ? _propertyNumber.text.trim() : null,
       pethId: _pethId,
       zoneId: _zoneId,
       applicantAddress: type.isPheriParvana ? _address.text.trim() : null,
@@ -351,6 +357,8 @@ class _ReceiptCreateScreenState extends ConsumerState<ReceiptCreateScreen> {
             ? nonEmpty(entry.otaNumber) != null
             : sourceType == 'gale'
             ? nonEmpty(entry.galeNumber) != null
+            : sourceType == 'khulijaga'
+            ? nonEmpty(entry.propertyNumber) != null
             : false;
         return (entry.customerId == null ? 0 : 4) +
             (entry.propertyId == null ? 0 : 8) +
@@ -370,6 +378,8 @@ class _ReceiptCreateScreenState extends ConsumerState<ReceiptCreateScreen> {
               ? nonEmpty(customer.otaNumber)
               : sourceType == 'gale'
               ? nonEmpty(customer.galeNumber)
+              : sourceType == 'khulijaga'
+              ? nonEmpty(customer.propertyNumber)
               : null);
       final businessType = nonEmpty(customer.businessType);
       setState(() {
@@ -460,7 +470,6 @@ class _ReceiptCreateScreenState extends ConsumerState<ReceiptCreateScreen> {
   Future<void> _loadQuote(List<ReceiptType> types) async {
     _quoteDebounce?.cancel();
     final requestId = ++_quoteRequestId;
-    final userCanManuallyPrice = _userCanManuallyPrice;
     final draft = _quoteDraft(types);
     if (draft == null) {
       if (!mounted) return;
@@ -495,34 +504,19 @@ class _ReceiptCreateScreenState extends ConsumerState<ReceiptCreateScreen> {
       });
     } catch (error) {
       if (!mounted || requestId != _quoteRequestId) return;
-      final manualRateUnavailable =
-          error is ApiException &&
-          error.code == 'rate_not_configured' &&
-          userCanManuallyPrice;
       setState(() {
         _quote = null;
         _quoteLoading = false;
-        if (manualRateUnavailable) {
-          _canEnterBaseAmount = true;
-          _requiresManualAmount = true;
-        }
         if (error is ApiException && error.statusCode == 403) {
           _canEnterBaseAmount = false;
           _requiresManualAmount = false;
           _liveParvanaFeeAmount = null;
         }
-        _quoteError = manualRateUnavailable
-            ? draft.baseAmount == null
-                  ? null
-                  : AppLocalizations.of(context)!.receiptManualQuoteUnavailable
-            : error is ApiException
+        _quoteError = error is ApiException
             ? switch (error.code) {
                 'rate_not_configured' => AppLocalizations.of(
                   context,
                 )!.receiptRateNotConfigured,
-                'manual_pricing_forbidden' => AppLocalizations.of(
-                  context,
-                )!.receiptManualPricingForbidden,
                 _ => error.message,
               }
             : 'Could not load the configured amount.';
@@ -568,9 +562,11 @@ class _ReceiptCreateScreenState extends ConsumerState<ReceiptCreateScreen> {
       _ownerPermanentLocation.clear();
       _rentType.clear();
       _rentAmount.clear();
-      _baseAmount.text = selectedType?.isPheriParvana == true
-          ? (selectedType!.fixedBaseAmount ?? _defaultPheriBaseAmount)
-                .toStringAsFixed(2)
+      _baseAmount.text = selectedType?.isHawker == true
+          ? '25.00'
+          : selectedType?.isPheriParvana == true &&
+                selectedType!.fixedBaseAmount != null
+          ? selectedType.fixedBaseAmount!.toStringAsFixed(2)
           : '';
       _quote = null;
       _quoteLoading = false;
@@ -611,10 +607,10 @@ class _ReceiptCreateScreenState extends ConsumerState<ReceiptCreateScreen> {
       _ownerPermanentLocation.clear();
       _rentType.clear();
       _rentAmount.clear();
-      _baseAmount.text = type?.isPheriParvana == true
-          ? (type!.fixedBaseAmount ?? _defaultPheriBaseAmount).toStringAsFixed(
-              2,
-            )
+      _baseAmount.text = type?.isHawker == true
+          ? '25.00'
+          : type?.isPheriParvana == true && type!.fixedBaseAmount != null
+          ? type.fixedBaseAmount!.toStringAsFixed(2)
           : '';
       _address.clear();
       _businessType = null;
@@ -781,11 +777,6 @@ class _ReceiptCreateScreenState extends ConsumerState<ReceiptCreateScreen> {
     });
   }
 
-  bool get _userCanManuallyPrice {
-    final role = ref.read(authControllerProvider).asData?.value?.user.role;
-    return role == 'Admin' || role == 'SuperAdmin' || role == 'Market Officer';
-  }
-
   @override
   Widget build(BuildContext context) {
     final strings = AppLocalizations.of(context)!;
@@ -845,9 +836,8 @@ class _ReceiptCreateScreenState extends ConsumerState<ReceiptCreateScreen> {
                   const <int>{};
               final requiresMarketAssignment =
                   session?.user.role == 'Market Officer';
-              final userCanChooseAnyMarket =
-                  session?.user.role == 'SuperAdmin' ||
-                  session?.user.role == 'Admin';
+              final userCanManageRates =
+                  session?.user.permissions.contains('Rate.Manage') ?? false;
               final visibleMarkets = requiresMarketAssignment
                   ? availableMarkets
                         .where(
@@ -868,7 +858,7 @@ class _ReceiptCreateScreenState extends ConsumerState<ReceiptCreateScreen> {
                   )) {
                 _receiptTypeId = null;
               }
-              final requiresQuote = currentType?.isOtaGale == true || isPheri;
+              final requiresQuote = currentType != null;
               final enteredAmount = double.tryParse(_baseAmount.text.trim());
               final quotedAmount = _quote?.baseAmount;
               final quoteMatchesAmount =
@@ -1084,24 +1074,21 @@ class _ReceiptCreateScreenState extends ConsumerState<ReceiptCreateScreen> {
                                 : (value) => setState(() => _zoneId = value),
                           ),
                           const SizedBox(height: 12),
-                          if (currentType != null &&
-                              (currentType.isOtaGale ||
-                                  currentType.isPheriParvana))
+                          if (currentType != null)
                             ReceiptAmountSection(
                               type: currentType,
                               controller: _baseAmount,
                               quote: _quote,
                               isLoading: _quoteLoading,
                               errorMessage: _quoteError,
-                              baseAmountEditable: currentType.isOtaGale
-                                  ? _canEnterBaseAmount ||
-                                        userCanChooseAnyMarket
-                                  : userCanChooseAnyMarket,
+                              baseAmountEditable:
+                                  _canEnterBaseAmount || userCanManageRates,
                               canEnterBaseAmount:
-                                  _canEnterBaseAmount || userCanChooseAnyMarket,
+                                  _canEnterBaseAmount || userCanManageRates,
                               requiresManualAmount:
                                   _requiresManualAmount ||
-                                  (userCanChooseAnyMarket &&
+                                  (userCanManageRates &&
+                                      currentType.isPheriParvana &&
                                       _quoteError == null &&
                                       _quote == null),
                               configuredParvanaFeeAmount: _liveParvanaFeeAmount,
@@ -1109,81 +1096,7 @@ class _ReceiptCreateScreenState extends ConsumerState<ReceiptCreateScreen> {
                                   _scheduleQuoteRefresh(availableTypes),
                               onRetry: () => _loadQuote(availableTypes),
                             ),
-                          if (currentType?.isOtaGale == true)
-                            TextFormField(
-                              key: const Key('receipt-gale-number'),
-                              controller: _galeNumber,
-                              readOnly: true,
-                              decoration: const InputDecoration(
-                                labelText: 'Gale Number (where mapped)',
-                              ),
-                            ),
-                          if (currentType?.isOtaGale == true)
-                            const SizedBox(height: 12),
-                          if (currentType?.isOtaGale == true) ...[
-                            const Text(
-                              'Property Details',
-                              style: TextStyle(fontWeight: FontWeight.w700),
-                            ),
-                            const SizedBox(height: 8),
-                            TextFormField(
-                              controller: _galeLocation,
-                              readOnly: true,
-                              decoration: const InputDecoration(
-                                labelText: 'Gale Location',
-                              ),
-                            ),
-                            const SizedBox(height: 12),
-                            TextFormField(
-                              controller: _galeOwner,
-                              readOnly: true,
-                              decoration: const InputDecoration(
-                                labelText: 'Gale Owner',
-                              ),
-                            ),
-                            const SizedBox(height: 12),
-                            TextFormField(
-                              controller: _ownerAddress,
-                              readOnly: true,
-                              decoration: const InputDecoration(
-                                labelText: 'Owner Address',
-                              ),
-                            ),
-                            const SizedBox(height: 12),
-                            TextFormField(
-                              controller: _ownerMobileNumber,
-                              readOnly: true,
-                              decoration: const InputDecoration(
-                                labelText: 'Owner Mobile Number',
-                              ),
-                            ),
-                            const SizedBox(height: 12),
-                            TextFormField(
-                              controller: _ownerPermanentLocation,
-                              readOnly: true,
-                              decoration: const InputDecoration(
-                                labelText: 'Owner Permanent Location',
-                              ),
-                            ),
-                            const SizedBox(height: 12),
-                            TextFormField(
-                              controller: _rentType,
-                              readOnly: true,
-                              decoration: const InputDecoration(
-                                labelText: 'Rent Type',
-                              ),
-                            ),
-                            const SizedBox(height: 12),
-                            TextFormField(
-                              controller: _rentAmount,
-                              readOnly: true,
-                              decoration: const InputDecoration(
-                                labelText: 'Applicable Rent',
-                              ),
-                            ),
-                            const SizedBox(height: 12),
-                          ],
-                          if (currentType?.isOtaGale == true) ...[
+                          if (currentType?.isMarket2 == true) ...[
                             const Text(
                               'Property Details',
                               style: TextStyle(fontWeight: FontWeight.w700),
@@ -1353,7 +1266,7 @@ class _ReceiptCreateScreenState extends ConsumerState<ReceiptCreateScreen> {
                               ),
                             ),
                           ],
-                          if (currentType?.isOtaGale == true)
+                          if (currentType?.requiresSourceNumber == true)
                             TextFormField(
                               key: const Key('receipt-property-number'),
                               controller: _propertyNumber,
@@ -1361,15 +1274,15 @@ class _ReceiptCreateScreenState extends ConsumerState<ReceiptCreateScreen> {
                               textCapitalization: TextCapitalization.characters,
                               decoration: InputDecoration(
                                 labelText:
-                                    '${currentType!.typeName.trim().toLowerCase() == 'ota' ? 'OTA' : 'Gale'} identification number *',
+                                    '${currentType!.typeName} identification number *',
                               ),
                               onChanged: (_) => _loadQuote(availableTypes),
                               validator: (value) =>
                                   value?.trim().isEmpty ?? true
-                                  ? 'Enter the OTA or Gale identification number.'
+                                  ? 'Enter the ${currentType.typeName} identification number.'
                                   : null,
                             ),
-                          if (currentType?.isOtaGale == true)
+                          if (currentType?.isMarket2 == true)
                             TextFormField(
                               key: const Key('receipt-employee-name'),
                               initialValue: session?.user.fullName ?? '',
@@ -1383,7 +1296,7 @@ class _ReceiptCreateScreenState extends ConsumerState<ReceiptCreateScreen> {
                             key: const Key('receipt-customer-name'),
                             controller: _customerName,
                             textCapitalization: TextCapitalization.words,
-                            maxLength: 100,
+                            maxLength: 150,
                             decoration: const InputDecoration(
                               labelText: 'Customer name *',
                             ),
@@ -1413,7 +1326,7 @@ class _ReceiptCreateScreenState extends ConsumerState<ReceiptCreateScreen> {
                               return null;
                             },
                           ),
-                          if (currentType?.isOtaGale == true)
+                          if (currentType?.isMarket2 == true)
                             TextFormField(
                               key: const Key('receipt-mapped-business-type'),
                               controller: _mappedBusinessType,

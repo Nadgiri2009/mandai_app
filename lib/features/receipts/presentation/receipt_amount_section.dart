@@ -38,9 +38,11 @@ class ReceiptAmountSection extends StatelessWidget {
     final l10n = AppLocalizations.of(context)!;
     final title = type.isPheriParvana
         ? l10n.receiptPheriMainAmount
-        : type.typeName.trim().toLowerCase() == 'ota'
-        ? l10n.receiptOtaAmount
-        : l10n.receiptGaleAmount;
+        : type.isMarket2
+        ? '${type.typeName} amount'
+        : type.isHawker
+        ? 'Hawker amount'
+        : 'Base amount';
     final completeQuote =
         quote?.baseAmount != null &&
         quote?.cgstAmount != null &&
@@ -107,16 +109,14 @@ class ReceiptAmountSection extends StatelessWidget {
                         : l10n.receiptBaseAmount,
                     amount: quote!.baseAmount!,
                   ),
-                  if (type.isPheriParvana) ...[
-                    _AmountLine(
-                      label: l10n.receiptCgst,
-                      amount: quote!.cgstAmount!,
-                    ),
-                    _AmountLine(
-                      label: l10n.receiptSgst,
-                      amount: quote!.sgstAmount!,
-                    ),
-                  ],
+                  _AmountLine(
+                    label: l10n.receiptCgst,
+                    amount: quote!.cgstAmount!,
+                  ),
+                  _AmountLine(
+                    label: l10n.receiptSgst,
+                    amount: quote!.sgstAmount!,
+                  ),
                   if (!type.isPheriParvana)
                     _AmountLine(
                       label: l10n.receiptParvanaFee,

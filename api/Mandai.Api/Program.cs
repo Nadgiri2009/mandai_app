@@ -44,6 +44,7 @@ builder.Services.AddScoped<IOtaGalePricingService, OtaGalePricingService>();
 builder.Services.AddScoped<IRequestIdempotencyService, RequestIdempotencyService>();
 builder.Services.AddScoped<CustomerPtnLookupService>();
 builder.Services.AddScoped<ReceiptFinancialSummaryService>();
+builder.Services.AddScoped<Market2ReceiptPricingService>();
 
 var jwtKey = builder.Configuration["Jwt:SigningKey"];
 if (string.IsNullOrWhiteSpace(jwtKey) || Encoding.UTF8.GetByteCount(jwtKey) < 32)

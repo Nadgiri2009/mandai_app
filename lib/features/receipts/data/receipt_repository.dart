@@ -292,10 +292,19 @@ class ReceiptDetails extends ReceiptListItem {
     return normalized == 'ota' || normalized == 'gale';
   }
 
+  bool get isMarket2 {
+    final normalized = receiptType.trim().toLowerCase();
+    return normalized == 'ota' ||
+        normalized == 'gale' ||
+        normalized == 'khulijaga';
+  }
+
   String get primaryAmountLabel => isPheriParvana
       ? 'Main Pheri Parvana'
-      : isOtaGale
-      ? 'OTA/Gale amount'
+      : isMarket2
+      ? '$receiptType amount'
+      : receiptType.trim().toLowerCase() == 'hawker'
+      ? 'Hawker amount'
       : 'Base amount';
 
   factory ReceiptDetails.fromJson(Map<String, dynamic> json) => ReceiptDetails(

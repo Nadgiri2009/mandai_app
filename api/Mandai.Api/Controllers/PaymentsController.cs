@@ -18,7 +18,7 @@ namespace Mandai.Api.Controllers;
 public sealed class PaymentsController(
     SqlDatabase db,
     AccessService access,
-    IOtaGalePricingService otaGalePricing,
+    Market2ReceiptPricingService market2ReceiptPricing,
     CustomerPtnLookupService customerPtnLookup,
     IRequestIdempotencyService requestIdempotency,
     ReceiptFinancialSummaryService receiptFinancialSummary,
@@ -32,6 +32,8 @@ public sealed class PaymentsController(
         [FromHeader(Name = "Idempotency-Key")] string? idempotencyKey,
         CancellationToken cancellationToken)
     {
+        if (!await access.CanCreateReceiptAsync(User, cancellationToken))
+            return Forbid();
         if (!RequestIdempotencyService.IsValidKey(idempotencyKey))
             return BadRequest(new ApiError("idempotency_key_required",
                 "A valid Idempotency-Key header is required."));
@@ -75,7 +77,7 @@ public sealed class PaymentsController(
                 reader.IsDBNull(4) ? null : reader.GetInt32(4)),
             command => command.Parameters.Add("@Id", SqlDbType.Int).Value = draft.ReceiptTypeId,
             cancellationToken: cancellationToken);
-        if (types.Count == 0 || !await access.CanViewTypeAsync(userId, types[0].Name, cancellationToken))
+        if (types.Count == 0 || !await access.CanViewTypeAsync(User, types[0].Name, cancellationToken))
             return Forbid();
         var type = types[0];
         var typeKey = type.Name.Trim().ToLowerInvariant();
@@ -107,32 +109,27 @@ public sealed class PaymentsController(
 
         ReceiptPrice price;
         string? baseAmountOverrideReason = null;
-        if (typeKey is "ota" or "gale")
+        if (typeKey is "ota" or "gale" or "khulijaga")
         {
-            var canEnterBaseAmount = await access.CanManuallyPriceOtaGaleAsync(
-                userId, AccessService.Role(User), cancellationToken);
-            var pricingConfiguration = await otaGalePricing.GetConfigurationAsync(
-                draft.MarketId, draft.ReceiptTypeId, type.Base, cancellationToken);
-            var pricing = ReceiptPricing.ResolveOtaGale(
-                type.Base, pricingConfiguration.RateCardBaseAmount, pricingConfiguration.ParvanaFeeAmount,
-                draft.BaseAmount, canEnterBaseAmount);
-            if (pricing.Failure == OtaGalePricingFailure.RateNotConfigured)
-                return UnprocessableEntity(new ApiError("rate_not_configured",
-                    "No active amount is configured for this market and receipt type."));
-            if (pricing.Failure == OtaGalePricingFailure.BaseAmountRequired)
-                return UnprocessableEntity(new ApiError("manual_amount_required",
-                    "Enter a positive base amount to continue."));
-            if (pricing.Failure == OtaGalePricingFailure.ManualAmountNotAllowed)
-                return StatusCode(StatusCodes.Status403Forbidden,
-                    new ApiError("manual_pricing_forbidden", "Your role cannot enter a manual OTA/Gale amount."));
-            if (pricing.Failure == OtaGalePricingFailure.FeeNotConfigured)
-                return UnprocessableEntity(new ApiError("fee_not_configured", "OTA/Gale fee is not configured."));
+            var pricing = await market2ReceiptPricing.GetPriceAsync(
+                draft.MarketId, type.Name, draft.PtnNumber, draft.PropertyNumber,
+                draft.BaseAmount, cancellationToken);
+            if (pricing.Failure != Market2ReceiptPricingFailure.None)
+                return Market2PricingError(pricing.Failure, type.Name);
             price = pricing.Price!;
+        }
+        else if (typeKey == "hawker")
+        {
+            price = ReceiptPricing.CalculateHawker();
         }
         else if (isPheri)
         {
+            var mayOverrideFixedAmount = await access.HasPermissionAsync(User, "Rate.Manage", cancellationToken);
             var pheriPrice = ReceiptPricing.CalculatePheri(type.Base, type.Cgst, type.Sgst,
-                draft.BaseAmount, AccessService.Role(User) is "Admin" or "SuperAdmin");
+                draft.BaseAmount, mayOverrideFixedAmount);
+            if (pheriPrice.Failure == PheriPricingFailure.BaseAmountNotConfigured)
+                return UnprocessableEntity(new ApiError("pheri_rate_not_configured",
+                    "Pheri Parvana base amount is not configured."));
             if (pheriPrice.Failure == PheriPricingFailure.TaxesNotConfigured)
                 return UnprocessableEntity(new ApiError("pheri_rate_not_configured",
                     "Pheri Parvana tax amounts are not configured."));
@@ -241,6 +238,36 @@ public sealed class PaymentsController(
         return Created("", paymentOrder);
     }
 
+    private IActionResult Market2PricingError(
+        Market2ReceiptPricingFailure failure,
+        string typeName)
+    {
+        var message = failure switch
+        {
+            Market2ReceiptPricingFailure.SourceRecordNotFound =>
+                $"No {typeName} record in the latest committed Market-2 import matches the entered PTN/source number and selected market.",
+            Market2ReceiptPricingFailure.SourceRecordAmbiguous =>
+                $"More than one {typeName} record matches these identifiers. Enter both the PTN and source number to select the correct Excel record.",
+            Market2ReceiptPricingFailure.BaseAmountNotConfigured =>
+                $"The matched {typeName} Excel record has no valid Chalu_Rent (current rent). Correct that Market-2 record before creating this receipt.",
+            Market2ReceiptPricingFailure.TaxesNotConfigured =>
+                $"{typeName} tax values and the required market-specific GST configuration are missing.",
+            Market2ReceiptPricingFailure.FeeNotConfigured =>
+                $"{typeName} Parvana fee is not configured.",
+            _ => throw new ArgumentOutOfRangeException(nameof(failure), failure, null)
+        };
+        var code = failure switch
+        {
+            Market2ReceiptPricingFailure.SourceRecordNotFound => "market2_record_not_found",
+            Market2ReceiptPricingFailure.SourceRecordAmbiguous => "market2_record_ambiguous",
+            Market2ReceiptPricingFailure.BaseAmountNotConfigured => "rate_not_configured",
+            Market2ReceiptPricingFailure.TaxesNotConfigured => "tax_configuration_missing",
+            Market2ReceiptPricingFailure.FeeNotConfigured => "fee_not_configured",
+            _ => throw new ArgumentOutOfRangeException(nameof(failure), failure, null)
+        };
+        return UnprocessableEntity(new ApiError(code, message));
+    }
+
     [HttpPost("verify")]
     [ProducesResponseType(typeof(ReceiptCreatedDto), StatusCodes.Status200OK)]
     public async Task<IActionResult> Verify(VerifyPaymentRequest request, CancellationToken cancellationToken)
@@ -281,7 +308,7 @@ public sealed class PaymentsController(
         catch (JsonException) { return StatusCode(500, new ApiError("order_data_invalid", "Pending receipt data is invalid.")); }
         if (draft is null) return StatusCode(500, new ApiError("order_data_invalid", "Pending receipt data is invalid."));
         if (!await access.CanAccessMarketAsync(User, draft.Receipt.MarketId, cancellationToken) ||
-            !await access.CanViewTypeAsync(userId, draft.TypeName, cancellationToken))
+            !await access.CanViewTypeAsync(User, draft.TypeName, cancellationToken))
             return Forbid();
 
         using var providerRequest = new HttpRequestMessage(HttpMethod.Get,
@@ -344,7 +371,7 @@ public sealed class PaymentsController(
             }
 
             var creator = new ApiController(
-                db, access, otaGalePricing, customerPtnLookup, requestIdempotency, receiptFinancialSummary,
+                db, access, market2ReceiptPricing, customerPtnLookup, requestIdempotency, receiptFinancialSummary,
                 configuration, clients)
             {
                 ControllerContext = new ControllerContext { HttpContext = HttpContext }
@@ -447,7 +474,7 @@ public sealed class PaymentsController(
             return StatusCode(500, new ApiError("receipt_missing", "The completed receipt was not found."));
         var receipt = receiptRows[0];
         if (!await access.CanAccessMarketAsync(User, receipt.MarketId, cancellationToken) ||
-            !await access.CanViewTypeAsync(userId, receipt.TypeName, cancellationToken))
+            !await access.CanViewTypeAsync(User, receipt.TypeName, cancellationToken))
             return Forbid();
         if (!await IsPaymentForReceiptAsync(receipt.Id, paymentId, cancellationToken))
             return Unauthorized(new ApiError("payment_mismatch", "Payment does not match the finalized order."));

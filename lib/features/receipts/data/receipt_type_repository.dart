@@ -18,6 +18,17 @@ class ReceiptType {
     return normalized == 'ota' || normalized == 'gale';
   }
 
+  bool get isMarket2 {
+    final normalized = typeName.trim().toLowerCase();
+    return normalized == 'ota' ||
+        normalized == 'gale' ||
+        normalized == 'khulijaga';
+  }
+
+  bool get isHawker => typeName.trim().toLowerCase() == 'hawker';
+
+  bool get requiresSourceNumber => !isPheriParvana;
+
   factory ReceiptType.fromJson(Map<String, dynamic> json) {
     final id = json['receiptTypeId'];
     final name = json['typeName'];

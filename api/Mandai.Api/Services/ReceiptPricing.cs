@@ -20,22 +20,22 @@ public sealed record OtaGalePricingResult(
     bool RequiresManualAmount,
     OtaGalePricingFailure Failure);
 
-public enum PheriPricingFailure
-{
-    None,
-    TaxesNotConfigured,
-    BaseAmountFixed
-}
-
 public sealed record PheriPricingResult(
     ReceiptPrice? Price,
     PheriPricingFailure Failure,
     string? BaseAmountOverrideReason);
 
+public enum PheriPricingFailure
+{
+    None,
+    BaseAmountNotConfigured,
+    TaxesNotConfigured,
+    BaseAmountFixed
+}
+
 public static class ReceiptPricing
 {
-    public const decimal DefaultPheriBaseAmount = 4100m;
-    public const decimal DefaultPheriTaxAmount = 450m;
+    public const decimal HawkerBaseAmount = 25m;
 
     public static ReceiptPrice CalculateOtaGale(decimal baseAmount, decimal parvanaFee)
     {
@@ -98,6 +98,21 @@ public static class ReceiptPricing
     public static ReceiptPrice CalculatePheri(decimal baseAmount, decimal cgst, decimal sgst) =>
         new(baseAmount, cgst, sgst, 0m, baseAmount + cgst + sgst);
 
+    public static ReceiptPrice CalculateHawker() =>
+        new(HawkerBaseAmount, 0m, 0m, 0m, HawkerBaseAmount);
+
+    public static ReceiptPrice CalculateMarket2(
+        decimal baseAmount,
+        decimal cgstPercent,
+        decimal sgstPercent,
+        decimal parvanaFeeAmount)
+    {
+        var cgst = Math.Round(baseAmount * cgstPercent / 100m, 0, MidpointRounding.AwayFromZero);
+        var sgst = Math.Round(baseAmount * sgstPercent / 100m, 0, MidpointRounding.AwayFromZero);
+        return new ReceiptPrice(baseAmount, cgst, sgst, parvanaFeeAmount,
+            baseAmount + cgst + sgst + parvanaFeeAmount);
+    }
+
     public static PheriPricingResult CalculatePheri(
         decimal? configuredBaseAmount,
         decimal? configuredCgst,
@@ -105,26 +120,25 @@ public static class ReceiptPricing
         decimal? requestedBaseAmount,
         bool mayOverrideFixedAmount)
     {
-        var cgst = configuredBaseAmount.HasValue ? configuredCgst : DefaultPheriTaxAmount;
-        var sgst = configuredBaseAmount.HasValue ? configuredSgst : DefaultPheriTaxAmount;
-        if (cgst is null or <= 0m || sgst is null or <= 0m)
+        if (configuredBaseAmount is null or <= 0m)
+            return new PheriPricingResult(null, PheriPricingFailure.BaseAmountNotConfigured, null);
+
+        if (configuredCgst is null or <= 0m || configuredSgst is null or <= 0m)
             return new PheriPricingResult(null, PheriPricingFailure.TaxesNotConfigured, null);
 
-        if (configuredBaseAmount.HasValue &&
-            requestedBaseAmount.HasValue &&
+        if (requestedBaseAmount.HasValue &&
             requestedBaseAmount.Value != configuredBaseAmount.Value &&
             !mayOverrideFixedAmount)
             return new PheriPricingResult(null, PheriPricingFailure.BaseAmountFixed, null);
 
-        var baseAmount = requestedBaseAmount ?? configuredBaseAmount ?? DefaultPheriBaseAmount;
-        var overrideReason = configuredBaseAmount.HasValue &&
-            baseAmount != configuredBaseAmount.Value &&
+        var baseAmount = requestedBaseAmount ?? configuredBaseAmount.Value;
+        var overrideReason = baseAmount != configuredBaseAmount.Value &&
             mayOverrideFixedAmount
                 ? "Admin override"
                 : null;
 
         return new PheriPricingResult(
-            CalculatePheri(baseAmount, cgst.Value, sgst.Value),
+            CalculatePheri(baseAmount, configuredCgst.Value, configuredSgst.Value),
             PheriPricingFailure.None,
             overrideReason);
     }

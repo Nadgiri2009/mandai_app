@@ -59,11 +59,45 @@ public sealed class AccessService(SqlDatabase db, IConfiguration configuration)
             }, cancellationToken: cancellationToken) == 1;
     }
 
-    public async Task<bool> CanViewTypeAsync(int userId, string typeName, CancellationToken cancellationToken)
+    public async Task<bool> CanViewTypeAsync(
+        ClaimsPrincipal user,
+        string typeName,
+        CancellationToken cancellationToken)
     {
         var type = typeName.Trim().ToLowerInvariant();
-        return type is "ota" or "gale" ||
-            (IsPheriType(type) && await IsPheriAuthorizedAsync(userId, cancellationToken));
+        if (type is "ota" or "gale" or "khulijaga" or "hawker")
+        {
+            return true;
+        }
+
+        if (!IsPheriType(type))
+        {
+            return false;
+        }
+
+        var userId = UserId(user);
+        return await IsPheriAuthorizedAsync(userId, cancellationToken) ||
+            await HasReceiptPermissionAsync(user, "PheriParvana.Create", cancellationToken) ||
+            await HasReceiptPermissionAsync(user, "PheriParvana.View", cancellationToken) ||
+            await HasReceiptPermissionAsync(user, "PheriParvana.Print", cancellationToken);
+    }
+
+    public async Task<bool> CanCreateReceiptAsync(
+        ClaimsPrincipal user,
+        CancellationToken cancellationToken)
+    {
+        var canCreateReceipt =
+            await HasPermissionAsync(user, "Receipt.Create", cancellationToken) ||
+            await HasReceiptPermissionAsync(user, "PheriParvana.Create", cancellationToken);
+        if (!canCreateReceipt ||
+            !await HasPermissionAsync(user, "Payment.Create", cancellationToken) ||
+            !await HasPermissionAsync(user, "Payment.View", cancellationToken))
+        {
+            return false;
+        }
+
+        return await HasPermissionAsync(user, "Market.View", cancellationToken) ||
+            await HasPermissionAsync(user, "Market.Manage", cancellationToken);
     }
 
     public static bool IsPheriType(string type) =>
@@ -80,12 +114,15 @@ public sealed class AccessService(SqlDatabase db, IConfiguration configuration)
         }
         return await db.ScalarAsync<int>(
             @"SELECT COUNT(*) FROM dbo.Users u
+              INNER JOIN dbo.Roles r ON r.RoleId=u.RoleId
               INNER JOIN dbo.RolePermissions rp ON rp.RoleId=u.RoleId
               INNER JOIN dbo.Permissions p ON p.PermissionId=rp.PermissionId
-              WHERE u.UserId=@UserId AND u.IsActive=1 AND p.IsActive=1 AND p.PermissionCode=@Code",
+              WHERE u.UserId=@UserId AND u.IsActive=1 AND r.IsActive=1
+                AND r.RoleName=@RoleName AND p.IsActive=1 AND p.PermissionCode=@Code",
             command =>
             {
                 command.Parameters.Add("@UserId", System.Data.SqlDbType.Int).Value = userId;
+                command.Parameters.Add("@RoleName", System.Data.SqlDbType.NVarChar, 50).Value = role;
                 command.Parameters.Add("@Code", System.Data.SqlDbType.VarChar, 80).Value = permission;
             }, cancellationToken: cancellationToken) > 0;
     }
@@ -93,13 +130,22 @@ public sealed class AccessService(SqlDatabase db, IConfiguration configuration)
     public async Task<bool> CanAccessMarketAsync(ClaimsPrincipal user, int marketId,
         CancellationToken cancellationToken)
     {
-        if (!RequiresMarketAssignment(Role(user)))
+        var canManageMarkets = await HasPermissionAsync(user, "Market.Manage", cancellationToken);
+        if (!canManageMarkets &&
+            !await HasPermissionAsync(user, "Market.View", cancellationToken))
+        {
+            return false;
+        }
+
+        if (canManageMarkets)
         {
             return true;
         }
+
         return await db.ScalarAsync<int>(
             @"SELECT COUNT(*) FROM dbo.EmployeeMarketAssignment
               WHERE UserId=@UserId AND MarketId=@MarketId AND IsActive=1
+                AND AssignedFrom<=CAST(SYSUTCDATETIME() AS DATE)
                 AND (AssignedTo IS NULL OR AssignedTo>=CAST(SYSUTCDATETIME() AS DATE))",
             command =>
             {
@@ -107,4 +153,12 @@ public sealed class AccessService(SqlDatabase db, IConfiguration configuration)
                 command.Parameters.Add("@MarketId", System.Data.SqlDbType.Int).Value = marketId;
             }, cancellationToken: cancellationToken) > 0;
     }
+
+    private async Task<bool> HasReceiptPermissionAsync(
+        ClaimsPrincipal user,
+        string permission,
+        CancellationToken cancellationToken) =>
+        await HasPermissionAsync(user, permission, cancellationToken) ||
+        (permission.StartsWith("PheriParvana.", StringComparison.Ordinal) &&
+         await IsPheriAuthorizedAsync(UserId(user), cancellationToken));
 }

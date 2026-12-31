@@ -17,7 +17,7 @@ namespace Mandai.Api.Controllers;
 public sealed class ApiController(
     SqlDatabase db,
     AccessService access,
-    IOtaGalePricingService otaGalePricing,
+    Market2ReceiptPricingService market2ReceiptPricing,
     CustomerPtnLookupService customerPtnLookup,
     IRequestIdempotencyService requestIdempotency,
     ReceiptFinancialSummaryService receiptFinancialSummary,
@@ -60,13 +60,20 @@ public sealed class ApiController(
     [HttpGet("markets")]
     public async Task<IActionResult> Markets(CancellationToken cancellationToken)
     {
+        var canManageMarkets = await access.HasPermissionAsync(User, "Market.Manage", cancellationToken);
+        if (!canManageMarkets &&
+            !await access.HasPermissionAsync(User, "Market.View", cancellationToken))
+        {
+            return Forbid();
+        }
         var sql = @"SELECT m.MarketId,m.MarketCode,m.MarketName,m.MarketNameMr,m.Address,m.Ward,m.IsActive
                     FROM dbo.Markets m WHERE m.IsActive=1";
-        var requiresAssignment = AccessService.RequiresMarketAssignment(AccessService.Role(User));
+        var requiresAssignment = !canManageMarkets;
         if (requiresAssignment)
         {
             sql += @" AND EXISTS (SELECT 1 FROM dbo.EmployeeMarketAssignment ema
                       WHERE ema.MarketId=m.MarketId AND ema.UserId=@UserId AND ema.IsActive=1
+                        AND ema.AssignedFrom<=CAST(SYSUTCDATETIME() AS DATE)
                         AND (ema.AssignedTo IS NULL OR ema.AssignedTo>=CAST(SYSUTCDATETIME() AS DATE)))";
         }
         sql += " ORDER BY m.MarketName";
@@ -84,14 +91,16 @@ public sealed class ApiController(
     [HttpGet("receipt-types")]
     public async Task<IActionResult> ReceiptTypes(CancellationToken cancellationToken)
     {
-        var mayViewPheri = await access.IsPheriAuthorizedAsync(AccessService.UserId(User), cancellationToken);
+        var mayViewPheri = await access.CanViewTypeAsync(User, "Receipt", cancellationToken);
         var rows = await db.QueryAsync<ReceiptTypeDto>(
             @"SELECT ReceiptTypeId,TypeName,FixedBaseAmount,FixedCGSTAmount,FixedSGSTAmount
               FROM dbo.ReceiptTypes
               WHERE IsActive=1 AND (
-                LOWER(LTRIM(RTRIM(TypeName))) IN ('ota','gale')
+                LOWER(LTRIM(RTRIM(TypeName))) IN ('ota','gale','khulijaga','hawker')
                 OR (@CanPheri=1 AND LOWER(LTRIM(RTRIM(TypeName))) IN ('receipt','pheri parvana','feri parvana')))
-              ORDER BY CASE WHEN LOWER(LTRIM(RTRIM(TypeName))) IN ('ota','gale') THEN 0 ELSE 1 END,TypeName",
+              ORDER BY CASE
+                  WHEN LOWER(LTRIM(RTRIM(TypeName))) IN ('ota','gale','khulijaga','hawker') THEN 0
+                  ELSE 1 END,TypeName",
             reader => new ReceiptTypeDto(reader.GetInt32(0), reader.GetString(1),
                 reader.IsDBNull(2) ? null : reader.GetDecimal(2),
                 reader.IsDBNull(3) ? null : reader.GetDecimal(3),
@@ -211,6 +220,8 @@ public sealed class ApiController(
     [ProducesResponseType(typeof(ReceiptQuoteDto), StatusCodes.Status200OK)]
     public async Task<IActionResult> QuoteReceipt(CreateReceiptRequest request, CancellationToken cancellationToken)
     {
+        if (!await access.CanCreateReceiptAsync(User, cancellationToken))
+            return Forbid();
         if (!ReceiptPricing.IsValidBaseAmount(request.BaseAmount))
             return BadRequest(new ApiError("invalid_base_amount",
                 "Enter a positive amount with no more than two decimal places."));
@@ -230,7 +241,7 @@ public sealed class ApiController(
                 reader.IsDBNull(4) ? null : reader.GetInt32(4)),
             command => command.Parameters.Add("@Id", SqlDbType.Int).Value = request.ReceiptTypeId,
             cancellationToken: cancellationToken);
-        if (types.Count == 0 || !await access.CanViewTypeAsync(uid, types[0].Name, cancellationToken))
+        if (types.Count == 0 || !await access.CanViewTypeAsync(User, types[0].Name, cancellationToken))
             return Forbid();
         var type = types[0];
         var typeName = type.Name.Trim().ToLowerInvariant();
@@ -251,46 +262,34 @@ public sealed class ApiController(
             cancellationToken: cancellationToken);
         if (marketActive != 1) return BadRequest(new ApiError("market_inactive", "Select an active market."));
         ReceiptPrice price;
-        if (typeName is "ota" or "gale")
+        if (typeName is "ota" or "gale" or "khulijaga")
         {
-            var canEnterBaseAmount = await access.CanManuallyPriceOtaGaleAsync(
-                uid, AccessService.Role(User), cancellationToken);
-            var configuration = await otaGalePricing.GetConfigurationAsync(
-                request.MarketId, request.ReceiptTypeId, type.Base, cancellationToken);
-            var pricing = ReceiptPricing.ResolveOtaGale(
-                type.Base, configuration.RateCardBaseAmount, configuration.ParvanaFeeAmount,
-                request.BaseAmount, canEnterBaseAmount);
-            if (pricing.Failure == OtaGalePricingFailure.BaseAmountRequired)
-            {
-                return Ok(WithFinancialSummary(new ReceiptQuoteDto(request.MarketId, request.ReceiptTypeId,
-                    ReceiptPricing.FinancialYear(DateTime.Now).Label, null, null, null,
-                    pricing.ParvanaFeeAmount!.Value, null)
-                {
-                    CanEnterBaseAmount = pricing.CanEnterBaseAmount,
-                    RequiresManualAmount = pricing.RequiresManualAmount
-                }, previousSummary));
-            }
-            if (pricing.Failure == OtaGalePricingFailure.RateNotConfigured)
-                return UnprocessableEntity(new ApiError("rate_not_configured",
-                    "No active fixed amount or rate card exists for this market and receipt type."));
-            if (pricing.Failure == OtaGalePricingFailure.ManualAmountNotAllowed)
-                return StatusCode(StatusCodes.Status403Forbidden,
-                    new ApiError("manual_pricing_forbidden", "Your role cannot enter a manual OTA/Gale amount."));
-            if (pricing.Failure == OtaGalePricingFailure.FeeNotConfigured)
-                return UnprocessableEntity(new ApiError("fee_not_configured", "OTA/Gale fee is not configured."));
+            var pricing = await market2ReceiptPricing.GetPriceAsync(
+                request.MarketId, type.Name, request.PtnNumber, request.PropertyNumber,
+                request.BaseAmount, cancellationToken);
+            if (pricing.Failure != Market2ReceiptPricingFailure.None)
+                return Market2PricingError(pricing.Failure, type.Name);
+
             price = pricing.Price!;
             return Ok(WithFinancialSummary(new ReceiptQuoteDto(request.MarketId, request.ReceiptTypeId,
                 ReceiptPricing.FinancialYear(DateTime.Now).Label, price.BaseAmount, price.CgstAmount,
                 price.SgstAmount, price.ParvanaFeeAmount, price.TotalAmount)
             {
-                CanEnterBaseAmount = pricing.CanEnterBaseAmount,
-                RequiresManualAmount = pricing.RequiresManualAmount
+                CanEnterBaseAmount = true
             }, previousSummary));
+        }
+        else if (typeName == "hawker")
+        {
+            price = ReceiptPricing.CalculateHawker();
         }
         else if (isPheri)
         {
+            var mayOverrideFixedAmount = await access.HasPermissionAsync(User, "Rate.Manage", cancellationToken);
             var pheriPrice = ReceiptPricing.CalculatePheri(type.Base, type.Cgst, type.Sgst,
-                request.BaseAmount, AccessService.Role(User) is "Admin" or "SuperAdmin");
+                request.BaseAmount, mayOverrideFixedAmount);
+            if (pheriPrice.Failure == PheriPricingFailure.BaseAmountNotConfigured)
+                return UnprocessableEntity(new ApiError("pheri_rate_not_configured",
+                    "Pheri Parvana base amount is not configured."));
             if (pheriPrice.Failure == PheriPricingFailure.TaxesNotConfigured)
                 return UnprocessableEntity(new ApiError("pheri_rate_not_configured",
                     "Pheri Parvana tax amounts are not configured."));
@@ -301,6 +300,12 @@ public sealed class ApiController(
                 return UnprocessableEntity(new ApiError("pheri_rate_not_configured",
                     "Pheri Parvana pricing could not be calculated."));
             price = pheriPrice.Price;
+            return Ok(WithFinancialSummary(new ReceiptQuoteDto(request.MarketId, request.ReceiptTypeId,
+                ReceiptPricing.FinancialYear(DateTime.Now).Label, price.BaseAmount, price.CgstAmount,
+                price.SgstAmount, price.ParvanaFeeAmount, price.TotalAmount)
+            {
+                CanEnterBaseAmount = mayOverrideFixedAmount
+            }, previousSummary));
         }
         else
         {
@@ -310,6 +315,36 @@ public sealed class ApiController(
         return Ok(WithFinancialSummary(new ReceiptQuoteDto(request.MarketId, request.ReceiptTypeId,
             ReceiptPricing.FinancialYear(DateTime.Now).Label, price.BaseAmount, price.CgstAmount,
             price.SgstAmount, price.ParvanaFeeAmount, price.TotalAmount), previousSummary));
+    }
+
+    private IActionResult Market2PricingError(
+        Market2ReceiptPricingFailure failure,
+        string typeName)
+    {
+        var message = failure switch
+        {
+            Market2ReceiptPricingFailure.SourceRecordNotFound =>
+                $"No {typeName} record in the latest committed Market-2 import matches the entered PTN/source number and selected market.",
+            Market2ReceiptPricingFailure.SourceRecordAmbiguous =>
+                $"More than one {typeName} record matches these identifiers. Enter both the PTN and source number to select the correct Excel record.",
+            Market2ReceiptPricingFailure.BaseAmountNotConfigured =>
+                $"The matched {typeName} Excel record has no valid Chalu_Rent (current rent). Correct that Market-2 record before creating this receipt.",
+            Market2ReceiptPricingFailure.TaxesNotConfigured =>
+                $"{typeName} tax values and the required market-specific GST configuration are missing.",
+            Market2ReceiptPricingFailure.FeeNotConfigured =>
+                $"{typeName} Parvana fee is not configured.",
+            _ => throw new ArgumentOutOfRangeException(nameof(failure), failure, null)
+        };
+        var code = failure switch
+        {
+            Market2ReceiptPricingFailure.SourceRecordNotFound => "market2_record_not_found",
+            Market2ReceiptPricingFailure.SourceRecordAmbiguous => "market2_record_ambiguous",
+            Market2ReceiptPricingFailure.BaseAmountNotConfigured => "rate_not_configured",
+            Market2ReceiptPricingFailure.TaxesNotConfigured => "tax_configuration_missing",
+            Market2ReceiptPricingFailure.FeeNotConfigured => "fee_not_configured",
+            _ => throw new ArgumentOutOfRangeException(nameof(failure), failure, null)
+        };
+        return UnprocessableEntity(new ApiError(code, message));
     }
 
     [HttpGet("dashboard")]
@@ -839,6 +874,8 @@ public sealed class ApiController(
         [FromHeader(Name = "Idempotency-Key")] string? idempotencyKey,
         CancellationToken cancellationToken)
     {
+        if (!await access.CanCreateReceiptAsync(User, cancellationToken))
+            return Forbid();
         if (!RequestIdempotencyService.IsValidKey(idempotencyKey))
             return BadRequest(new ApiError("idempotency_key_required",
                 "A valid Idempotency-Key header is required."));
@@ -867,7 +904,7 @@ public sealed class ApiController(
                 reader.IsDBNull(4) ? null : reader.GetInt32(4)),
             command => command.Parameters.Add("@Id", SqlDbType.Int).Value = request.ReceiptTypeId,
             cancellationToken: cancellationToken);
-        if (typeRows.Count == 0 || !await access.CanViewTypeAsync(userId, typeRows[0].Name, cancellationToken))
+        if (typeRows.Count == 0 || !await access.CanViewTypeAsync(User, typeRows[0].Name, cancellationToken))
             return Forbid();
         var type = typeRows[0];
         var normalizedType = type.Name.Trim().ToLowerInvariant();
@@ -899,32 +936,27 @@ public sealed class ApiController(
 
         ReceiptPrice price;
         string? baseAmountOverrideReason = null;
-        if (normalizedType is "ota" or "gale")
+        if (normalizedType is "ota" or "gale" or "khulijaga")
         {
-            var canEnterBaseAmount = await access.CanManuallyPriceOtaGaleAsync(
-                userId, AccessService.Role(User), cancellationToken);
-            var configuration = await otaGalePricing.GetConfigurationAsync(
-                request.MarketId, request.ReceiptTypeId, type.Base, cancellationToken);
-            var pricing = ReceiptPricing.ResolveOtaGale(
-                type.Base, configuration.RateCardBaseAmount, configuration.ParvanaFeeAmount,
-                request.BaseAmount, canEnterBaseAmount);
-            if (pricing.Failure == OtaGalePricingFailure.RateNotConfigured)
-                return UnprocessableEntity(new ApiError("rate_not_configured",
-                    "No active fixed amount or rate card exists for this market and receipt type."));
-            if (pricing.Failure == OtaGalePricingFailure.BaseAmountRequired)
-                return UnprocessableEntity(new ApiError("manual_amount_required",
-                    "Enter a positive base amount to continue."));
-            if (pricing.Failure == OtaGalePricingFailure.ManualAmountNotAllowed)
-                return StatusCode(StatusCodes.Status403Forbidden,
-                    new ApiError("manual_pricing_forbidden", "Your role cannot enter a manual OTA/Gale amount."));
-            if (pricing.Failure == OtaGalePricingFailure.FeeNotConfigured)
-                return UnprocessableEntity(new ApiError("fee_not_configured", "OTA/Gale fee is not configured."));
+            var pricing = await market2ReceiptPricing.GetPriceAsync(
+                request.MarketId, type.Name, request.PtnNumber, request.PropertyNumber,
+                request.BaseAmount, cancellationToken);
+            if (pricing.Failure != Market2ReceiptPricingFailure.None)
+                return Market2PricingError(pricing.Failure, type.Name);
             price = pricing.Price!;
+        }
+        else if (normalizedType == "hawker")
+        {
+            price = ReceiptPricing.CalculateHawker();
         }
         else if (isPheri)
         {
+            var mayOverrideFixedAmount = await access.HasPermissionAsync(User, "Rate.Manage", cancellationToken);
             var pheriPrice = ReceiptPricing.CalculatePheri(type.Base, type.Cgst, type.Sgst,
-                request.BaseAmount, AccessService.Role(User) is "Admin" or "SuperAdmin");
+                request.BaseAmount, mayOverrideFixedAmount);
+            if (pheriPrice.Failure == PheriPricingFailure.BaseAmountNotConfigured)
+                return UnprocessableEntity(new ApiError("pheri_rate_not_configured",
+                    "Pheri Parvana base amount is not configured."));
             if (pheriPrice.Failure == PheriPricingFailure.TaxesNotConfigured)
                 return UnprocessableEntity(new ApiError("pheri_rate_not_configured",
                     "Pheri Parvana tax amounts are not configured."));
@@ -1726,7 +1758,7 @@ public sealed class ApiController(
             },
             cancellationToken: cancellationToken);
         return types.Count == 1 &&
-            await access.CanViewTypeAsync(userId, types[0], cancellationToken);
+            await access.CanViewTypeAsync(User, types[0], cancellationToken);
     }
 
     private async Task<string> CreateDownloadTokenAsync(long receiptId, int expiryDays,
