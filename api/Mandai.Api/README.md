@@ -12,7 +12,10 @@ using OTP session refresh, receipt creation, or payment orders. The legacy
 API and must not be applied as a substitute for the source schema.
 The source schema must also include `dbo.ReceiptFieldConfiguration`; the API
 serves the current web configuration to mobile clients and validates configured
-required fields before receipt creation.
+required fields before receipt creation. Apply
+`webforms/database/receipt_owner_permanent_location_snapshot.sql` to existing
+databases before using receipt creation or payment verification; it adds the
+nullable receipt snapshot column used by the mobile API.
 
 ## Run and configure
 

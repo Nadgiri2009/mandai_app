@@ -234,3 +234,25 @@ Follow-up validation:
   readiness endpoint returned `Healthy`.
 - No live sign-in, OTP, SMS, payment, receipt, or account provisioning was
   performed. iOS was not built or tested in this Windows environment.
+
+## Receipt verification schema fix — 2026-12-31
+
+While running the Android app, the API returned an unexpected server error
+during Razorpay payment verification. The gateway payment lookup returned
+success and verification proceeded to `CreatePaidReceiptAsync`, where SQL Server
+reported that `dbo.New_Receipts.OwnerPermanentLocationSnapshot` did not exist.
+The receipt/payment database transaction rolled back, so the API did not
+finalize the receipt. The source schema script added the matching property
+field but had omitted this nullable receipt snapshot column.
+
+Added `webforms/database/receipt_owner_permanent_location_snapshot.sql`, an
+idempotent, database-restricted additive migration, and documented it as a
+prerequisite in the API README. Applied the migration to the local
+`MandaiSystemDb`; SQL metadata confirmed the column and all 14 receipt snapshot
+columns used by the mobile API are present. The API test suite passed (85/85).
+
+The gateway lookup had already validated the payment as captured before receipt
+finalization failed. Do not submit a new payment for that receipt; reconcile or
+retry verification of the existing payment through the authorized workflow.
+The local Android app and API were left running for retest. No production
+database was changed.
